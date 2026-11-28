@@ -1498,3 +1498,13 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .clog .cv .small { color: var(--muted); }
 .clog ul { margin: 0; padding-left: 1.2em; font-size: 0.9rem; }
 .clog ul li { margin: 2px 0; }
+
+/* 1.12.1：複数ファイルの取り込み確認 */
+.imp-row { margin: 0; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.92rem; }
+.imp-row:first-child { border-top: 0; }
+details.imp-row > summary { cursor: pointer; }
+.imp-ids { padding: 4px 0 2px 12px; }
+.imp-ids p { margin: 3px 0; }
+.imp-total { margin: 10px 0 6px; padding-top: 8px; border-top: 2px solid var(--line); }
+.imp-skip { margin: 10px 0 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ng); }
+.imp-skip ul { margin: 4px 0 0; padding-left: 1.2em; font-size: 0.85rem; }

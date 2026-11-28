@@ -1826,6 +1826,20 @@ function pickFile() {
   });
 }
 
+function pickFiles() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file'; // iOS では accept を付けると .json が選べないことがあるため付けない
+    input.multiple = true;
+    input.onchange = async () => {
+      const out = [];
+      for (const f of [...(input.files || [])]) out.push({ name: f.name, text: await f.text() });
+      resolve(out);
+    };
+    input.click();
+  });
+}
+
 function stamp() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -1840,7 +1854,7 @@ function dataScreen() {
   const demoCard = `<section class="card"><h2>動く系統のデモ</h2><p class="note">問題データがなくても、動く系統（発電所と送電線で町に電気を届けるゲーム）を試せます。コイン無制限・早送りつきで、学習の記録・コイン・系統には残りません。</p><button class="btn" data-demo>動く系統を試す（デモ）</button></section>`;
   show(
     `<header class="top">${has ? '<button class="back" data-back>‹ ホーム</button>' : ''}<h1>データ管理</h1></header>
-    ${has ? '' : `<section class="card welcome"><h2>はじめに</h2><p>問題データ（.json）を読み込むと使えるようになります。iPhoneでは「ファイル」アプリ（Google Drive など）から選べます。</p></section>`}
+    ${has ? '' : `<section class="card welcome"><h2>はじめに</h2><p>問題データ（.json）を読み込むと使えるようになります。iPhoneでは「ファイル」アプリ（Google Drive など）から選べます。</p><p>複数のファイルを一度に選べます（「ファイル」で右上の「選択」）。</p></section>`}
     <section class="card">
       <h2>問題データ</h2>
       ${
@@ -1856,6 +1870,7 @@ function dataScreen() {
           : '<p class="note">まだありません</p>'
       }
       <p class="note">カードと称号のデータ：${S.cards ? `読み込み済み（${esc(new Date(S.cards.importedAt).toLocaleString('ja-JP'))}）` : 'まだありません（「カードと称号.json」も同じボタンで読み込めます）'}</p>
+      <p class="note">複数のファイルを一度に選べます（「ファイル」で右上の「選択」）。</p>
       <button class="btn primary" data-import>問題データを読み込む</button>
     </section>
     ${has ? '' : demoCard}
@@ -1902,53 +1917,153 @@ function dataScreen() {
   );
 }
 
+function skippedHtml(skipped) {
+  if (!skipped?.length) return '';
+  return `<div class="imp-skip"><p class="warn">読み込めなかったため外したファイル（${skipped.length}件）</p><ul>${skipped
+    .map((x) => `<li><b>${esc(x.name)}</b>：${x.errors.slice(0, 3).map(esc).join('／')}${x.errors.length > 3 ? `（ほか ${x.errors.length - 3}件）` : ''}</li>`)
+    .join('')}</ul></div>`;
+}
+
 async function importFlow() {
-  const text = await pickFile();
-  if (text == null) return;
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return toast('JSONとして読めないファイルです');
+  const files = await pickFiles();
+  if (!files.length) return;
+  if (files.length === 1) {
+    let json;
+    try {
+      json = JSON.parse(files[0].text);
+    } catch {
+      return toast('JSONとして読めないファイルです');
+    }
+    if (json?.format === 'fukushu-cards') return importCards(json);
+    const errors = L.validateQuestionFile(json);
+    if (errors.length) {
+      return show(
+        `<header class="top"><h1>読み込めません</h1></header>
+        <section class="card"><ul>${errors.slice(0, 20).map((e) => `<li>${esc(e)}</li>`).join('')}</ul></section>
+        <div class="actions"><button class="btn primary" data-ok>戻る</button></div>`,
+        () => on('[data-ok]', 'click', dataScreen),
+      );
+    }
+    const { data, summary } = L.mergeQuestionData(S.data, json);
+    const list = (ids) => (ids.length ? `<p class="note">${ids.map(esc).join('、')}</p>` : '');
+    return show(
+      `<header class="top"><h1>取り込み内容の確認</h1></header>
+      <section class="card">
+        <p>科目：${json.subjects.map((s) => esc(s.name)).join('、')}</p>
+        <p>新規 <b>${summary.added.length}</b>問</p>${summary.added.length > 12 ? '' : list(summary.added)}
+        <p>更新 <b>${summary.updated.length}</b>問</p>${list(summary.updated)}
+        <p>廃止 <b>${summary.retired.length}</b>問</p>${list(summary.retired)}
+        <p>変更なし ${summary.unchanged}問</p>
+        ${(() => {
+          const m = summary.summaries;
+          const n = (json.summaries || []).length;
+          if (!n && !m.removed.length) return '';
+          return `<p>単元のまとめ ${n}単元（新規 ${m.added.length}・更新 ${m.updated.length}${m.removed.length ? `・なくなる ${m.removed.length}` : ''}）</p>`;
+        })()}
+        <p class="note">学習履歴と設定は変わりません。</p>
+      </section>
+      <div class="actions"><button class="btn" data-cancel>取り消し</button><button class="btn primary big" data-ok>確定</button></div>`,
+      () => {
+        on('[data-cancel]', 'click', dataScreen);
+        on('[data-ok]', 'click', async () => {
+          data.importedAt = new Date().toISOString();
+          S.data = data;
+          S.preview = null;
+          await db.putKV('questionData', data);
+          navigator.storage?.persist?.();
+          toast('問題データを読み込みました');
+          dataScreen();
+        });
+      },
+    );
   }
-  if (json?.format === 'fukushu-cards') return importCards(json);
-  const errors = L.validateQuestionFile(json);
-  if (errors.length) {
+
+  const qFiles = [];
+  const cardsFiles = [];
+  const skipped = [];
+  for (const f of files) {
+    let json;
+    try {
+      json = JSON.parse(f.text);
+    } catch {
+      skipped.push({ name: f.name, errors: ['JSONとして読めないファイルです'] });
+      continue;
+    }
+    if (json?.format === 'fukushu-cards') {
+      const errors = L.validateCardFile(json);
+      if (errors.length) skipped.push({ name: f.name, errors });
+      else cardsFiles.push({ name: f.name, json });
+      continue;
+    }
+    const errors = L.validateQuestionFile(json);
+    if (errors.length) skipped.push({ name: f.name, errors });
+    else qFiles.push({ name: f.name, json });
+  }
+
+  if (!qFiles.length && !cardsFiles.length) {
+    const items = skipped.flatMap((x) => x.errors.slice(0, 5).map((e) => `<li><b>${esc(x.name)}</b>：${esc(e)}</li>`)).slice(0, 20);
     return show(
       `<header class="top"><h1>読み込めません</h1></header>
-      <section class="card"><ul>${errors.slice(0, 20).map((e) => `<li>${esc(e)}</li>`).join('')}</ul></section>
+      <section class="card"><ul>${items.join('')}</ul></section>
       <div class="actions"><button class="btn primary" data-ok>戻る</button></div>`,
       () => on('[data-ok]', 'click', dataScreen),
     );
   }
-  const { data, summary } = L.mergeQuestionData(S.data, json);
-  const list = (ids) => (ids.length ? `<p class="note">${ids.map(esc).join('、')}</p>` : '');
+  if (!qFiles.length) return importCards(cardsFiles[0].json, { skipped, rest: cardsFiles.slice(1) });
+
+  let cur = S.data;
+  const results = [];
+  for (const f of qFiles) {
+    const res = L.mergeQuestionData(cur, f.json);
+    cur = res.data;
+    results.push({ name: f.name, json: f.json, summary: res.summary });
+  }
+  const totals = { added: 0, updated: 0, retired: 0, unchanged: 0, sumUnits: 0 };
+  const rowsHtml = results
+    .map((r) => {
+      const s = r.summary;
+      const m = s.summaries;
+      const sumN = (r.json.summaries || []).length;
+      totals.added += s.added.length;
+      totals.updated += s.updated.length;
+      totals.retired += s.retired.length;
+      totals.unchanged += s.unchanged;
+      totals.sumUnits += sumN;
+      const subj = r.json.subjects.map((x) => esc(x.name)).join('、') || esc(r.name);
+      const sumTxt = sumN || m.removed.length ? `・まとめ ${sumN}単元` : '';
+      const head = `${subj}：新規 ${s.added.length}・更新 ${s.updated.length}・廃止 ${s.retired.length}・変更なし ${s.unchanged}${sumTxt}`;
+      const details = [
+        s.added.length ? `<p class="note">新規：${s.added.map(esc).join('、')}</p>` : '',
+        s.updated.length ? `<p class="note">更新：${s.updated.map(esc).join('、')}</p>` : '',
+        s.retired.length ? `<p class="note">廃止：${s.retired.map(esc).join('、')}</p>` : '',
+        m.added.length || m.updated.length || m.removed.length
+          ? `<p class="note">まとめ：新規 ${m.added.length}・更新 ${m.updated.length}${m.removed.length ? `・なくなる ${m.removed.length}` : ''}</p>`
+          : '',
+      ].filter(Boolean);
+      return details.length ? `<details class="imp-row"><summary>${head}</summary><div class="imp-ids">${details.join('')}</div></details>` : `<p class="imp-row">${head}</p>`;
+    })
+    .join('');
+
   show(
     `<header class="top"><h1>取り込み内容の確認</h1></header>
     <section class="card">
-      <p>科目：${json.subjects.map((s) => esc(s.name)).join('、')}</p>
-      <p>新規 <b>${summary.added.length}</b>問</p>${summary.added.length > 12 ? '' : list(summary.added)}
-      <p>更新 <b>${summary.updated.length}</b>問</p>${list(summary.updated)}
-      <p>廃止 <b>${summary.retired.length}</b>問</p>${list(summary.retired)}
-      <p>変更なし ${summary.unchanged}問</p>
-      ${(() => {
-        const m = summary.summaries;
-        const n = (json.summaries || []).length;
-        if (!n && !m.removed.length) return '';
-        return `<p>単元のまとめ ${n}単元（新規 ${m.added.length}・更新 ${m.updated.length}${m.removed.length ? `・なくなる ${m.removed.length}` : ''}）</p>`;
-      })()}
+      ${rowsHtml}
+      <p class="imp-total">合計（${results.length}ファイル）：新規 <b>${totals.added}</b>・更新 <b>${totals.updated}</b>・廃止 <b>${totals.retired}</b>・変更なし ${totals.unchanged}${totals.sumUnits ? `・まとめ ${totals.sumUnits}単元` : ''}</p>
+      ${cardsFiles.length ? '<p class="note">カードと称号のファイルも選ばれています。確定のあとに確認画面へ進みます。</p>' : ''}
+      ${skippedHtml(skipped)}
       <p class="note">学習履歴と設定は変わりません。</p>
     </section>
     <div class="actions"><button class="btn" data-cancel>取り消し</button><button class="btn primary big" data-ok>確定</button></div>`,
     () => {
       on('[data-cancel]', 'click', dataScreen);
       on('[data-ok]', 'click', async () => {
-        data.importedAt = new Date().toISOString();
-        S.data = data;
+        cur.importedAt = new Date().toISOString();
+        S.data = cur;
         S.preview = null;
-        await db.putKV('questionData', data);
+        await db.putKV('questionData', cur);
         navigator.storage?.persist?.();
-        toast('問題データを読み込みました');
+        toast(`問題データ ${results.length}件を読み込みました`);
+        if (cardsFiles.length) return importCards(cardsFiles[0].json, { rest: cardsFiles.slice(1) });
         dataScreen();
       });
     },
@@ -1956,7 +2071,7 @@ async function importFlow() {
 }
 
 // カードと称号のデータ（format: fukushu-cards）。中身（枚数・名前）は確認画面にも出さない
-function importCards(json) {
+function importCards(json, opts = {}) {
   const errors = L.validateCardFile(json);
   if (errors.length) {
     return show(
@@ -1966,15 +2081,20 @@ function importCards(json) {
       () => on('[data-ok]', 'click', dataScreen),
     );
   }
+  const nextOrDone = () => {
+    if (opts.rest?.length) return importCards(opts.rest[0].json, { rest: opts.rest.slice(1) });
+    dataScreen();
+  };
   show(
     `<header class="top"><h1>取り込み内容の確認</h1></header>
     <section class="card">
       <p>カードと称号のデータです。</p>
       <p class="note">中身は、ガチャで引いたり条件を満たしたりするまで見えません。持っているカードと称号、ガチャの記録はそのまま残ります。新しいカードがあれば、ガチャに入荷します。</p>
+      ${skippedHtml(opts.skipped)}
     </section>
     <div class="actions"><button class="btn" data-cancel>取り消し</button><button class="btn primary big" data-ok>確定</button></div>`,
     () => {
-      on('[data-cancel]', 'click', dataScreen);
+      on('[data-cancel]', 'click', nextOrDone);
       on('[data-ok]', 'click', async () => {
         const { data } = L.mergeCardData(S.cards, json, new Set(L.ownedCards(S.gacha).keys()));
         data.importedAt = new Date().toISOString();
@@ -1983,7 +2103,7 @@ function importCards(json) {
         navigator.storage?.persist?.();
         const got = await syncCollection();
         toast(got.titles.length ? `読み込みました。これまでの記録で称号を${got.titles.length}個 手に入れた` : 'カードと称号のデータを読み込みました');
-        dataScreen();
+        nextOrDone();
       });
     },
   );
