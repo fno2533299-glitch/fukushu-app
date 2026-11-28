@@ -121,9 +121,9 @@ export const convEff = (c, lc, G = null) => {
 export const convsAt = (G, town, t = G.t) => (G.convs || []).filter((c) => c.town === town && c.readyAt <= t && c.downUntil <= t);
 export const convCapAt = (G, town, t = G.t) => convsAt(G, town, t).reduce((a, c) => a + c.kw, 0);
 export const CAP_COST = (kw) => Math.max(500, Math.round(kw * 3)); // 進相コンデンサ
-// 1.7.4 コインで払う建設費は、表の値（円の側の基準）の COIN_K 倍。設備の cost（表の値）は変えない。
+// 1.7.4 コインで払う建設費は、表の値（円の側の基準）の COIN_K 倍。設備の cost（表の値）は変えない。1.12.1 で 3 → 2
 // 1.10.2 円の側の設備の値打ち＝表の値 × YEN_K（保守費・修理費・撤去で戻る額・経営再建で手放す額・spendBase の下限）。コインは COIN_K のまま
-export const COIN_K = 3;
+export const COIN_K = 2;
 export const YEN_K = 200;
 export const MAINT_RATE = 0.0008; // 1日あたりの保守費（円の側の値打ちに対する割合）
 export const REPAIR_RATE = 0.08; // 1回あたりの修理費
@@ -450,7 +450,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     hist: [], last: null, lossRatio: 0.03,
     acc: newAcc(), yr: newYear(0, 20), years: [], best: null, past,
     litTowns: {}, freshLit: [], // 1.10.3 初めて電気が届いた町
-    econCur: newEconDay(), econDays: [], deficitAlerted: false,
+    econCur: newEconDay(), econDays: [], deficitAlerted: false, deficitAlertAt: null,
     haulNotice: true, // 1.10.1 新しく始める系統には移行の報告書を出さない
     eraKNotice: true, // 1.10.2 新しく始める系統には移行の報告書を出さない
   };
@@ -1750,7 +1750,7 @@ function daily(G, lc) {
   if (G.econCur?.h > 0) {
     G.econDays = [...(G.econDays || []), G.econCur].slice(-30);
     G.econCur = newEconDay();
-    checkDeficit(G);
+    checkDeficit(G, lc);
   } else G.econCur ||= newEconDay();
   // 1.8.2 日ごとの利益（収益の使い道の値段の元。直近 30 日）。前の日の 0 時からの G.yr.profit の差（年の変わり目の日は数えない）
   if (G.dayMark && G.dayMark.idx === G.yr.idx) G.profDays = [...(G.profDays || []), Math.round(G.yr.profit - G.dayMark.profit)].slice(-30);
@@ -2839,7 +2839,14 @@ export function step(G, lc) {
   G.negHours = G.yen < 0 ? G.negHours + 1 : 0;
   if (G.negHours >= 72 && !G.rebuild) {
     G.rebuild = true; // 経営再建（設計 10章）
-    addReport(G, { title: '経営再建', what: '収益の残高がマイナスのまま3日たった。設備を手放すか、借入れを選ぶ。', why: rebuildWhy(G, lc), units: ['power-system-U05'], goSupply: true });
+    const adv = deficitAdvice(G, lc, econEstimate(G, lc));
+    addReport(G, {
+      title: '経営再建',
+      what: `収益の残高がマイナスのまま3日たった。設備を手放すか、借入れを選ぶ。${adv.text ? ` ${adv.text}。` : ''}`,
+      why: rebuildWhy(G, lc),
+      units: [...new Set(['power-system-U05', ...adv.units])],
+      goSupply: true,
+    });
     note(G, '経営再建が必要になった');
   }
   const unserved = demand - served;
@@ -3640,19 +3647,85 @@ export function econEstimate(G, lc) {
   out.estimated = true;
   return out;
 }
-// 5.3 赤字の知らせ：直近7日の差し引き（ご褒美を除く）が初めてマイナスになったとき報告書を1つ
-function checkDeficit(G) {
+// 5.3・1.12.1 赤字の知らせ：直近7日の差し引き（ご褒美を除く）がマイナスになったとき報告書。続いている間は7日ごとに1回
+export const DEFICIT_ALERT_DAYS = 7;
+// その網で売っている需要の加重平均料金（円/kWh。その時代の季節・値下げ競争込み）
+function netAvgRate(G, net, s) {
+  if (net) {
+    const nodeSet = new Set(net.nodes);
+    const sn = seasonOf(G.t);
+    let sumW = 0, sumRateW = 0;
+    for (const ld of G.loads) {
+      if (!nodeSet.has(ld.town)) continue;
+      if (net.dc && ld.type === 'tram') continue;
+      const D = LOADS[ld.type];
+      if (!D) continue;
+      const sK = D.season ? D.season[sn] : sn === 3 ? D.winter : 1;
+      const w = ld.kw * D.shape.reduce((a, b) => a + b, 0) * sK;
+      sumW += w;
+      sumRateW += w * D.rate;
+    }
+    if (sumW > 0) {
+      const war = evOn(G, 'priceWar', G.t) ? 0.8 : 1;
+      return (sumRateW / sumW) * war;
+    }
+  }
+  return s?.revPerKwh > 0 ? s.revPerKwh : null;
+}
+// 1.12.1 燃料費が最大の支出で、売れた 1 kWh あたりの燃料費が網の平均料金を上回る発電所があるときのアドバイス
+export function deficitAdvice(G, lc = null, s = null) {
+  s ||= econSummary(G, '7d');
+  const top = Math.max(s.fuel || 0, s.maint || 0, s.repair || 0, s.loan || 0);
+  if (!(s.fuel > 0 && s.fuel >= top - 1e-6)) return { text: '', units: [], plants: [], dc: false };
+  const dcNetOf = new Map(), acNetOf = new Map();
+  for (const net of networks(G, G.t, true)) for (const n of net.nodes) dcNetOf.set(n, net);
+  for (const net of networks(G, G.t, false)) for (const n of net.nodes) acNetOf.set(n, net);
+  const bad = [];
+  for (const p of G.plants) {
+    if (!P(p)?.coal) continue;
+    const ps = s.plants?.[p.id];
+    if (!ps || !(ps.fuel > 0 && ps.gen > 1e-6)) continue;
+    const net = (P(p).ac ? acNetOf : dcNetOf).get(p.site);
+    const avgRate = netAvgRate(G, net, s);
+    if (!(avgRate > 0)) continue;
+    const costPerKwh = ps.sold > 1e-6 ? ps.fuel / ps.sold : Infinity;
+    if (costPerKwh > avgRate) bad.push(p);
+  }
+  if (!bad.length) return { text: '', units: [], plants: [], dc: false };
+  const dc = bad.some((p) => !P(p).ac);
+  const text = dc
+    ? '直流の火力は、売るほど損をしているかもしれない。運転のパネルの燃料費（円/kWh）と料金を比べてみよう'
+    : '売るほど損をしている発電所があるかもしれない。運転のパネルの燃料費（円/kWh）と料金を比べてみよう';
+  const tab = lc?.tables || gridTables(null);
+  const units = [];
+  for (const p of bad) {
+    const pk = P(p).perf;
+    for (const u of tab.perf?.[pk] || PERF[pk] || []) if (!units.includes(u)) units.push(u);
+  }
+  return { text, units, plants: bad.map((p) => p.id), dc };
+}
+function checkDeficit(G, lc = null) {
   const days = G.econDays || [];
   if (days.length < 7) return;
   const s = econSummary(G, '7d');
   if (s.net < -0.5) {
-    if (G.deficitAlerted) return;
+    if (G.deficitAlerted && G.deficitAlertAt != null && G.t - G.deficitAlertAt < DEFICIT_ALERT_DAYS * 24) return;
     G.deficitAlerted = true;
+    G.deficitAlertAt = G.t;
     const parts = [['燃料費', s.fuel], ['保守費', s.maint], ['修理費', s.repair], ['借入れの返済', s.loan]].sort((a, b) => b[1] - a[1]);
     const [topName, topVal] = parts[0];
     const pct = s.rev > 1e-6 ? `（売電の ${Math.round((topVal / s.rev) * 100)}%）` : '';
-    addReport(G, { title: 'この7日は赤字', what: `この7日は赤字（1日あたり −${Math.round(-s.net).toLocaleString('ja-JP')} 円）。いちばん大きい支出：${topName}${pct}。`, units: [], goSupply: true });
-  } else G.deficitAlerted = false;
+    const adv = deficitAdvice(G, lc, s);
+    addReport(G, {
+      title: 'この7日は赤字',
+      what: `この7日は赤字（1日あたり −${Math.round(-s.net).toLocaleString('ja-JP')} 円）。いちばん大きい支出：${topName}${pct}。${adv.text ? ` ${adv.text}。` : ''}`,
+      units: adv.units,
+      goSupply: true,
+    });
+  } else {
+    G.deficitAlerted = false;
+    G.deficitAlertAt = null;
+  }
 }
 // 5.3 経営再建の報告書の「理由」を、そのときの内訳にする
 export function rebuildWhy(G, lc = null) {

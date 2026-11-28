@@ -325,7 +325,7 @@ export const utilTier = (u) => (u > 1.2 ? 3 : u > 1 ? 2 : u > 0.9 ? 1 : 0);
 // 1.6.0：練習の島を「練習の東京」に（日本列島の東京。日本橋（茅場町）から京橋・銀座へ）
 export const TUT_KEY = 'gridTutorial';
 export const TUT_SEEN = 'gridTutorialSeen';
-export const TUT_COINS = 60000; // 1.7.4：建設費（コイン）を3倍にしたので、練習のコインも3倍
+export const TUT_COINS = 40000; // 1.12.1：建設費（コイン）を2倍にしたので、練習のコインも2倍
 export const TUT_HOME = J.TOKYO; // 日本橋（茅場町）
 export const TUT_NEXT = 'tk-kyobashi'; // 京橋・銀座（線を引く先）
 export function tutorialGrid(nowMs) {
