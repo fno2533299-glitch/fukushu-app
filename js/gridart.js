@@ -65,11 +65,11 @@ export const MAP_DEFS = `<defs><radialGradient id="gtownglow"><stop offset="0" s
 
 // ---- 発電所・変電所のアイコン ----
 // 種類 → 絵の形。石炭火力（直流・交流・大型）は建物と煙突、流れ込み式は水車小屋、調整池式はダム、変電所は鉄の骨組みと変圧器
-export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc' };
-const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'rotary', 'mercury', 'fcMercury', 'fcThyristor'];
+export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc', hvdc: 'fc' };
+const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'rotary', 'mercury', 'fcMercury', 'fcThyristor', 'hvdc'];
 // 大きさの段（1〜3）：その種類の大きさの一覧のどのあたりか（同じ種類が複数あれば合計の出力で）
 export function sizeTier(type, kw) {
-  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : type === 'fcMercury' || type === 'fcThyristor' ? Gm.FC_SIZES : Gm.PLANTS[type].sizes.map((z) => z[0]);
+  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : type === 'fcMercury' || type === 'fcThyristor' ? Gm.FC_SIZES : type === 'hvdc' ? Gm.HVDC_SIZES : Gm.PLANTS[type].sizes.map((z) => z[0]);
   let r = 0;
   for (let i = 0; i < list.length; i++) if (kw >= list[i] - 1e-9) r = i;
   return 1 + Math.min(2, Math.floor((3 * r) / list.length));
@@ -95,6 +95,10 @@ export function assetGroups(g, nodeId) {
     if (!by.has(f.type)) by.set(f.type, []);
     by.get(f.type).push({ x: f, kw: f.kw });
   }
+  for (const h of (g.hvdcs || []).filter((x) => x.a === nodeId || x.b === nodeId)) {
+    if (!by.has('hvdc')) by.set('hvdc', []);
+    by.get('hvdc').push({ x: h, kw: h.kw });
+  }
   const out = [];
   for (const type of ORDER) {
     const items = by.get(type);
@@ -107,6 +111,13 @@ export function assetGroups(g, nodeId) {
     else if (type === 'fcMercury' || type === 'fcThyristor') {
       const r = g.last?.fcs?.[nodeId]?.status;
       state = r === 'oneSide' || r === 'sameHz' || r === 'blackout' ? 'stop' : 'run';
+    }
+    else if (type === 'hvdc') {
+      const anyStop = built.every((i) => {
+        const r = g.last?.hvdcs?.[i.x.id]?.status;
+        return r === 'oneSide' || r === 'sameNet' || r === 'blackout';
+      });
+      state = anyStop ? 'stop' : 'run';
     }
     else if (type === 'sub' || type === 'rotary' || type === 'mercury') state = 'run';
     else state = built.some((i) => !i.x.idle && (g.last?.plants[i.x.id] || 0) > 0) ? 'run' : 'stop';

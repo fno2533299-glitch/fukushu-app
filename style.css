@@ -1533,3 +1533,10 @@ details.imp-row > summary { cursor: pointer; }
 .gfcslider input[type=range] { flex: 1; min-width: 120px; min-height: 44px; accent-color: var(--primary); }
 .gsideitem { margin: 4px 0; }
 .gsideitem p { margin: 0 0 2px; }
+
+/* 1.14.0 海を越える（海底ケーブル・分路リアクトル・直流送電） */
+:root { --ghvdc: #7c52b8; }
+@media (prefers-color-scheme: dark) { :root { --ghvdc: #b58ef0; } }
+.gh-reactor { fill: none; stroke: var(--ghcoast); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.gterbox i.kcable { height: 5px; border: 0; border-top: 1.8px solid var(--gline); border-bottom: 1.8px solid var(--gline); background: var(--sea); border-radius: 0; }
+.gterbox i.khvdc { height: 0; border: 0; border-top: 4.5px solid var(--ghvdc); border-radius: 0; }
