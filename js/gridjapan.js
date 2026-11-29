@@ -52,10 +52,10 @@ export function yearEra(year) {
   if (!year) return 2;
   return year <= 1890 ? 1 : year <= 1911 ? 2 : year <= 1925 ? 3 : year <= 1940 ? 4 : year <= 1954 ? 5 : year <= 1972 ? 6 : 7;
 }
-// 地点が開く時代（1.10.1：炭田はエリアの決まりのまま。1.11.0：大学のキャンパスは史実の年の時代から。1.12.0：原子力・揚水はすべて E5＝6 から）
+// 地点が開く時代（1.10.1：炭田はエリアの決まりのまま。1.11.0：大学のキャンパスは史実の年の時代から。1.12.0：原子力・揚水はすべて E5＝6 から。1.13.0：変換所 FC も E5 から）
 export function nodeOpenEra(start, n) {
   const e = areaEra(start, n.area, n.id);
-  if (n.npp || n.pumped) return Math.max(e, 6);
+  if (n.npp || n.pumped || n.fc) return Math.max(e, 6);
   if (n.campus) return Math.max(e, yearEra(n.year));
   return n.town || n.coal ? e : Math.max(e, yearEra(n.year));
 }
@@ -120,7 +120,7 @@ export const SOURCES = [
   ['S13', '三菱電機技報 1965（佐久間周波数変換所）', 'https://www.giho.mitsubishielectric.co.jp/giho/pdf/1965/6511.pdf'],
   ['S14', '電気事業連合会「電気の歴史年表 大正から昭和へ」（1.8.0。1939年の異常渇水と電力調整令）', 'https://www.fepc.or.jp/enterprise/rekishi/taishou/'],
   ['S15', '電気事業連合会「電気の歴史年表 昭和後期-1（1946〜1969年）」（1.10.0。電気需給調整規則・9電力会社・電源開発・日本初の 27 万 V 送電）', 'https://www.fepc.or.jp/enterprise/rekishi/shouwa1946/'],
-  ['S16', '渋沢社史データベース『関西電力五十年史』年表（1.10.0。枚方変電所・新北陸幹線 275 kV）', 'https://shashi.shibusawa.or.jp/details_nenpyo.php?sid=13490&query=&class=&d=all&page=41'],
+  ['S16', '渋沢社史データベース『関西電力五十年史』年表（1.10.0。枚方変電所・新北陸幹線 275 kV。1.13.0。1923年 大同電力 桃山発電所 最初の 50・60 サイクル両用）', 'https://shashi.shibusawa.or.jp/details_nenpyo.php?sid=13490&query=&class=&d=all&page=41'],
   ['S17', '九州電力「歴史・沿革 1951〜1960年」（周波数統一）と中部電力70年史 第1章（1951年の渇水と使用制限）（1.10.0）', 'https://www.kyuden.co.jp/company/history/period/1951-1960.html ／ https://www.chuden.co.jp/resource/corporate/company/history/70yearshistory_02.pdf'],
   ['S18', '電線総合技術センター「送配電線の歴史」（1.10.0。1952年 275 kV 新北陸幹線 230 km）', 'https://www.jectec.or.jp/densen-kiso/souhaiden/3-1/'],
   ['S19', '文化庁 近代遺跡調査 中国電力大三島支線（旧中四幹線）（1.10.0。最長径間 2,357 m。海峡線の長さの目安にだけ使う）', 'https://www.bunka.go.jp/kindai/kenzoubutsu/research_doboku/denryoku/soudensisetsu/t005/index.html'],
@@ -143,6 +143,10 @@ export const SOURCES = [
   ['S36', '電気事業連合会 INFOBASE 2023「b-10 電源別発電電力量構成比の推移」（1.12.0。1975年度 石油 62.1%、1979年度 石油 50.3%・LNG 13.6%・原子力 14.1%）', 'https://www.fepc.or.jp/pr/data/infobase/pdf/2023_b.pdf'],
   ['S37', '経済企画庁『昭和49年 年次経済報告』（1.12.0。1973年10月以降の石油・電力の消費節減が生産を抑えた）', 'https://www5.cao.go.jp/keizai3/keizaiwp/wp-je74/wp-je74-01103.html'],
   ['S38', 'ENEOS『石油便覧』第1部第2章第6節（1.12.0。1973年11月 石油緊急対策要綱 10% 使用節約、1974年1月 15%、8月末解除）', 'https://www.eneos.co.jp/binran/document/part01/chapter02/section06.html'],
+  ['S39', '桑原進「佐久間周波数変換所」電気学会雑誌 85巻10号 pp.1625–1634（1965）（1.13.0。両サイクルの切り替え数分〜15分・容量 300〜400 MW、全国の予備力節減 昭和39年約 290 MW・昭和43年約 380 MW）', 'https://ieeemilestones.ethw.org/w/images/f/f4/Kuwahara_1.pdf'],
+  ['S40', '電気学会「でんきの礎」佐久間周波数変換所（1.13.0。1965年に世界初の電気事業用周波数変換設備として運転開始、東西を初めて連系、水銀整流器）', 'https://www.iee.jp/file/foundation/data02/ishi-10/ishi-0809.pdf'],
+  ['S41', '安田正行ほか「東京電力株式会社新信濃変電所周波数変換設備の概要」日立評論 61巻2号（1979）（1.13.0。佐久間 300 MW・新信濃 300 MW サイリスタ 1977年12月運転開始・国産初実用、系統容量 1965年約 26 GW→1977年約 82 GW）', 'https://www.hitachihyoron.com/jp/pdf/1979/02/1979_02_01.pdf'],
+  ['S42', '中村悦幸「佐久間発電所及び佐久間周波数変換所の概要と構造」『建設の施工企画』2012年4月号（1.13.0。佐久間 3・4 号機 50/60 Hz 両用、1956年4月22日運転開始）', 'https://ieeemilestones.ethw.org/w/images/6/62/Nakamura_1.pdf'],
   ['G1', 'Gemini の調査（1回目、2026-11-15）。出典を Claude が確かめていない行は「未確認」', ''],
   ['G2', 'Gemini の調査（2回目、2026-11-16）。出典を Claude が確かめていない行は「未確認」', ''],
 ];
