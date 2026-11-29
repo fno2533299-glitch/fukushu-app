@@ -5,7 +5,7 @@ import * as L from './logic.js';
 import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
-import { straitSea } from './gridsea.js';
+import { straitSea, seaDist, hopOf } from './gridsea.js';
 
 // ---- 時間 ----
 export const HOUR_MS = 150000; // ゲームの1時間＝現実の2.5分（1日＝1時間）
@@ -86,6 +86,28 @@ export const LINES = {
 };
 export const lineKv = (l) => l?.runKv || LINES[l.kind].kv;
 export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap);
+// 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
+export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
+export function cableLc(kv, capKw, hz = 50) {
+  const c = CABLE_C[kv];
+  if (!c || !(kv > 0) || !(capKw > 0) || !(hz > 0)) return Infinity;
+  const I = capKw / (Math.sqrt(3) * kv);
+  const Ic = 2 * Math.PI * hz * (c * 1e-6) * ((kv * 1000) / Math.sqrt(3));
+  return I / Ic;
+}
+export function cableCapFactor(kv, capKw, cableKm, hz = 50, reactor = false) {
+  if (!(cableKm > 0)) return 1;
+  const L = reactor ? cableKm / 2 : cableKm;
+  const Lc = cableLc(kv, capKw, hz);
+  if (!Number.isFinite(Lc)) return 1;
+  return L >= Lc ? 0 : Math.sqrt(1 - (L / Lc) ** 2);
+}
+export function lineCapAt(l, hz = 50, t = Infinity) {
+  const cap = lineCap(l);
+  if (!(l?.cableKm > 0)) return cap;
+  const hasRe = t === Infinity ? !!l.opts?.reactor : optOn(l, 'reactor', t);
+  return cap * cableCapFactor(lineKv(l), cap, l.cableKm, hz || 50, hasRe);
+}
 export const lineShort = (l) => (l?.kind === 'ac500' && l?.runKv === 275 ? '交流 500 kV（275 kV で使用中）' : LINES[l.kind].short);
 export const MAX_CIRCUITS = 4;
 // 建設のときに足せる対策（費用 +20% ずつ）
@@ -94,6 +116,7 @@ export const LINE_OPTS = {
   insul: { name: '耐塩がいし', hazard: 'coast', k: 0.7, gates: ['insul'] },
   spacer: { name: '相間スペーサ', hazard: 'snow', k: 0.5, gates: ['insul'] },
   petersen: { name: '消弧リアクトル', hazard: null, k: 0.6, era: 4, gates: ['prot'], masteredGate: true, blueprint: 'petersen' },
+  reactor: { name: '分路リアクトル（両端）', hazard: null, cableOnly: true, era: 6, gates: ['reactor'], masteredGate: true },
 };
 // 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。
 // 工期は線の建設と同じ式。工事の間も線は止めない（1回線ずつ・短い停止で済む工事とみなす）。効くのは工事が終わってから（l.optAt）
@@ -132,6 +155,32 @@ export const fcCost = (type, kw) => FCS[type]?.sizes?.find((s) => s[0] === kw)?.
 export const fcEff = (f) => FCS[f?.type]?.eff ?? 0.97;
 export const fcsAt = (G, site, t = G.t) => (G.fcs || []).filter((f) => f.site === site && f.readyAt <= t && f.downUntil <= t);
 export const fcCapAt = (G, site, t = G.t) => fcsAt(G, site, t).reduce((a, f) => a + f.kw, 0);
+// 1.14.0 直流の線と交直変換所（北本・自由モード。両端の変換所＋直流の線を1本で建てる。値はゲームの値）
+export const HVDC_SIZES = [150000, 300000, 600000]; // kW（150 MW・300 MW・600 MW）
+export const HVDC_MAX = 2;
+export const HVDC_ERA = 6;
+export const HVDC_CABLE_K = 8;
+export const HVDC_HISTORY = ['hakodate', 'kamikita'];
+export const isHokuhon = (a, b) => HVDC_HISTORY.includes(a) && HVDC_HISTORY.includes(b) && a !== b;
+export const HVDC = { name: '直流送電（交直変換所）', short: '直流送電', era: 6, eff: 0.98, kv: 250, r: 0.02, fail: 0.0006, build: 900, lineCost: 1500, cableK: HVDC_CABLE_K, gates: ['fc'], blueprint: 'hvdc', perf: 'hvdc', sizes: [[150000, 200000], [300000, 380000], [600000, 700000]] };
+export const hvdcConvCost = (kw) => HVDC.sizes.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 1.2);
+export function hvdcLoss(h, kw) {
+  if (!(kw > 0)) return { convLoss: 0, lineLoss: 0, total: 0, eff: HVDC.eff * HVDC.eff };
+  const convLoss = kw * (1 - HVDC.eff * HVDC.eff);
+  const I = kw / HVDC.kv;
+  const lineLoss = (I * I * (HVDC.r * (h?.km || 0))) / 1000;
+  const total = convLoss + lineLoss;
+  return { convLoss, lineLoss, total, eff: Math.max(0.5, 1 - total / kw) };
+}
+export function hvdcMaxRecv(h, availSend) {
+  if (!(availSend > 0)) return 0;
+  const b = 2 - HVDC.eff * HVDC.eff;
+  const a = (HVDC.r * (h?.km || 0)) / (1000 * HVDC.kv * HVDC.kv);
+  if (a <= 1e-15) return availSend / b;
+  return (2 * availSend) / (b + Math.sqrt(b * b + 4 * a * availSend));
+}
+export const hvdcsAt = (G, site, t = G.t) => (G.hvdcs || []).filter((h) => (h.a === site || h.b === site) && h.readyAt <= t && h.downUntil <= t);
+export const hvdcName = (G, h) => `直流 ${nodeOf(G, h.a)?.name || h.a}〜${nodeOf(G, h.b)?.name || h.b}`;
 export const CAP_COST = (kw) => Math.max(500, Math.round(kw * 3)); // 進相コンデンサ
 // 1.7.4 コインで払う建設費は、表の値（円の側の基準）の COIN_K 倍。設備の cost（表の値）は変えない。1.12.1 で 3 → 2
 // 1.10.2 円の側の設備の値打ち＝表の値 × YEN_K（保守費・修理費・撤去で戻る額・経営再建で手放す額・spendBase の下限）。コインは COIN_K のまま
@@ -145,7 +194,7 @@ export const DEBT_RATE = 0.2; // 借入れ返済（収入に対する割合）
 const coinOf = (base) => Math.round(base * COIN_K);
 export const yenValue = (baseCost) => (baseCost || 0) * YEN_K;
 export function dailyMaint(G, maint = G.maint) {
-  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || [])].reduce((a, x) => a + (x.cost || 0), 0);
+  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0);
   return yenValue(assets) * MAINT_RATE * (maint === 'defer' ? 0.5 : 1);
 }
 export const repairCost = (x) => yenValue(x?.cost || 0) * REPAIR_RATE;
@@ -205,6 +254,8 @@ export const GATES = {
   pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
   dualHz: ['generation-U01', 'denken3-kikai-U03', 'denken2-kikai-U03'], // 1.13.0 両サイクル発電所
   fc: ['transmission-1-U11', 'transmission-1-U12', 'denken3-kikai-U05', 'denken2-kikai-U05'], // 1.13.0 周波数変換所 FC
+  cable: ['transmission-1-U03', 'transmission-1-U04', 'denken2-denryoku-U07', 'denken3-denryoku-U07'], // 1.14.0 交流の海底ケーブル
+  reactor: ['transmission-1-U07', 'denken2-denryoku-U05', 'power-system-U07'], // 1.14.0 分路リアクトル
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -224,8 +275,10 @@ export const PERF = {
   nuclear: ['generation-U08', 'generation-U09', 'denken3-denryoku-U03', 'denken2-denryoku-U03'], // 1.12.0 原子力
   pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
   fc: ['transmission-1-U11', 'transmission-1-U12', 'power-system-U14'], // 1.13.0 周波数変換所 FC
+  cable: ['transmission-1-U03', 'transmission-1-U04', 'transmission-1-U05'], // 1.14.0 海底ケーブル
+  hvdc: ['transmission-1-U11', 'transmission-1-U12'], // 1.14.0 直流送電
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
@@ -239,6 +292,7 @@ export const BLUEPRINTS = {
   petersen: { name: '消弧リアクトル', units: ['denken2-denryoku-U09'] },
   line275: { name: '送電線 275 kV（超高圧）', units: ['denken2-denryoku-U06'] }, // 1.10.0
   line500: { name: '送電線 500 kV（超高圧）', units: ['denken2-denryoku-U06'] }, // 1.11.0
+  hvdc: { name: '直流送電（交直変換所）', units: ['transmission-1-U11', 'transmission-1-U12', 'denken2-denryoku-U06'] }, // 1.14.0
 };
 
 // 1.7.4 単元と施設の対応表：上の表（GATES・PERF・BLUEPRINTS。古い問題データでも今までどおり動くように残す）に、
@@ -457,7 +511,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     fuel: initFuel(),
     priority: ['P1'], nextId: 2,
     plants: [{ id: 'P1', type: 'dcCoal', kw: 25, site: home, cost: 3000, proto: false, builtAt: 0, readyAt: 0, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: true }],
-    lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, // 1.10.4 電鉄用の変換所、1.13.0 周波数変換所 FC・分割地点の町の側
+    lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, hvdcs: [], hvdcCtrl: {}, // 1.10.4 電鉄用の変換所、1.13.0 FC・分割地点の町の側、1.14.0 直流送電
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -507,6 +561,8 @@ export function upgrade(G) {
   if (!Array.isArray(G.fcs)) G.fcs = []; // 1.13.0 周波数変換所 FC
   if (!G.fcCtrl || typeof G.fcCtrl !== 'object') G.fcCtrl = {};
   if (!G.townSide || typeof G.townSide !== 'object') G.townSide = {};
+  if (!Array.isArray(G.hvdcs)) G.hvdcs = []; // 1.14.0 直流の線と交直変換所
+  if (!G.hvdcCtrl || typeof G.hvdcCtrl !== 'object') G.hvdcCtrl = {};
   if (!G.tramDown) G.tramDown = {};
   if (!Array.isArray(G.tramDone)) G.tramDone = Array.from({ length: G.tramStep || 0 }, (_, i) => i);
   if (G.tramStep == null) G.tramStep = G.tramDone.length;
@@ -535,7 +591,7 @@ export function maxPerf(a = {}, b = {}) {
   return out;
 }
 const newAcc = () => ({ hours: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, unserved: 0, shedH: 0, blackH: 0, badH: 0, fails: 0, apps: 0, notes: [] });
-const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, dualH: {} });
+const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {} });
 // 1.10.2 日ごとの電力・収支の記録（30日分）。5.1 の横棒・5.2 の発電所ごと・5.3 の赤字判定・5.4 の再建見込みに使う
 const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, plants: {} });
 // 修理費の増減を系統の残高・まとめ・年・日次収支にまとめて反映する（delta が負なら返金）
@@ -672,7 +728,7 @@ export function lineHazard(G, l, t, lc) {
   }
   if (evOn(G, 'typhoon', t) && l.hazards.includes('coast')) m.coast *= 3;
   if (evOn(G, 'snowstorm', t) && l.hazards.includes('snow')) m.snow *= 3;
-  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, K.perf)) * (l.proto ? 3 : 1) * (G.maint === 'defer' ? 2.5 : 1);
+  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (G.maint === 'defer' ? 2.5 : 1);
   if (evOn(G, 'typhoon', t)) base *= 5;
   if (l.overH > 0) base *= 3;
   return { perDay: base * m.thunder * m.coast * m.snow, m };
@@ -1126,7 +1182,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
       const f = flows.get(e.id) || { p: 0, q: 0 };
       const n = lineCircuits(e, t);
       f.loss = lineLoss(e.kind, e.km, n, f.p, net.dc ? 0 : f.q, e.runKv);
-      f.util = Math.hypot(f.p, net.dc ? 0 : f.q) / (lineCap(e) * n);
+      const cap1 = net.dc ? lineCap(e) : lineCapAt(e, f0 || 50, t);
+      const S = Math.hypot(f.p, net.dc ? 0 : f.q);
+      f.util = cap1 * n > 1e-9 ? S / (cap1 * n) : S > 1e-6 ? 99 : 0;
       lLoss += f.loss;
     }
     // 変電所：鉄損はいつも、銅損は負荷率の2乗。町に出入りする送電線（11 kV 以上）の流れの合計が変圧器を通る
@@ -1424,10 +1482,13 @@ export function solve(G, lc, t, o = {}) {
   const tramWhy = new Map(); // 町 → 電鉄が届いていない原因
   let convLoss = 0;
   let fcLoss = 0;
+  let hvdcLossSum = 0;
   const fcRes = new Map(); // site → { cap, eff, status, dir, planKw, helpKw, totalKw, loss, hz50, hz60, util }
+  const hvdcRes = new Map(); // id → { id, a, b, cap, km, cableKm, eff, status, dir, planKw, helpKw, totalKw, loss, convLoss, lineLoss, hzA, hzB, vA, vB, util }
   const fcSites = [...new Set((G.fcs || []).map((f) => f.site))];
+  const hvdcsAll = G.hvdcs || [];
   const acResults = [];
-  if (!fcSites.length) {
+  if (!fcSites.length && !hvdcsAll.length) {
     for (const net of acNets) {
       if (!net.plants.length) continue;
       const r = runNet(G, lc, t, net, rest, acFc, o);
@@ -1442,8 +1503,19 @@ export function solve(G, lc, t, o = {}) {
     const netLoadA = (net) => net.nodes.reduce((s, n) => s + (rest.get(n)?.a || 0), 0);
     const netLoadF = (net) => net.nodes.reduce((s, n) => s + (rest.get(n)?.f || 0), 0);
     const netReadyCap = (net) => net.plants.filter((p) => plantReady(p, t) && p.hold <= t).reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
+    const hvdcEndVNode = (siteId) => {
+      if (!isSplitSite(G, siteId)) return siteId;
+      if (nodeOf(G, siteId)?.town) {
+        const tv = townVNode(G, siteId);
+        if (vToNet.get(tv)?.plants?.length) return tv;
+      }
+      const v50 = `${siteId}@50`, v60 = `${siteId}@60`;
+      if (vToNet.get(v50)?.plants?.length) return v50;
+      if (vToNet.get(v60)?.plants?.length) return v60;
+      return nodeOf(G, siteId)?.town ? townVNode(G, siteId) : v50;
+    };
 
-    // 1) 各 FC 地点の状態を判定
+    // 1) 各 FC・直流送電の状態を判定
     const links = [];
     for (const site of fcSites) {
       const allSite = (G.fcs || []).filter((f) => f.site === site);
@@ -1465,27 +1537,64 @@ export function solve(G, lc, t, o = {}) {
         const net60 = hz50 === 50 ? n60 : n50;
         const v50 = hz50 === 50 ? `${site}@50` : `${site}@60`;
         const v60 = hz50 === 50 ? `${site}@60` : `${site}@50`;
-        links.push({ rec, net50, net60, v50, v60 });
+        const ctrl = G.fcCtrl?.[site] || { dir: '50to60', kw: 0 };
+        links.push({
+          kind: 'fc', id: site, rec,
+          netA: net50, netB: net60, vA: v50, vB: v60,
+          dirAB: '50to60', dirBA: '60to50',
+          cap,
+          planDir: ctrl.dir === '60to50' ? '60to50' : '50to60',
+          planWant: Math.min(cap, Math.max(0, ctrl.kw || 0)),
+          lossOf: (kw) => kw * (1 - rec.eff),
+          maxRecv: (avail) => Math.min(cap, avail / (2 - rec.eff)),
+          lossRate: 1 - rec.eff,
+          name: `${nodeOf(G, site)?.name || site}の FC`,
+        });
+      }
+    }
+    for (const h of hvdcsAll) {
+      const vA = hvdcEndVNode(h.a), vB = hvdcEndVNode(h.b);
+      const netA = vToNet.get(vA) || null, netB = vToNet.get(vB) || null;
+      const hzA = netFreqOf(netA), hzB = netFreqOf(netB);
+      let status = 'ok';
+      if (h.readyAt > t) status = 'build';
+      else if (h.downUntil > t) status = 'down';
+      else if (!netA || !netB || !hzA || !hzB) status = 'oneSide';
+      else if (netA === netB) status = 'sameNet';
+      else if (isNetBlack(netA) || isNetBlack(netB)) status = 'blackout';
+      const rec = { id: h.id, a: h.a, b: h.b, cap: h.kw, km: h.km, cableKm: h.cableKm || 0, eff: HVDC.eff * HVDC.eff, status, dir: null, planKw: 0, helpKw: 0, totalKw: 0, loss: 0, convLoss: 0, lineLoss: 0, hzA, hzB, vA, vB, util: 0 };
+      hvdcRes.set(h.id, rec);
+      if (status === 'ok') {
+        const ctrl = G.hvdcCtrl?.[h.id] || { dir: 'a2b', kw: 0 };
+        links.push({
+          kind: 'hvdc', id: h.id, h, rec,
+          netA, netB, vA, vB,
+          dirAB: 'a2b', dirBA: 'b2a',
+          cap: h.kw,
+          planDir: ctrl.dir === 'b2a' ? 'b2a' : 'a2b',
+          planWant: Math.min(h.kw, Math.max(0, ctrl.kw || 0)),
+          lossOf: (kw) => hvdcLoss(h, kw).total,
+          maxRecv: (avail) => Math.min(h.kw, hvdcMaxRecv(h, avail)),
+          lossRate: hvdcLoss(h, h.kw).total / h.kw,
+          name: hvdcName(G, h),
+        });
       }
     }
 
-    // 2) 予備力の目標節減（相手の網の余りと FC の残り容量の小さいほう、最大で目標の半分まで）
+    // 2) 予備力の目標節減（相手の網の余りと FC・直流の残り容量の小さいほう、合算で最大目標の半分まで）
     const resHelpByNet = new Map();
     const pairRem = new Map();
     const baseSurplusOf = (net) => Math.max(0, netReadyCap(net) - netLoadA(net) * (1 + G.lossRatio));
     for (const lk of links) {
-      const ctrl = G.fcCtrl?.[lk.rec.site] || { dir: '50to60', kw: 0 };
-      const pKw = Math.min(lk.rec.cap, Math.max(0, ctrl.kw || 0));
-      const pDir = ctrl.dir === '60to50' ? '60to50' : '50to60';
-      const remFor60 = pDir === '50to60' ? Math.max(0, lk.rec.cap - pKw) : lk.rec.cap;
-      const remFor50 = pDir === '60to50' ? Math.max(0, lk.rec.cap - pKw) : lk.rec.cap;
+      const remForB = lk.planDir === lk.dirAB ? Math.max(0, lk.cap - lk.planWant) : lk.cap;
+      const remForA = lk.planDir === lk.dirBA ? Math.max(0, lk.cap - lk.planWant) : lk.cap;
       const addPair = (recv, send, rem) => {
         if (!pairRem.has(recv)) pairRem.set(recv, new Map());
         const m = pairRem.get(recv);
         m.set(send, (m.get(send) || 0) + rem);
       };
-      addPair(lk.net60, lk.net50, remFor60);
-      addPair(lk.net50, lk.net60, remFor50);
+      addPair(lk.netB, lk.netA, remForB);
+      addPair(lk.netA, lk.netB, remForA);
     }
     for (const [recv, byOther] of pairRem) {
       let sum = 0;
@@ -1496,15 +1605,11 @@ export function solve(G, lc, t, o = {}) {
     // 3) 計画送電の仮予測を足して、各網の起動・停止（commitNet）を確定
     const planPredDelta = new Map();
     for (const lk of links) {
-      const ctrl = G.fcCtrl?.[lk.rec.site] || { dir: '50to60', kw: 0 };
-      const pKw = Math.min(lk.rec.cap, Math.max(0, ctrl.kw || 0));
-      if (!(pKw > 1e-6)) continue;
-      const pDir = ctrl.dir === '60to50' ? '60to50' : '50to60';
-      const sendNet = pDir === '50to60' ? lk.net50 : lk.net60;
-      const recvNet = pDir === '50to60' ? lk.net60 : lk.net50;
-      const sendRoom = baseSurplusOf(sendNet);
-      const actP = Math.min(pKw, sendRoom / (2 - lk.rec.eff));
-      planPredDelta.set(sendNet, (planPredDelta.get(sendNet) || 0) + actP * (2 - lk.rec.eff));
+      if (!(lk.planWant > 1e-6)) continue;
+      const sendNet = lk.planDir === lk.dirAB ? lk.netA : lk.netB;
+      const recvNet = lk.planDir === lk.dirAB ? lk.netB : lk.netA;
+      const actP = Math.min(lk.planWant, lk.maxRecv(baseSurplusOf(sendNet)));
+      planPredDelta.set(sendNet, (planPredDelta.get(sendNet) || 0) + actP + lk.lossOf(actP));
       planPredDelta.set(recvNet, (planPredDelta.get(recvNet) || 0) - actP);
     }
     const netState = new Map();
@@ -1529,26 +1634,22 @@ export function solve(G, lc, t, o = {}) {
 
     // 4) つまみ（計画送電）の確定：送る側が足りなくなるときは減らす
     for (const lk of links) {
-      const ctrl = G.fcCtrl?.[lk.rec.site] || { dir: '50to60', kw: 0 };
-      const want = Math.min(lk.rec.cap, Math.max(0, ctrl.kw || 0));
-      if (!(want > 1e-6)) continue;
-      const pDir = ctrl.dir === '60to50' ? '60to50' : '50to60';
-      const sendNet = pDir === '50to60' ? lk.net50 : lk.net60;
-      const recvNet = pDir === '50to60' ? lk.net60 : lk.net50;
+      if (!(lk.planWant > 1e-6)) continue;
+      const sendNet = lk.planDir === lk.dirAB ? lk.netA : lk.netB;
+      const recvNet = lk.planDir === lk.dirAB ? lk.netB : lk.netA;
       const ss = netState.get(sendNet), rs = netState.get(recvNet);
       if (!ss || !rs || ss.blackout || rs.blackout) continue;
       const avail = Math.max(0, ss.onlineAliveCap - (ss.A + ss.estApprox + ss.planOut));
-      const sendKw = Math.min(want, avail / (2 - lk.rec.eff));
+      const sendKw = Math.min(lk.planWant, lk.maxRecv(avail));
       if (sendKw > 1e-6) {
         lk.rec.planKw = sendKw;
-        lk.rec.dir = pDir;
-        const sendTotal = sendKw * (2 - lk.rec.eff);
-        ss.planOut += sendTotal;
+        lk.rec.dir = lk.planDir;
+        ss.planOut += sendKw + lk.lossOf(sendKw);
         rs.planIn += sendKw;
       }
     }
 
-    // 5) 自動の応援：負荷遮断・全域停電が起きそうな網へ、相手網の余りから FC の残り容量まで送る
+    // 5) 自動の応援：負荷遮断・全域停電が起きそうな網へ、相手網の余りから損失の小さい設備を先に応援
     const needHelpOf = (net, ns) => {
       if (ns.blackout || !(ns.A > 1e-6)) return 0;
       const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
@@ -1571,32 +1672,35 @@ export function solve(G, lc, t, o = {}) {
       return Math.max(needByFreq, needByCap, 1e-3);
     };
     const senderSurplusOf = (ns) => Math.max(0, ns.readyAliveCap - (ns.A + ns.estApprox + ns.planOut + ns.helpOut - ns.planIn));
+    const helpLinks = [...links].sort((x, y) => x.lossRate - y.lossRate);
     for (const [net, ns] of netState) {
       let need = needHelpOf(net, ns);
       if (!(need > 1e-6)) continue;
       ns.wouldBad = true;
-      for (const lk of links) {
+      for (const lk of helpLinks) {
         if (!(need > 1e-6)) break;
-        const is50 = lk.net50 === net;
-        const is60 = lk.net60 === net;
-        if (!is50 && !is60) continue;
-        const otherNet = is50 ? lk.net60 : lk.net50;
+        const isA = lk.netA === net, isB = lk.netB === net;
+        if (!isA && !isB) continue;
+        const otherNet = isA ? lk.netB : lk.netA;
         const os = netState.get(otherNet);
         if (!os || os.blackout) continue;
-        const helpDir = is50 ? '60to50' : '50to60';
+        const helpDir = isA ? lk.dirBA : lk.dirAB;
         const usedSame = lk.rec.dir === helpDir ? lk.rec.planKw + lk.rec.helpKw : 0;
         const usedOpp = lk.rec.dir && lk.rec.dir !== helpDir ? lk.rec.planKw + lk.rec.helpKw : 0;
         if (usedOpp > 1e-6) continue; // 逆向きに送っているなら先に計画側で減っているはず
-        const remCap = Math.max(0, lk.rec.cap - usedSame);
+        const remCap = Math.max(0, lk.cap - usedSame);
         const oSur = senderSurplusOf(os);
-        const h = Math.min(need, remCap, oSur / (2 - lk.rec.eff));
+        const maxAdd = usedSame > 0 ? Math.max(0, lk.maxRecv(oSur + usedSame + lk.lossOf(usedSame)) - usedSame) : lk.maxRecv(oSur);
+        const h = Math.min(need, remCap, maxAdd);
         if (!(h > 1e-6)) continue;
+        const prevSend = usedSame > 0 ? usedSame + lk.lossOf(usedSame) : 0;
+        const nextTotal = usedSame + h;
+        const nextSend = nextTotal + lk.lossOf(nextTotal);
         lk.rec.helpKw += h;
         lk.rec.dir = helpDir;
-        const sendTotal = h * (2 - lk.rec.eff);
-        os.helpOut += sendTotal;
+        os.helpOut += nextSend - prevSend;
         ns.helpIn += h;
-        ns.fcHelpers.push({ site: lk.rec.site, kw: h });
+        ns.fcHelpers.push({ kind: lk.kind, site: lk.kind === 'fc' ? lk.id : null, id: lk.id, name: lk.name, kw: h });
         need -= h;
         // 相手網のオンライン容量だけでは応援分を出せない場合、待機中の ready 発電機も応援に動員する
         if (os.onlineAliveCap < os.A + os.estApprox + os.planOut + os.helpOut - os.planIn) {
@@ -1605,18 +1709,27 @@ export function solve(G, lc, t, o = {}) {
       }
     }
 
-    // 6) FC 注入の確定と最終 runNet
+    // 6) FC・直流送電の注入確定と最終 runNet
     for (const lk of links) {
       const rec = lk.rec;
       rec.totalKw = rec.planKw + rec.helpKw;
-      rec.loss = rec.totalKw * (1 - rec.eff);
+      if (lk.kind === 'hvdc') {
+        const lv = hvdcLoss(lk.h, rec.totalKw);
+        rec.convLoss = lv.convLoss;
+        rec.lineLoss = lv.lineLoss;
+        rec.loss = lv.total;
+        rec.eff = lv.eff;
+      } else {
+        rec.loss = lk.lossOf(rec.totalKw);
+      }
       rec.util = rec.cap > 0 ? rec.totalKw / rec.cap : 0;
       if (rec.totalKw > 1e-6) {
-        fcLoss += rec.loss;
-        const sendNet = rec.dir === '50to60' ? lk.net50 : lk.net60;
-        const recvNet = rec.dir === '50to60' ? lk.net60 : lk.net50;
-        const sendV = rec.dir === '50to60' ? lk.v50 : lk.v60;
-        const recvV = rec.dir === '50to60' ? lk.v60 : lk.v50;
+        if (lk.kind === 'hvdc') hvdcLossSum += rec.loss;
+        else fcLoss += rec.loss;
+        const sendNet = rec.dir === lk.dirAB ? lk.netA : lk.netB;
+        const recvNet = rec.dir === lk.dirAB ? lk.netB : lk.netA;
+        const sendV = rec.dir === lk.dirAB ? lk.vA : lk.vB;
+        const recvV = rec.dir === lk.dirAB ? lk.vB : lk.vA;
         const ss = netState.get(sendNet), rs = netState.get(recvNet);
         if (ss) ss.fcInj.set(sendV, (ss.fcInj.get(sendV) || 0) + rec.totalKw + rec.loss);
         if (rs) rs.fcInj.set(recvV, (rs.fcInj.get(recvV) || 0) - rec.totalKw);
@@ -1683,7 +1796,7 @@ export function solve(G, lc, t, o = {}) {
     const totGot = (dg ? dg.a * gr : 0) + (ti ? ti.a * tr : 0);
     served.set(n, d.a > 0 ? Math.min(1, totGot / d.a) : 1);
   }
-  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss };
+  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum };
 }
 
 // ---- 1.7.4 いま何が起きているか：届いていない原因・発電所が全開でない理由・網ごとの予備 ----
@@ -1920,11 +2033,13 @@ export const INCIDENTS = {
   outOfStep: { q: ['Q19', 'Q20'], title: '周波数の違う網をつないだ（脱調）', units: ['denken3-denryoku-U08', 'denken2-denryoku-U08', 'circuit-b-U13'] }, // 1.8.0
   catenary: { q: ['Q21', 'Q22', 'Q23'], title: '電鉄の架線で短絡と火災', units: ['denken3-denryoku-U09', 'denken3-kikai-U01', 'denken3-kikai-U05'] }, // 1.10.4
   arcBack: { q: ['Q24', 'Q25', 'Q26'], title: '水銀整流器の逆弧', units: ['denken3-kikai-U05', 'denken2-kikai-U05', 'transmission-1-U11'] }, // 1.13.0
+  commFail: { q: ['Q27', 'Q28', 'Q29'], title: '転流失敗', units: ['transmission-1-U11', 'transmission-1-U12', 'denken2-kikai-U05'] }, // 1.14.0
 };
-// 1.8.0 脱調・1.13.0 逆弧の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : {});
+// 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
+const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
+export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
 export const MAX_INCIDENTS = 3;
 const qid = (q) => `${L.GRID_SUBJECT}-${q}`;
 // 事故を対処待ちに入れる。問題データに問題がなければ入れない（標準の被害のまま）
@@ -1941,7 +2056,7 @@ export function raise(G, lc, key, info = {}) {
   }
   return inc;
 }
-const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : inc.conv ? (G.convs || []).find((c) => c.id === inc.conv) : inc.fc ? (G.fcs || []).find((f) => f.id === inc.fc) : null);
+const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : inc.conv ? (G.convs || []).find((c) => c.id === inc.conv) : inc.fc ? (G.fcs || []).find((f) => f.id === inc.fc) : inc.hvdc ? (G.hvdcs || []).find((h) => h.id === inc.hvdc) : null);
 const repHit = (G, towns, d) => {
   for (const n of towns) G.rep[n] = Math.max(0.2, (G.rep[n] ?? 1) - d);
 };
@@ -2065,6 +2180,20 @@ export function resolveIncident(G, id, correct) {
       // 1.13.0 水銀整流器の逆弧：標準 12 時間（電鉄用は 6 時間）。正解で半分、誤答で 1.5 倍
       scaleOutage(G, inc, correct ? 0.5 : 1.5);
       ok('格子に負の電圧をかけて電流を止め、高速度で遮断した。修理が半分で済んだ。', '保護が遅れて過電流が続き、修理が長引いた。');
+      break;
+    case 'commFail':
+      // 1.14.0 転流失敗：正解でその日の転流失敗の停止を 0 に（制御で早く立ち直る）、誤答で 6 時間停止
+      if (correct) {
+        G.buffs.commFailOkUntil = G.t + 24;
+        if (x && x.downWhy === '転流失敗') {
+          x.downUntil = Math.min(x.downUntil || 0, G.t);
+          delete x.downWhy;
+        }
+      } else if (x) {
+        x.downUntil = Math.max(x.downUntil || 0, inc.at + 6);
+        x.downWhy = '転流失敗';
+      }
+      ok('交流の電圧低下を検知して点弧角を素早く制御し、その日の転流失敗による停止をなくした。', '回復の制御が遅れ、変換器が 6 時間止まった。');
       break;
     default:
       text = '';
@@ -2399,6 +2528,8 @@ export function buildYearSummary(G, y, prevY = null) {
     genMix,
     fcHelpCount: y.fcHelpCount || 0,
     fcHelpKwh: Math.round(y.fcHelpKwh || 0),
+    hvdcHelpCount: y.hvdcHelpCount || 0,
+    hvdcHelpKwh: Math.round(y.hvdcHelpKwh || 0),
     goal,
   };
 }
@@ -2537,6 +2668,26 @@ function failures(G, lc, prev) {
     const inc = key && raise(G, lc, key, { ...info, cool: 6 });
     if (!inc) addReport(G, { title: `${name}の故障`, what: `${info.what}修理に ${dur}時間。`, why, units: INCIDENTS[key || 'lightning'].units });
     note(G, `${name}が${why}で止まった`);
+    // 1.14.0 転流失敗：交流の線が故障したとき、その地点につながる他励式の変換器（FC・直流送電）も 1 時間止まる
+    if (!LINES[l.kind].dc) {
+      const ends = new Set([l.a, l.b]);
+      const devs = [
+        ...(G.fcs || []).filter((f) => ends.has(f.site) && f.readyAt <= t && f.downUntil <= t).map((f) => ({ dev: f, isHvdc: false, dName: `${nodeOf(G, f.site).name}の${FCS[f.type].short}` })),
+        ...(G.hvdcs || []).filter((h) => (ends.has(h.a) || ends.has(h.b)) && h.readyAt <= t && h.downUntil <= t).map((h) => ({ dev: h, isHvdc: true, dName: hvdcName(G, h) })),
+      ];
+      for (const { dev, isHvdc, dName } of devs) {
+        if ((G.buffs.commFailOkUntil || 0) > t) {
+          addReport(G, { title: `${dName}の転流失敗（すぐ復帰）`, what: `${name}の故障で電圧が下がったが、制御で早く立ち直り、停止なしで済んだ。`, why: COMMFAIL_WHY, units: INCIDENTS.commFail.units, ok: true });
+          continue;
+        }
+        dev.downUntil = Math.max(dev.downUntil || 0, t + 1);
+        dev.downWhy = '転流失敗';
+        const cWhat = `${name}の故障で交流の電圧が落ち、${dName}で転流失敗が起きた。`;
+        const cinc = raise(G, lc, 'commFail', { ...(isHvdc ? { hvdc: dev.id } : { fc: dev.id }), dur: 1, cost: 0, what: cWhat, cool: 6 });
+        if (!cinc) addReport(G, { title: `${dName}の転流失敗`, what: `${cWhat}1時間送れない。`, why: COMMFAIL_WHY, units: INCIDENTS.commFail.units });
+        note(G, `${dName}で転流失敗（1時間停止）`);
+      }
+    }
   }
   for (const s of G.subs) {
     if (s.readyAt > t || s.downUntil > t) continue;
@@ -2618,6 +2769,22 @@ function failures(G, lc, prev) {
     G.acc.fails++;
     const name = `${nodeOf(G, f.site).name}の${D.short}`;
     addReport(G, { title: `${name}が故障`, what: `${name}（${fmtKw(f.kw)}）が止まった。修理に ${dur}時間。`, why: '設備の故障', units: GATES.fc });
+    note(G, `${name}が故障`);
+  }
+  for (const h of G.hvdcs || []) {
+    if (h.readyAt > t || h.downUntil > t) continue;
+    const age = Math.max(0, (t - h.builtAt) / (24 * YEAR_DAYS));
+    const rate = HVDC.fail * (1 + 0.1 * age) * (h.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, HVDC.perf)) * (G.maint === 'defer' ? 2.5 : 1);
+    if (rnd(G) >= rate / 24) continue;
+    if (shielded()) continue;
+    const dur = Math.round((24 + 48 * rnd(G)) * prot);
+    const cost = repairCost(h);
+    h.downUntil = t + dur;
+    delete h.downWhy;
+    recordRepair(G, cost);
+    G.acc.fails++;
+    const name = hvdcName(G, h);
+    addReport(G, { title: `${name}が故障`, what: `${name}（${fmtKw(h.kw)}）が止まった。修理に ${dur}時間。`, why: '設備の故障', units: INCIDENTS.commFail.units });
     note(G, `${name}が故障`);
   }
   return trip;
@@ -2852,6 +3019,36 @@ function missionHour(G, last, bad) {
   // 1.13.0 M22・M24：佐久間・新信濃の FC が 50/60 Hz を結んで動いているか
   if (last.fcs?.sakuma?.status === 'ok') d.sakumaFc = true;
   if (last.fcs?.shinshinano?.status === 'ok') d.shinshinanoFc = true;
+  // 1.14.0 M25（中四幹線で本州・四国が同網）・M27（北本送電）・M28（4島すべて連系）
+  const chushiL = G.lines.find((l) => isChushi(l.a, l.b) && !LINES[l.kind].dc && lineActive(G, l, last.t));
+  if (chushiL && (last.lines[chushiL.id] || G.plants.some((p) => P(p).ac && plantReady(p, last.t) && acComponent(G, chushiL.a).has(p.site)))) d.chushi = true;
+  if ((G.hvdcs || []).some((x) => isHokuhon(x.a, x.b) && (last.hvdcs?.[x.id]?.totalKw || 0) > 1e-3)) d.hokuhon = true;
+  if (!missionDone(G, 'M28')) {
+    const up = new Map();
+    const find = (v) => {
+      if (!up.has(v)) up.set(v, v);
+      let r = v;
+      while (up.get(r) !== r) r = up.get(r);
+      while (up.get(v) !== r) { const nx = up.get(v); up.set(v, r); v = nx; }
+      return r;
+    };
+    const join = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); };
+    for (const l of G.lines) if (!LINES[l.kind].dc && lineActive(G, l, last.t)) join(lineVEnd(G, l, 'a'), lineVEnd(G, l, 'b'));
+    for (const [site, fr] of Object.entries(last.fcs || {})) if (fr?.status === 'ok') join(`${site}@50`, `${site}@60`);
+    for (const hr of Object.values(last.hvdcs || {})) if (hr?.status === 'ok' && hr.vA && hr.vB) join(hr.vA, hr.vB);
+    const acPlantRoots = new Set(G.plants.filter((p) => P(p).ac && plantReady(p, last.t)).map((p) => find(plantVNode(G, p))));
+    const islByRoot = new Map();
+    for (const [nid, st] of Object.entries(last.towns || {})) {
+      if (!(st.d > 1e-6 && st.r > 0.01)) continue;
+      const nd = nodeOf(G, nid);
+      if (!nd?.island) continue;
+      const rt = find(townVNode(G, nid));
+      if (!acPlantRoots.has(rt)) continue;
+      if (!islByRoot.has(rt)) islByRoot.set(rt, new Set());
+      islByRoot.get(rt).add(nd.island);
+    }
+    if ([...islByRoot.values()].some((s) => ['北海道', '本州', '四国', '九州'].every((k) => s.has(k)))) d.allIslands = true;
+  }
 }
 function missionDaily(G) {
   if (!missionsOn(G)) {
@@ -2868,6 +3065,9 @@ function missionDaily(G) {
     G.nucStreak = nucGen ? (G.nucStreak || 0) + 1 : 0;
     if (day.sakumaFc) G.sakumaFcDays = (G.sakumaFcDays || 0) + 1;
     if (day.sakumaFc && day.shinshinanoFc) G.twoFcDays = (G.twoFcDays || 0) + 1;
+    if (day.chushi) G.chushiDays = (G.chushiDays || 0) + 1;
+    if (day.hokuhon) G.hokuhonDays = (G.hokuhonDays || 0) + 1;
+    if (day.allIslands) G.allIslandsDays = (G.allIslandsDays || 0) + 1;
   }
   // 石油危機の終了チェック（M20：危機の間に負荷遮断・全域停電なし）
   for (const oe of G.events) {
@@ -3048,6 +3248,20 @@ export function missionCheck(G, m, day) {
     case 'twoFc':
       // 1.13.0 M24：新信濃にも FC を建て、2 か所の FC が同じ日に動く日を 7 日つくる
       return (G.twoFcDays || 0) >= (c.days || 7) ? { info: { days: G.twoFcDays } } : null;
+    case 'chushi':
+      // 1.14.0 M25：広島〜松山の線で本州と四国が同じ網になった日が 7 日
+      return (G.chushiDays || 0) >= (c.days || 7) ? { info: { days: G.chushiDays } } : null;
+    case 'chushiN2': {
+      // 1.14.0 M26：広島〜松山の線が 2 回線以上
+      const l = G.lines.find((x) => isChushi(x.a, x.b) && !LINES[x.kind].dc && x.readyAt <= G.t && x.n >= (c.n || 2));
+      return l ? { info: { line: l.id, n: l.n } } : null;
+    }
+    case 'hokuhon':
+      // 1.14.0 M27：函館〜上北の直流の線が送電した日が 7 日
+      return (G.hokuhonDays || 0) >= (c.days || 7) ? { info: { days: G.hokuhonDays } } : null;
+    case 'allIslands':
+      // 1.14.0 M28：4島すべてに通電した町があり、交流線・FC・直流線でたどってすべてつながった日が 7 日
+      return (G.allIslandsDays || 0) >= (c.days || 7) ? { info: { days: G.allIslandsDays } } : null;
     default:
       return null;
   }
@@ -3153,6 +3367,22 @@ export function missionProgress(G, m) {
     case 'twoFc':
       if (hzList(G).length < 2) return 'この系統は周波数が1つなので、FC は要らない';
       return `佐久間・新信濃の FC 同時運転 ${G.twoFcDays || 0} / ${c.days || 7} 日`;
+    case 'chushi':
+      if (!nodeOpen(G, 'matsuyama') || !nodeOpen(G, 'hiroshima')) return '四国のエリアを開くと始められる';
+      return `広島〜松山の連系 ${G.chushiDays || 0} / ${c.days || 7} 日`;
+    case 'chushiN2': {
+      if (!nodeOpen(G, 'matsuyama') || !nodeOpen(G, 'hiroshima')) return '四国のエリアを開くと始められる';
+      const l = G.lines.find((x) => isChushi(x.a, x.b) && !LINES[x.kind].dc);
+      return l ? `広島〜松山の線 ${l.n} / ${c.n || 2} 回線${l.cAdd?.length ? `（+${l.cAdd.length} 増設工事中）` : ''}` : '広島〜松山の交流の線 0 / 2 回線';
+    }
+    case 'hokuhon':
+      if (!nodeOpen(G, 'hakodate') || !nodeOpen(G, 'kamikita')) return '北海道のエリアを開くと始められる';
+      return `函館〜上北の直流送電 ${G.hokuhonDays || 0} / ${c.days || 7} 日`;
+    case 'allIslands': {
+      const closed = [!nodeOpen(G, 'hakodate') ? '北海道' : '', !nodeOpen(G, 'matsuyama') ? '四国' : '', !nodeOpen(G, 'kokura') ? '九州' : ''].filter(Boolean);
+      if (closed.length) return `${closed.join('・')}のエリアを開くと始められる`;
+      return `4 島の全国連系 ${G.allIslandsDays || 0} / ${c.days || 7} 日`;
+    }
     default:
       return '';
   }
@@ -3194,6 +3424,7 @@ export function step(G, lc) {
   }
   for (const c of G.convs || []) if (!c.done && c.readyAt <= t) (c.done = true), note(G, `${nodeOf(G, c.town).name}の${CONVS[c.type].short}（${fmtKw(c.kw)}）が使えるようになった`);
   for (const f of G.fcs || []) if (!f.done && f.readyAt <= t) (f.done = true), note(G, `${nodeOf(G, f.site).name}の${FCS[f.type].short}（${fmtKw(f.kw)}）が使えるようになった`);
+  for (const h of G.hvdcs || []) if (!h.done && h.readyAt <= t) (h.done = true), note(G, `${hvdcName(G, h)}（${fmtKw(h.kw)}）が開通した`);
   for (const l of G.lines) if (!l.done && l.readyAt <= t) (l.done = true), note(G, `${lineName(G, l)}が開通した`);
   finishCircuits(G, t);
   finishUpgradeLines(G, t);
@@ -3224,7 +3455,7 @@ export function step(G, lc) {
   // お金と記録
   const quality = new Map();
   let fuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
-  const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
+  const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
   const gen = { dc: 0, coal: 0, hydro: 0 };
   const ec = (G.econCur ||= newEconDay());
   const econK = 1 - 0.05 * perfNow(G, lc, 'econ');
@@ -3335,14 +3566,14 @@ export function step(G, lc) {
       if (r.tripped?.length) G.fcSaveTripCount = (G.fcSaveTripCount || 0) + 1;
       if (G.fcSaveReportDay !== dayNow) {
         G.fcSaveReportDay = dayNow;
-        const sName = nodeOf(G, topH.site)?.name || topH.site;
+        const label = topH.kind === 'hvdc' ? topH.name : `${nodeOf(G, topH.site)?.name || topH.site}の FC`;
         addReport(G, {
-          title: 'FC の応援で停電を防いだ',
-          what: `${sName}の FC が ${fmtKw(sumH)} を応援し、停電を防いだ。`,
+          title: topH.kind === 'hvdc' ? '直流送電の応援で停電を防いだ' : 'FC の応援で停電を防いだ',
+          what: `${label}が ${fmtKw(sumH)} を応援し、停電を防いだ。`,
           units: ['power-system-U14', 'transmission-1-U12'],
           ok: true,
         });
-        note(G, `${sName}の FC が ${fmtKw(sumH)} を応援し停電を防いだ`);
+        note(G, `${label}が ${fmtKw(sumH)} を応援し停電を防いだ`);
       }
     }
   }
@@ -3373,6 +3604,32 @@ export function step(G, lc) {
     }
   }
   if (sol.fcLoss > 0) (loss += sol.fcLoss), (subLossSum += sol.fcLoss);
+  if (sol.hvdcs) {
+    const dayNow = Math.floor(t / 24);
+    const yrNow = yearOf(t);
+    for (const [id, hr] of sol.hvdcs) {
+      last.hvdcs[id] = hr;
+      const st = ((G.hvdcStat ||= {})[id] ||= { dayIdx: dayNow, todayCount: 0, todayKwh: 0, yearIdx: yrNow, yearCount: 0, yearKwh: 0, activePrev: false });
+      if (st.dayIdx !== dayNow) (st.dayIdx = dayNow), (st.todayCount = 0), (st.todayKwh = 0);
+      if (st.yearIdx !== yrNow) (st.yearIdx = yrNow), (st.yearCount = 0), (st.yearKwh = 0);
+      if (hr.helpKw > 1e-3) {
+        if (!st.activePrev) {
+          st.todayCount++;
+          st.yearCount++;
+          G.yr.hvdcHelpCount = (G.yr.hvdcHelpCount || 0) + 1;
+        }
+        st.todayKwh += hr.helpKw;
+        st.yearKwh += hr.helpKw;
+        G.yr.hvdcHelpKwh = (G.yr.hvdcHelpKwh || 0) + hr.helpKw;
+        st.activePrev = true;
+      } else {
+        st.activePrev = false;
+      }
+      if (hr.convLoss > 0) subLossSum += hr.convLoss;
+      if (hr.lineLoss > 0) lineLossSum += hr.lineLoss;
+    }
+  }
+  if (sol.hvdcLoss > 0) loss += sol.hvdcLoss;
   let rev = 0, demand = 0, served = 0;
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
   for (const [n, d] of sol.dem) {
@@ -3673,18 +3930,37 @@ export const seaWhy = (G) => (modeOf(G) === 'history' ? `${SEA_WHY}。${SEA_FACT
 // ただし線の海の上の長さ（gridsea.js）が 3 km 以下のときだけ（狭い海峡を高い鉄塔で渡る）。海の上は 1 km あたり陸の 10 倍の費用、海沿いの危険（塩害）が付く。
 // 史実モードは関門（下関〜小倉・八幡）だけ。E4 までは 1.8.0 の seaWhy のまま
 export const STRAIT_ERA = 5, STRAIT_KV = 66, STRAIT_K = 10;
+export const HOP_ERA = 6, CABLE_ERA = 6, CABLE_K = 10;
 export const KANMON = ['shimonoseki', 'kokura'];
 export const isKanmon = (a, b) => KANMON.includes(a) && KANMON.includes(b) && a !== b;
+export const CHUSHI = ['hiroshima', 'matsuyama'];
+export const isChushi = (a, b) => CHUSHI.includes(a) && CHUSHI.includes(b) && a !== b;
 export const STRAIT_WIDE = '海の上の長さが 3 km を超える。この海峡は広すぎて、鉄塔では渡れない（海底ケーブルの技術はまだない）';
-export const STRAIT_HISTORY = '史実モードでは、海峡を渡る線は関門（1945年）だけ（下関〜小倉・八幡）';
-// 島をまたぐ見積もり：{ ok:false, why, sea:true } か { ok:true, seaKm }
+export const STRAIT_HISTORY = '史実モードでは、海峡を渡る線は関門（1945年）と中四幹線（1962年、E5 から）だけ';
+export const CABLE_HISTORY = '史実モードでは、海底ケーブルの連系はない（海を越えた連系は関門・中四・北本だけ）';
+export const CABLE_TOO_LONG = '海の上が長すぎる（150 km をこえるケーブルはこの時代にはない）';
+// 島をまたぐ見積もり：{ ok:false, why, sea:true } か { ok:true, seaKm?, hop?, cableKm? }
 function straitCheck(G, lc, a, b, K) {
   if (lc.era < STRAIT_ERA || K.dc) return { ok: false, why: seaWhy(G), sea: true };
   if (K.kv < STRAIT_KV) return { ok: false, why: `海峡を渡る線は ${STRAIT_KV} kV 以上（高い鉄塔で渡る送電線）`, sea: true, strait: true };
-  if (modeOf(G) === 'history' && isJapan(G) && !isKanmon(a, b)) return { ok: false, why: STRAIT_HISTORY, sea: true, strait: true };
-  const sk = isJapan(G) ? straitSea(a, b) : null; // 3 km を超える組は null（gridsea.js の表）
-  if (sk == null) return { ok: false, why: STRAIT_WIDE, sea: true, strait: true };
-  return { ok: true, seaKm: sk };
+  const hist = modeOf(G) === 'history' && isJapan(G);
+  const sk = isJapan(G) ? straitSea(a, b) : null;
+  if (sk != null) {
+    if (hist && !isKanmon(a, b)) return { ok: false, why: STRAIT_HISTORY, sea: true, strait: true };
+    return { ok: true, seaKm: sk };
+  }
+  const hop = isJapan(G) ? hopOf(a, b) : null;
+  if (hop) {
+    if (lc.era < HOP_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : '島づたいの長い径間（中四幹線）は高度成長（E5）から', sea: true, strait: true };
+    return { ok: true, seaKm: hop.seaKm, hop };
+  }
+  if (lc.era < CABLE_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : STRAIT_WIDE, sea: true, strait: true };
+  if (hist) return { ok: false, why: CABLE_HISTORY, sea: true, cable: true };
+  const ck = isJapan(G) ? seaDist(a, b) : null;
+  if (ck == null) return { ok: false, why: CABLE_TOO_LONG, sea: true, cable: true };
+  const gc = gateCheck(lc, ['cable'], true);
+  if (gc) return { ...gc, sea: true, cable: true };
+  return { ok: true, cableKm: ck };
 }
 export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   const D = PLANTS[type];
@@ -3794,6 +4070,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (gc) return gc;
   for (const o of Object.keys(opts)) {
     if (!opts[o]) continue;
+    if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: '分路リアクトルは海底ケーブルのある交流の線だけ' };
     const og = gateCheck(lc, LINE_OPTS[o].gates, !!LINE_OPTS[o].masteredGate);
     if (og) return og;
     const no = optBlocked(lc, o);
@@ -3806,12 +4083,25 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   const proto = st === 'proto';
   const nOpts = Object.values(opts).filter(Boolean).length;
-  // 1.10.0 海峡：海の上の部分は 1 km あたり陸の 10 倍（高い鉄塔）
-  let cost = K.cost * (r.km + (strait ? (STRAIT_K - 1) * strait.seaKm : 0)) * (1 + OPT_K * nOpts) * (proto ? 3 : 1);
+  // 1.10.0 海峡・1.14.0 海底ケーブル：海の上の部分は 1 km あたり陸の 10 倍
+  const seaMul = strait?.cableKm != null ? (CABLE_K - 1) * strait.cableKm : strait?.seaKm != null ? (STRAIT_K - 1) * strait.seaKm : 0;
+  let cost = K.cost * (r.km * (1 + OPT_K * nOpts) + seaMul) * (proto ? 3 : 1);
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
   const base = Math.max(50, Math.round(cost));
-  return { ok: true, cost: coinOf(base), base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, K.perf, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait ? { seaKm: strait.seaKm } : {}), ...(hzw || {}) };
+  let cableInfo = {};
+  if (strait?.cableKm > 0) {
+    const hz1 = (isSplitSite(G, a) ? (sA ? netHz(G, a, sA) : null) : netHz(G, a)) || (isSplitSite(G, b) ? (sB ? netHz(G, b, sB) : null) : netHz(G, b)) || G.hz || 50;
+    const kv1 = as275 ? 275 : K.kv;
+    const cap1 = as275 ? LINES.ac275.cap : K.cap;
+    const lcKm = cableLc(kv1, cap1, hz1);
+    const fNoRe = cableCapFactor(kv1, cap1, strait.cableKm, hz1, false);
+    const fWithRe = cableCapFactor(kv1, cap1, strait.cableKm, hz1, true);
+    const fCur = opts.reactor ? fWithRe : fNoRe;
+    cableInfo = { cableKm: strait.cableKm, cableHz: hz1, cableLc: lcKm, cableCap: Math.round(cap1 * fCur), cableCapNoRe: Math.round(cap1 * fNoRe), cableCapWithRe: Math.round(cap1 * fWithRe), cablePct: Math.round(fCur * 100) };
+  }
+  const perfK = strait?.cableKm > 0 ? 'cable' : K.perf;
+  return { ok: true, cost: coinOf(base), base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}) };
 }
 export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);
@@ -3822,6 +4112,8 @@ export function buildLine(G, lc, spec) {
   if (q.sideB) l.sideB = q.sideB;
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
   if (q.seaKm != null) l.seaKm = Math.round(q.seaKm * 100) / 100; // 1.10.0 海峡を渡る線（海の上の長さ）
+  if (q.hop) l.hop = true; // 1.14.0 島づたいの交流の線
+  if (q.cableKm != null) l.cableKm = Math.round(q.cableKm * 10) / 10; // 1.14.0 海底ケーブルの長さ
   G.lines.push(l);
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, line: l };
@@ -3894,7 +4186,7 @@ export function quoteUpgradeLine(G, lc, id) {
   if (!lc.blueprint?.line500) return { ok: false, why: `設計図「${BLUEPRINTS.line500.name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: 'line500' };
   const base = Math.max(50, Math.round(l.cost * 0.2));
   const K = LINES.ac500;
-  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, K.perf, G) / 4));
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G) / 4));
   return { ok: true, cost: coinOf(base), base, hours, line: l };
 }
 export function startUpgradeLine(G, lc, id) {
@@ -3925,7 +4217,7 @@ export function quoteCircuit(G, lc, id) {
   const K = LINES[l.kind];
   const gc = gateCheck(lc, K.gates, !!K.masteredGate);
   if (gc) return gc;
-  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, K.perf, G) / 2));
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G) / 2));
   return { ok: true, cost: coinOf(l.unit), base: l.unit, hours, line: l, nextN: l.n + pending + 1 };
 }
 export function addCircuit(G, lc, id) {
@@ -3949,7 +4241,7 @@ export function optChoices(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return [];
   return Object.entries(LINE_OPTS)
-    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(lc, O.era) === 'ok'))
+    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || l.cableKm > 0))
     .map(([o, O]) => ({ key: o, name: O.name, q: quoteLineOpt(G, lc, id, o) }));
 }
 export function quoteLineOpt(G, lc, id, o) {
@@ -3958,6 +4250,7 @@ export function quoteLineOpt(G, lc, id, o) {
   if (!l || !O) return { ok: false, why: '線と対策を選ぶ' };
   const K = LINES[l.kind];
   if (K.dc) return { ok: false, why: '直流の配電線には付けられない' };
+  if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: '分路リアクトルは海底ケーブルのある交流の線だけ' };
   if (l.opts[o]) return { ok: false, why: l.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
@@ -3966,7 +4259,7 @@ export function quoteLineOpt(G, lc, id, o) {
   const proto = eraStatus(lc, K.era, K.level) === 'proto';
   const one = K.cost * l.km * OPT_K * (proto ? 3 : 1); // 建設のときに足す場合の費用（1回線あたり）
   const base = Math.max(50, Math.round(one * l.n * RETRO_K));
-  const hours = buildHours(12 + Math.min(228, l.km), lc, K.perf, G);
+  const hours = buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G);
   return { ok: true, cost: coinOf(base), base, hours, line: l, opt: o, readyAt: Math.max(l.readyAt, G.t + hours), unit: Math.round(K.cost * l.km * OPT_K * (l.proto ? 3 : 1)) };
 }
 export function addLineOpt(G, lc, id, o) {
@@ -4023,14 +4316,81 @@ export function buildConv(G, lc, spec) {
   return { ...q, conv: c };
 }
 // 1.13.0 周波数変換所 FC：史実モードは佐久間・新信濃だけ。自由モードは変電所のある地点（または変換所の地点）で交流線が1本以上あるところ（片側でも予約可）
+function freeConverterSiteOk(G, siteId) {
+  const n = nodeOf(G, siteId);
+  if (!n) return false;
+  const hasSub = G.subs.some((s) => s.town === siteId) || !!n.fc;
+  if (!hasSub) return false;
+  return G.lines.some((l) => !LINES[l.kind].dc && (l.a === siteId || l.b === siteId)) || G.plants.some((p) => p.site === siteId && P(p).ac) || (G.fcs || []).some((f) => f.site === siteId) || !!n.fc;
+}
 export function fcSiteAllows(G, siteId) {
   const n = nodeOf(G, siteId);
   if (!n) return false;
   if (modeOf(G) === 'history' && isJapan(G)) return FC_HISTORY_SITES.includes(siteId);
-  const hasSub = G.subs.some((s) => s.town === siteId) || !!n.fc;
-  if (!hasSub) return false;
-  const hasAc = G.lines.some((l) => !LINES[l.kind].dc && (l.a === siteId || l.b === siteId)) || G.plants.some((p) => p.site === siteId && P(p).ac) || (G.fcs || []).some((f) => f.site === siteId) || !!n.fc;
-  return hasAc;
+  return freeConverterSiteOk(G, siteId);
+}
+// 1.14.0 直流の線と交直変換所：史実モードは北本（函館〜上北）だけ、自由モードは両端が変電所＋交流の線（fcSiteAllows の自由モード条件）。1地点2本まで
+export function hvdcSiteAllows(G, siteId) {
+  const n = nodeOf(G, siteId);
+  if (!n) return false;
+  if (modeOf(G) === 'history' && isJapan(G) && !HVDC_HISTORY.includes(siteId)) return false;
+  return freeConverterSiteOk(G, siteId);
+}
+export function quoteHvdc(G, lc, { a, b, kw }) {
+  const A = nodeOf(G, a), B = nodeOf(G, b);
+  if (!A || !B || a === b || !HVDC_SIZES.includes(kw)) return { ok: false, why: '2つの地点と容量を選ぶ' };
+  for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
+  const st = eraStatus(lc, HVDC.era);
+  if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
+  if (modeOf(G) === 'history' && isJapan(G) && !isHokuhon(a, b)) {
+    return { ok: false, why: '史実モードで直流送電を建てられるのは北本連系（函館〜上北）だけ' };
+  }
+  for (const id of [a, b]) {
+    if (!hvdcSiteAllows(G, id)) {
+      const n = nodeOf(G, id);
+      if (!G.subs.some((s) => s.town === id) && !n?.fc) return { ok: false, why: `${n.name}に変電所がない（先に変圧器を置く）`, needSub: true };
+      return { ok: false, why: `${n.name}に交流の線を引いてから` };
+    }
+    if ((G.hvdcs || []).filter((h) => h.a === id || h.b === id).length >= HVDC_MAX) {
+      return { ok: false, why: `${nodeOf(G, id).name}の直流送電は${HVDC_MAX}本まで` };
+    }
+  }
+  const gc = gateCheck(lc, HVDC.gates, false);
+  if (gc) return gc;
+  if (!lc.blueprint?.[HVDC.blueprint]) {
+    return { ok: false, why: `設計図「${BLUEPRINTS[HVDC.blueprint].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: HVDC.blueprint };
+  }
+  const r = routeInfo(G, a, b, 'direct');
+  let cableKm = 0;
+  if (A.island && B.island && A.island !== B.island) {
+    cableKm = isJapan(G) ? seaDist(a, b) : null;
+    if (cableKm == null) return { ok: false, why: CABLE_TOO_LONG, sea: true };
+  }
+  const proto = st === 'proto';
+  const convCost = hvdcConvCost(kw);
+  const landKm = Math.max(0, r.km - cableKm);
+  const lineCost = HVDC.lineCost * (landKm + HVDC_CABLE_K * cableKm);
+  const base = Math.max(50, Math.round((convCost + lineCost) * (proto ? 3 : 1)));
+  const hours = buildHours(HVDC.build + 12 + Math.min(228, r.km), lc, HVDC.perf, G);
+  const loss = hvdcLoss({ km: r.km }, kw);
+  return { ok: true, cost: coinOf(base), base, convCost, lineCost: Math.round(lineCost), km: r.km, cableKm, hours, proto, a, b, kw, loss };
+}
+export function buildHvdc(G, lc, spec) {
+  const q = quoteHvdc(G, lc, spec);
+  if (!q.ok) return q;
+  const h = { id: `X${G.nextId++}`, a: spec.a, b: spec.b, kw: spec.kw, route: 'direct', km: q.km, cableKm: q.cableKm, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, done: false };
+  (G.hvdcs ||= []).push(h);
+  (G.hvdcCtrl ||= {})[h.id] = { dir: 'a2b', kw: 0 };
+  G.yr.built = (G.yr.built || 0) + 1;
+  return { ...q, hvdc: h };
+}
+export function setHvdcPlan(G, id, { dir, kw }) {
+  const h = (G.hvdcs || []).find((x) => x.id === id);
+  if (!h) return { ok: false, why: '直流の線がない' };
+  const d = dir === 'b2a' ? 'b2a' : 'a2b';
+  const v = Math.max(0, Math.min(h.kw, Math.round(Number(kw) || 0)));
+  (G.hvdcCtrl ||= {})[id] = { dir: d, kw: v };
+  return { ok: true, id, dir: d, kw: v };
 }
 export function quoteFc(G, lc, { type, kw, site }) {
   const D = FCS[type];
@@ -4089,7 +4449,7 @@ export function addCap(G, lc, loadId) {
 }
 // 手放す（撤去）：円の側の値打ち（建設費 × YEN_K）の 30% が収益に戻る
 export function removeAsset(G, kind, id) {
-  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [] }[kind];
+  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [], hvdc: G.hvdcs || [] }[kind];
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return 0;
   const [x] = list.splice(i, 1);
@@ -4099,6 +4459,7 @@ export function removeAsset(G, kind, id) {
     if (cap <= 0) delete G.fcCtrl[x.site];
     else G.fcCtrl[x.site].kw = Math.min(G.fcCtrl[x.site].kw || 0, cap);
   }
+  if (kind === 'hvdc' && G.hvdcCtrl?.[id]) delete G.hvdcCtrl[id];
   const back = removeBack(x);
   G.yen += back;
   return back;
@@ -4256,6 +4617,8 @@ export const RD_KEYS = {
   tr: { era: 2, what: '変圧器の故障・建設の時間' },
   conv: { era: 2, what: '電鉄用変換所の効率・故障・建設の時間' },
   fc: { era: 6, what: '周波数変換所の故障・建設の時間' },
+  cable: { era: 6, what: '海底ケーブルの事故・建設の時間' },
+  hvdc: { era: 6, what: '直流送電（交直変換所）の故障・建設の時間' },
   freq: { era: 2, what: '需要の読み違い（周波数の乱れ）' },
   econ: { era: 2, what: '燃料の値段' },
   prot: { era: 2, what: '事故で止まる時間' },

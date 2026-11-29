@@ -215,6 +215,20 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
     } else {
       info.what = `水銀整流器で逆弧が起き、保護で止まった（${tag}）。`;
     }
+  } else if (key === 'commFail') {
+    const f = (G.fcs || []).find((x) => x.readyAt <= t && x.downUntil <= t);
+    const h = !f ? (G.hvdcs || []).find((x) => x.readyAt <= t && x.downUntil <= t) : null;
+    if (f) {
+      f.downUntil = t + 1;
+      f.downWhy = '転流失敗';
+      Object.assign(info, { fc: f.id, dur: 1, cost: 0, what: `交流の電圧低下で、${Gm.nodeOf(G, f.site).name}の${Gm.FCS[f.type].short}で転流失敗が起きた（${tag}）。` });
+    } else if (h) {
+      h.downUntil = t + 1;
+      h.downWhy = '転流失敗';
+      Object.assign(info, { hvdc: h.id, dur: 1, cost: 0, what: `交流の電圧低下で、${Gm.hvdcName(G, h)}で転流失敗が起きた（${tag}）。` });
+    } else {
+      info.what = `交流の電圧低下で他励式の変換器が転流失敗した（${tag}）。`;
+    }
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';

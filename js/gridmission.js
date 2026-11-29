@@ -9,6 +9,10 @@
 //   { kind: 'drought', restrict: true }            1.10.0 そのうえ渇水の間に使用制限（A・B・C のどれか）を 1 日（24 時間）以上使った
 //   { kind: 'kanmon' }                             1.10.0 下関と小倉・八幡を交流の線で結び、前の日にその線に電気が流れていた（脱調で切れていない）
 //   { kind: 'hzConv' }                             1.10.0 周波数をそろえる工事を1つ終える
+//   { kind: 'chushi', days }                       1.14.0 広島〜松山の線で本州と四国が同じ網になった日が days 日
+//   { kind: 'chushiN2', n }                        1.14.0 広島〜松山の線が n 回線以上
+//   { kind: 'hokuhon', days }                      1.14.0 函館〜上北の直流の線が送電した日が days 日
+//   { kind: 'allIslands', days }                   1.14.0 4島それぞれに通電した町があり、交流線・FC・直流線でたどってすべてつながった日が days 日
 import * as J from './gridjapan.js';
 
 export const MISSIONS = [
@@ -182,6 +186,35 @@ export const MISSIONS = [
     hint: '新信濃の FC はサイリスタ。パワエレの単元を定着させると建てられる',
     year: 1977, short: '新信濃周波数変換所（東西の二点連系）', text: '1977年12月、新信濃変電所の周波数変換設備（30万 kW）が運転を始め、東西は2か所でつながった。国産のサイリスタの変換装置を最初に実用したもの。系統は 1977年に約 82 GW と、1965年の約 3 倍になっていた',
     src: 'S41', conf: true,
+  },
+  // ---- 1.14.0 連系・後半「海を越える」（E5）。出典 S11・S19・S28・S43 ----
+  {
+    id: 'M25', era: 6, name: '島づたいに四国へ', goal: '広島〜松山の線で本州と四国が同じ網になった日を 7 日つくる',
+    cond: { kind: 'chushi', days: 7 }, units: ['transmission-1-U02', 'denken3-denryoku-U06'],
+    hint: '広島から松山へ。66 kV 以上なら島づたいに渡れる',
+    year: 1962, short: '中四幹線（本州〜四国 220 kV）', text: '1962年10月、中四幹線（220 kV・30万 kW）で本州と四国が結ばれた。最長径間は 2,357 m、船が通れるよう海面上 42 m を確保した',
+    src: 'S19・S43', conf: true,
+  },
+  {
+    id: 'M26', era: 6, name: '中四幹線を2回線に', goal: '広島〜松山の線を 2 回線以上にする',
+    cond: { kind: 'chushiN2', n: 2 }, units: ['transmission-1-U02'],
+    hint: '広島〜松山の線の詳細から「回線を増やす」を選べる',
+    year: 1972, short: '中四幹線の 2 回線化', text: '1972年1月、中四幹線が 2 回線化され、本州と四国の連系が強化された',
+    src: 'S43', conf: true,
+  },
+  {
+    id: 'M27', era: 6, name: '津軽海峡を直流で', goal: '函館〜上北の直流の線が送電した日を 7 日つくる',
+    cond: { kind: 'hokuhon', days: 7 }, units: ['transmission-1-U11', 'transmission-1-U12'],
+    hint: '直流は設計図が要る。送配電工学1 の直流送電の試験レベルの問題か、電験2種 電力で',
+    year: 1979, short: '北本連系（函館〜上北 直流 15万 kW）', text: '1979年12月、北本連系（直流 15万 kW）が運転を始めた。直流線路は約 167 km（うちケーブル約 43 km）。海峡があり、交流の連系は長く技術的・経済的に難しかった',
+    src: 'S11・S28', conf: true,
+  },
+  {
+    id: 'M28', era: 6, name: '北海道から九州まで', goal: '4 つの島それぞれに通電した町があり、その網が交流の線・FC・直流の線でたどってすべてつながった日を 7 日つくる',
+    cond: { kind: 'allIslands', days: 7 }, units: ['power-system-U14', 'transmission-1-U12'],
+    hint: '九州は関門、四国は中四、北海道は北本、東と西は FC',
+    year: 1979, short: '北海道から九州までの全国連系', text: '1979年12月、北本連系により北海道から九州までの全国の電力連系がそろった',
+    src: 'S43', conf: true,
   },
 ];
 export const missionOf = (id) => MISSIONS.find((m) => m.id === id) || null;
