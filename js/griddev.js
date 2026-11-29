@@ -195,6 +195,26 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
   } else if (SUB_KEYS.includes(key)) {
     const s = G.subs[0];
     if (s) Object.assign(info, { sub: s.id, what: `${Gm.nodeOf(G, s.town).name}の変電所から報告が来た（${tag}）。` });
+  } else if (key === 'arcBack') {
+    const f = (G.fcs || []).find((x) => x.type === 'fcMercury' && x.readyAt <= t && x.downUntil <= t);
+    const c = !f ? (G.convs || []).find((x) => x.type === 'mercury' && x.readyAt <= t && x.downUntil <= t) : null;
+    if (f) {
+      const dur = 12;
+      const cost = Gm.repairCost(f);
+      f.downUntil = t + dur;
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      Object.assign(info, { fc: f.id, dur, cost, what: `${Gm.nodeOf(G, f.site).name}の${Gm.FCS[f.type].short}（${Gm.fmtKw(f.kw)}）で逆弧が起き、保護で止まった（${tag}）。` });
+    } else if (c) {
+      const dur = 6;
+      const cost = Gm.repairCost(c);
+      c.downUntil = t + dur;
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      Object.assign(info, { conv: c.id, town: c.town, dur, cost, what: `${Gm.nodeOf(G, c.town).name}の${Gm.CONVS[c.type].short}（${Gm.fmtKw(c.kw)}）で逆弧が起き、保護で止まった（${tag}）。` });
+    } else {
+      info.what = `水銀整流器で逆弧が起き、保護で止まった（${tag}）。`;
+    }
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';

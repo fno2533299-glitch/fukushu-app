@@ -1919,10 +1919,12 @@ export const INCIDENTS = {
   drought: { q: ['Q18'], title: '渇水', units: ['denken3-denryoku-U01', 'power-system-U05'] },
   outOfStep: { q: ['Q19', 'Q20'], title: '周波数の違う網をつないだ（脱調）', units: ['denken3-denryoku-U08', 'denken2-denryoku-U08', 'circuit-b-U13'] }, // 1.8.0
   catenary: { q: ['Q21', 'Q22', 'Q23'], title: '電鉄の架線で短絡と火災', units: ['denken3-denryoku-U09', 'denken3-kikai-U01', 'denken3-kikai-U05'] }, // 1.10.4
+  arcBack: { q: ['Q24', 'Q25', 'Q26'], title: '水銀整流器の逆弧', units: ['denken3-kikai-U05', 'denken2-kikai-U05', 'transmission-1-U11'] }, // 1.13.0
 };
-// 1.8.0 脱調の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : {});
+// 1.8.0 脱調・1.13.0 逆弧の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
+const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
+export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const MAX_INCIDENTS = 3;
 const qid = (q) => `${L.GRID_SUBJECT}-${q}`;
 // 事故を対処待ちに入れる。問題データに問題がなければ入れない（標準の被害のまま）
@@ -1939,7 +1941,7 @@ export function raise(G, lc, key, info = {}) {
   }
   return inc;
 }
-const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : null);
+const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : inc.conv ? (G.convs || []).find((c) => c.id === inc.conv) : inc.fc ? (G.fcs || []).find((f) => f.id === inc.fc) : null);
 const repHit = (G, towns, d) => {
   for (const n of towns) G.rep[n] = Math.max(0.2, (G.rep[n] ?? 1) - d);
 };
@@ -2058,6 +2060,11 @@ export function resolveIncident(G, id, correct) {
       if (inc.town) (G.tramDown ||= {})[inc.town] = inc.at + (correct ? 12 : 72);
       if (!correct && inc.town) repHit(G, [inc.town], 0.15);
       ok('高速度遮断器ですぐ給電を止め、被害を小さく抑えた。この町の電鉄は半日止まる。', '給電を止められず車両が燃え、大きな被害が出た。この町の電鉄は 3 日止まり、町の信用が下がった。');
+      break;
+    case 'arcBack':
+      // 1.13.0 水銀整流器の逆弧：標準 12 時間（電鉄用は 6 時間）。正解で半分、誤答で 1.5 倍
+      scaleOutage(G, inc, correct ? 0.5 : 1.5);
+      ok('格子に負の電圧をかけて電流を止め、高速度で遮断した。修理が半分で済んだ。', '保護が遅れて過電流が続き、修理が長引いた。');
       break;
     default:
       text = '';
@@ -2552,8 +2559,24 @@ function failures(G, lc, prev) {
     const D = CONVS[c.type];
     const age = Math.max(0, (t - c.builtAt) / (24 * YEAR_DAYS));
     const util = prev?.convs?.[c.town] || 0;
-    const rate = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (c.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'conv')) * (G.maint === 'defer' ? 2.5 : 1);
-    if (rnd(G) >= rate / 24) continue;
+    const base = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (c.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'conv')) * (G.maint === 'defer' ? 2.5 : 1);
+    const ab = arcBackRate(G, c, 'conv', util, t, lc);
+    if (ab > 0 && rnd(G) < ab / 24) {
+      if (shielded()) continue;
+      const dur = 6; // 電鉄用の水銀整流器の逆弧：標準 6 時間
+      const cost = repairCost(c);
+      c.downUntil = t + dur;
+      recordRepair(G, cost);
+      G.acc.fails++;
+      const name = `${nodeOf(G, c.town).name}の${D.short}`;
+      const what = `${name}（${fmtKw(c.kw)}）で逆弧が起き、保護で止まった。`;
+      const inc = raise(G, lc, 'arcBack', { conv: c.id, town: c.town, dur, cost, what, cool: 6 });
+      if (!inc) addReport(G, { title: `${name}の逆弧`, what: `${what}修理に ${dur}時間。`, why: ARCBACK_WHY, units: INCIDENTS.arcBack.units });
+      note(G, `${name}で逆弧`);
+      continue;
+    }
+    const normRate = c.type === 'mercury' ? base * 0.5 : base;
+    if (rnd(G) >= normRate / 24) continue;
     if (shielded()) continue;
     const dur = Math.round((24 + 48 * rnd(G)) * prot);
     const cost = repairCost(c);
@@ -2564,7 +2587,58 @@ function failures(G, lc, prev) {
     addReport(G, { title: `${name}が故障`, what: `${name}（${fmtKw(c.kw)}）が止まった。修理に ${dur}時間。`, why: '設備の故障', units: GATES.conv });
     note(G, `${name}が故障`);
   }
+  for (const f of G.fcs || []) {
+    if (f.readyAt > t || f.downUntil > t) continue;
+    const D = FCS[f.type];
+    const age = Math.max(0, (t - f.builtAt) / (24 * YEAR_DAYS));
+    const util = prev?.fcs?.[f.site]?.util || 0;
+    const base = D.fail * (1 + 0.1 * age) * (f.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'fc')) * (G.maint === 'defer' ? 2.5 : 1);
+    const ab = arcBackRate(G, f, 'fc', util, t, lc);
+    if (ab > 0 && rnd(G) < ab / 24) {
+      if (shielded()) continue;
+      const dur = 12; // FC の水銀整流器の逆弧：標準 12 時間
+      const cost = repairCost(f);
+      f.downUntil = t + dur;
+      recordRepair(G, cost);
+      G.acc.fails++;
+      const name = `${nodeOf(G, f.site).name}の${D.short}`;
+      const what = `${name}（${fmtKw(f.kw)}）で逆弧が起き、保護で止まった。`;
+      const inc = raise(G, lc, 'arcBack', { fc: f.id, dur, cost, what, cool: 6 });
+      if (!inc) addReport(G, { title: `${name}の逆弧`, what: `${what}修理に ${dur}時間。`, why: ARCBACK_WHY, units: INCIDENTS.arcBack.units });
+      note(G, `${name}で逆弧`);
+      continue;
+    }
+    const normRate = D.arcBack ? base * 0.5 : base;
+    if (rnd(G) >= normRate / 24) continue;
+    if (shielded()) continue;
+    const dur = Math.round((24 + 48 * rnd(G)) * prot);
+    const cost = repairCost(f);
+    f.downUntil = t + dur;
+    recordRepair(G, cost);
+    G.acc.fails++;
+    const name = `${nodeOf(G, f.site).name}の${D.short}`;
+    addReport(G, { title: `${name}が故障`, what: `${name}（${fmtKw(f.kw)}）が止まった。修理に ${dur}時間。`, why: '設備の故障', units: GATES.fc });
+    note(G, `${name}が故障`);
+  }
   return trip;
+}
+// 1.13.0 水銀整流器の逆弧の起きやすさ（1日あたり）：水銀の FC と電鉄用の水銀整流器だけ。重い負荷（容量の 90% 以上）で 2 倍
+export function arcBackRate(G, dev, kind, util, t = G.t, lc = null) {
+  if (kind === 'fc') {
+    const D = FCS[dev?.type];
+    if (!D?.arcBack) return 0;
+    const age = Math.max(0, (t - (dev.builtAt || 0)) / (24 * YEAR_DAYS));
+    const base = D.fail * (1 + 0.1 * age) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'fc') : 0)) * (G.maint === 'defer' ? 2.5 : 1);
+    return base * 0.5 * (util >= 0.9 ? 2 : 1);
+  }
+  if (kind === 'conv') {
+    if (dev?.type !== 'mercury') return 0;
+    const D = CONVS.mercury;
+    const age = Math.max(0, (t - (dev.builtAt || 0)) / (24 * YEAR_DAYS));
+    const base = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'conv') : 0)) * (G.maint === 'defer' ? 2.5 : 1);
+    return base * 0.5 * (util >= 0.9 ? 2 : 1);
+  }
+  return 0;
 }
 export function lineName(G, l) {
   return `${nodeOf(G, l.a).name}〜${nodeOf(G, l.b).name}の${lineShort(l)}`;
@@ -2775,6 +2849,9 @@ function missionHour(G, last, bad) {
   const h = ((last.t % 24) + 24) % 24;
   if ((h >= 22 || h <= 6) && (last.pump || 0) > 1e-6) G.pumpNightAt = last.t;
   if (h >= 10 && h <= 17 && (last.pumpedGen || 0) > 1e-6 && G.pumpNightAt != null && last.t - G.pumpNightAt <= 24) d.pumpedCycle = true;
+  // 1.13.0 M22・M24：佐久間・新信濃の FC が 50/60 Hz を結んで動いているか
+  if (last.fcs?.sakuma?.status === 'ok') d.sakumaFc = true;
+  if (last.fcs?.shinshinano?.status === 'ok') d.shinshinanoFc = true;
 }
 function missionDaily(G) {
   if (!missionsOn(G)) {
@@ -2789,6 +2866,8 @@ function missionDaily(G) {
     if (day.pumpedCycle) G.pumpedCycleDays = (G.pumpedCycleDays || 0) + 1;
     const nucGen = G.plants.some((p) => p.type === 'nuclear' && (day.plants?.[p.id] || 0) > 0);
     G.nucStreak = nucGen ? (G.nucStreak || 0) + 1 : 0;
+    if (day.sakumaFc) G.sakumaFcDays = (G.sakumaFcDays || 0) + 1;
+    if (day.sakumaFc && day.shinshinanoFc) G.twoFcDays = (G.twoFcDays || 0) + 1;
   }
   // 石油危機の終了チェック（M20：危機の間に負荷遮断・全域停電なし）
   for (const oe of G.events) {
@@ -2950,6 +3029,25 @@ export function missionCheck(G, m, day) {
       if (!hit) return null;
       return { info: { preOilPct: Math.round(sv.preOilPct), afterOilPct: Math.round(oilShareOf(hit)) } };
     }
+    case 'dualCycle': {
+      // 1.13.0 M21：両サイクル発電所を1つ持ち、同じ1年の間に 50 Hz と 60 Hz の両方へ各 24 時間以上出す
+      const need = c.hours || 24;
+      for (const y of [...(G.years || []), G.yr].filter(Boolean)) {
+        for (const [pid, h] of Object.entries(y.dualH || {})) {
+          if ((h[50] || 0) >= need && (h[60] || 0) >= need) return { info: { plant: pid, h50: h[50], h60: h[60] } };
+        }
+      }
+      return null;
+    }
+    case 'sakumaFc':
+      // 1.13.0 M22：佐久間に FC を建て、50 Hz と 60 Hz の網を結んで 7 日間動かす
+      return (G.sakumaFcDays || 0) >= (c.days || 7) ? { info: { days: G.sakumaFcDays } } : null;
+    case 'fcSaveTrip':
+      // 1.13.0 M23：発電所の故障のときに FC の自動応援が入り、負荷遮断が起きなかったことが 3 回
+      return (G.fcSaveTripCount || 0) >= (c.count || 3) ? { info: { count: G.fcSaveTripCount } } : null;
+    case 'twoFc':
+      // 1.13.0 M24：新信濃にも FC を建て、2 か所の FC が同じ日に動く日を 7 日つくる
+      return (G.twoFcDays || 0) >= (c.days || 7) ? { info: { days: G.twoFcDays } } : null;
     default:
       return null;
   }
@@ -3036,6 +3134,25 @@ export function missionProgress(G, m) {
       const tot = hydro + thermal;
       return tot > 1e-6 ? `今年のこれまで：火力 ${Math.round((thermal / tot) * 100)}%・水力 ${Math.round((hydro / tot) * 100)}%（年の変わり目の決算で判定）` : '年の変わり目の決算で判定';
     }
+    case 'dualCycle': {
+      const duals = G.plants.filter((p) => p.dualHz);
+      if (!duals.length) return '両サイクル発電所 0 / 1（桃山・佐久間の水力で追加工事）';
+      const best = duals.reduce((a, p) => {
+        const h = G.yr?.dualH?.[p.id] || { 50: 0, 60: 0 };
+        const score = Math.min(h[50] || 0, h[60] || 0);
+        return score > a.score ? { score, h } : a;
+      }, { score: -1, h: { 50: 0, 60: 0 } });
+      return `今年の両サイクル発電：50 Hz ${best.h[50] || 0}時間・60 Hz ${best.h[60] || 0}時間（各 ${c.hours || 24}時間以上）`;
+    }
+    case 'sakumaFc':
+      if (hzList(G).length < 2) return 'この系統は周波数が1つなので、FC は要らない';
+      return `佐久間 FC の運転 ${G.sakumaFcDays || 0} / ${c.days || 7} 日`;
+    case 'fcSaveTrip':
+      if (hzList(G).length < 2) return 'この系統は周波数が1つなので、FC は要らない';
+      return `故障時の FC 応援で無停電 ${G.fcSaveTripCount || 0} / ${c.count || 3} 回`;
+    case 'twoFc':
+      if (hzList(G).length < 2) return 'この系統は周波数が1つなので、FC は要らない';
+      return `佐久間・新信濃の FC 同時運転 ${G.twoFcDays || 0} / ${c.days || 7} 日`;
     default:
       return '';
   }
