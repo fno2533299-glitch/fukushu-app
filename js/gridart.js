@@ -65,11 +65,11 @@ export const MAP_DEFS = `<defs><radialGradient id="gtownglow"><stop offset="0" s
 
 // ---- 発電所・変電所のアイコン ----
 // 種類 → 絵の形。石炭火力（直流・交流・大型）は建物と煙突、流れ込み式は水車小屋、調整池式はダム、変電所は鉄の骨組みと変圧器
-export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', rotary: 'conv', mercury: 'conv' };
-const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'rotary', 'mercury'];
+export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc' };
+const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'rotary', 'mercury', 'fcMercury', 'fcThyristor'];
 // 大きさの段（1〜3）：その種類の大きさの一覧のどのあたりか（同じ種類が複数あれば合計の出力で）
 export function sizeTier(type, kw) {
-  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : Gm.PLANTS[type].sizes.map((z) => z[0]);
+  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : type === 'fcMercury' || type === 'fcThyristor' ? Gm.FC_SIZES.map((m) => m * 1000) : Gm.PLANTS[type].sizes.map((z) => z[0]);
   let r = 0;
   for (let i = 0; i < list.length; i++) if (kw >= list[i] - 1e-9) r = i;
   return 1 + Math.min(2, Math.floor((3 * r) / list.length));
@@ -91,6 +91,10 @@ export function assetGroups(g, nodeId) {
     if (!by.has(c.type)) by.set(c.type, []);
     by.get(c.type).push({ x: c, kw: c.kw });
   }
+  for (const f of (g.fcs || []).filter((x) => x.site === nodeId)) {
+    if (!by.has(f.type)) by.set(f.type, []);
+    by.get(f.type).push({ x: f, kw: f.mw * 1000 });
+  }
   const out = [];
   for (const type of ORDER) {
     const items = by.get(type);
@@ -100,6 +104,10 @@ export function assetGroups(g, nodeId) {
     let state;
     if (!built.length) state = 'work';
     else if (built.some((i) => i.x.downUntil > t)) state = 'down';
+    else if (type === 'fcMercury' || type === 'fcThyristor') {
+      const r = g.last?.fcs?.[nodeId]?.reason;
+      state = r === 'oneSide' || r === 'sameHz' || r === 'blackout' ? 'stop' : 'run';
+    }
     else if (type === 'sub' || type === 'rotary' || type === 'mercury') state = 'run';
     else state = built.some((i) => !i.x.idle && (g.last?.plants[i.x.id] || 0) > 0) ? 'run' : 'stop';
     out.push({ type, icon: ICON_OF[type], count: items.length, kw, tier: sizeTier(type, kw), state, building: built.length < items.length, ids: items.map((i) => i.x.id) });
@@ -139,6 +147,7 @@ const SHAPE = {
   dam: '<path class="gi-lake" d="M-10-4h7V8h-7z"/><path class="gi-b" d="M-3-8h3.4L7 8H-3z"/><path class="gspray gsync" d="M7.4 3.6q2 1.6 2.4 4.4M5.6 1q3 1.2 4.2 2.6"/>',
   sub: '<path class="gi-f" d="M-8 8V-7M8 8V-7M-9.5-7h19M-8-3h16M-8-3l3.4-4M8-3L4.6-7M-5-7v-2.6M0-7v-2.6M5-7v-2.6"/><rect class="gi-b" x="-4.8" y="0" width="9.6" height="8" rx="1.2"/><circle class="gi-c" cx="-1.7" cy="4" r="2"/><circle class="gi-c" cx="1.7" cy="4" r="2"/>',
   conv: '<rect class="gi-b" x="-7.5" y="-5" width="15" height="12.5" rx="2"/><path class="gi-c" d="M-5.2-1c1-2 2-2 3 0s2 2 3 0M-5.2 3.5h10.4M-5.2 5.4h4M1.2 5.4h4"/>',
+  fc: '<rect class="gi-b" x="-8" y="-5.5" width="16" height="13" rx="2"/><path class="gi-c" d="M-5.2-1.2h10.4M3-3.4l2.4 2.2L3 1M5.2 3.4H-5.2M-3 1.2l-2.4 2.2L-3 5.6"/>',
 };
 // 足場（工事中）
 const SCAFFOLD = '<path class="gi-sc" d="M-8 9V-8M0 9V-8M8 9V-8M-8-5h16M-8 1h16M-8 7h16M-8-5l8 6M0 1l8 6"/>';

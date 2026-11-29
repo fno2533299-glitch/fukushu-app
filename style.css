@@ -957,6 +957,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gmap .gasset.k-wheel, .gmap .gasset.k-dam { --gi: var(--ghydro); }
 .gmap .gasset.k-sub { --gi: var(--gline); }
 .gmap .gasset.k-conv { --gi: #2f7a5f; }
+.gmap .gasset.k-fc { --gi: #7c52b8; }
 .gmap .gasset.s-stop { --gi: var(--gidleplant); }
 .gmap .gasset.s-work { --gi: var(--muted); }
 .gmap .gasset.s-down { --gi: var(--ng); }
@@ -1508,3 +1509,27 @@ details.imp-row > summary { cursor: pointer; }
 .imp-total { margin: 10px 0 6px; padding-top: 8px; border-top: 2px solid var(--line); }
 .imp-skip { margin: 10px 0 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ng); }
 .imp-skip ul { margin: 4px 0 0; padding-left: 1.2em; font-size: 0.85rem; }
+
+/* 1.13.0 東西をつなぐ（変換所・FC の地図印・送電表示・つまみ・両サイクル・50/60側振り分け） */
+.gmap .gfcbody, .gterfc .gfcbody { fill: var(--card); stroke: #7c52b8; stroke-width: 1.4; stroke-dasharray: 2 2.5; }
+.gmap .gfcnode.has .gfcbody, .gterfc .gfcbody { stroke-dasharray: none; }
+.gmap .gfcar, .gterfc .gfcar { fill: none; stroke: #7c52b8; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.gmap .gdotc.f { stroke: #7c52b8; }
+.gmap .gdotc.f.has { fill: #7c52b8; }
+.gterfc { width: 16px; height: 13px; flex: none; }
+.gmap .gfcflow rect { fill: var(--card); stroke: #7c52b8; stroke-width: 1; opacity: .95; }
+.gmap .gfcflow text { font-size: 7px; font-weight: 700; text-anchor: middle; fill: #623b9c; }
+.gmap .gfcflow.help rect { stroke: var(--gwarn); }
+.gmap .gfcflow.help text { fill: var(--gwarn); }
+@media (prefers-color-scheme: dark) {
+  .gmap .gasset.k-fc { --gi: #b58ef0; }
+  .gmap .gfcbody, .gterfc .gfcbody, .gmap .gfcar, .gterfc .gfcar, .gmap .gdotc.f { stroke: #b58ef0; }
+  .gmap .gdotc.f.has { fill: #b58ef0; }
+  .gmap .gfcflow rect { stroke: #b58ef0; }
+  .gmap .gfcflow text { fill: #d8c0fb; }
+}
+.gfcbox, .gdualbox { margin: 6px 0; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 75%, transparent); }
+.gfcslider { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gfcslider input[type=range] { flex: 1; min-width: 120px; min-height: 44px; accent-color: var(--primary); }
+.gsideitem { margin: 4px 0; }
+.gsideitem p { margin: 0 0 2px; }

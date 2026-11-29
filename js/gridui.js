@@ -121,7 +121,7 @@ async function recordNow() {
     const fresh = Rc.recordGrid(r, S.grid, todayStr());
     // 建てた設備の種類の絵（詳細の見出し・建設で出る）と、いまの時代までの時代の絵（時代の演出・上の帯）
     const t = S.grid.t;
-    const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) || (S.grid.convs || []).some((x) => x.readyAt <= t) ? ['G10'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`])];
+    const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`])];
     const pics = ids.filter((id) => Rc.seePic(r, id, todayStr())).length;
     if (imp || fresh.length || pics) await recSaved();
   } finally {
@@ -176,7 +176,7 @@ const timeShort = (g) => `${Gm.yearOf(g.t) + 1}年目 ${Gm.SEASONS[Gm.seasonOf(g
 const eraName = (n) => Gm.ERAS[n - 1].name;
 
 // ---- 絵（本人が Gemini で作った画像があれば使い、なければ仮の絵）。番号は 試作/系統ゲーム_画像プロンプト.md ----
-const PIC = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G07', lngFire: 'G07', nuclear: 'G07', ror: 'G08', pond: 'G09', dam: 'G09', pumped: 'G09', sub: 'G10', rotary: 'G10', mercury: 'G10', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G26', load_shop: 'G27', load_factory: 'G28', load_tram: 'G27', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36' };
+const PIC = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56' };
 const PH = {
   coal: '<path d="M8 30V16h6v-5h5v5h6v14z M30 30V20l8 4v-4l8 4v6z" fill="currentColor"/><path d="M16 9c0-3 3-3 3-6" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   hydro: '<path d="M4 30L18 8l8 12 5-7 13 17z" fill="currentColor" opacity=".5"/><path d="M20 30c2-6 2-9 0-14M26 30c2-6 2-9 0-12" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -187,7 +187,7 @@ const PH = {
   dark: '<circle cx="24" cy="20" r="11" fill="currentColor" opacity=".25"/><path d="M19 15l10 10M29 15L19 25" stroke="currentColor" stroke-width="2.5"/>',
   light: '<circle cx="24" cy="18" r="8" fill="currentColor" opacity=".7"/><path d="M24 4v4M24 28v4M10 18h4M34 18h4M14 8l3 3M34 8l-3 3" stroke="currentColor" stroke-width="2"/>',
 };
-const PH_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'coal', oilFire: 'coal', lngFire: 'coal', nuclear: 'coal', ror: 'hydro', pond: 'hydro', dam: 'hydro', pumped: 'hydro', sub: 'sub', rotary: 'sub', mercury: 'sub', line: 'line', era1: 'town', era2: 'town', era3: 'town', era4: 'town', era5: 'town', era6: 'town', heat: 'light', cold: 'storm', typhoon: 'storm', snowstorm: 'storm', coalSpike: 'coal', oilShock: 'coal', priceWar: 'town', drought: 'hydro', blackout: 'dark', recover: 'light', rebuild: 'town', island: 'hydro', load_lamp: 'light', load_home: 'town', load_cool: 'town', load_shop: 'town', load_factory: 'coal', load_tram: 'town' };
+const PH_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'coal', oilFire: 'coal', lngFire: 'coal', nuclear: 'coal', ror: 'hydro', pond: 'hydro', dam: 'hydro', pumped: 'hydro', sub: 'sub', rotary: 'sub', mercury: 'sub', fcMercury: 'sub', fcThyristor: 'sub', line: 'line', era1: 'town', era2: 'town', era3: 'town', era4: 'town', era5: 'town', era6: 'town', heat: 'light', cold: 'storm', typhoon: 'storm', snowstorm: 'storm', coalSpike: 'coal', oilShock: 'coal', priceWar: 'town', drought: 'hydro', blackout: 'dark', recover: 'light', rebuild: 'town', island: 'hydro', load_lamp: 'light', load_home: 'town', load_cool: 'town', load_shop: 'town', load_factory: 'coal', load_tram: 'town' };
 // 上の帯の背景に、時代の絵を薄く（絵がないときは出さない）
 const eraImg = (g) => {
   const src = picSrc(PIC[`era${g.era}`]);
@@ -204,7 +204,9 @@ function headPic(g, kind, id) {
     const n = Gm.nodeOf(g, id);
     if (!n) return null;
     const plants = g.plants.filter((p) => p.site === id);
+    const fcs = (g.fcs || []).filter((f) => f.site === id);
     if (plants.length) k = PIC[plants.reduce((a, b) => (b.kw > a.kw ? b : a)).type];
+    else if (fcs.length || n.fc) k = 'G42';
     else if (n.town) k = PIC[`era${Math.min(g.era, Gm.MAX_ERA)}`];
     else k = n.hydro ? 'G08' : 'G06';
   } else {
@@ -651,6 +653,7 @@ const CHIP_ICON = {
   I05: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="9.5" cy="12" r="3"/><circle cx="14.5" cy="12" r="3"/>',
   I06: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l5-6"/><path d="M4 21h16"/>',
   I07: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  G42: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M13 8l-3 4h4l-3 4"/>',
   G18: '<path d="M12 3c-3 5-5 7.2-5 9.8a5 5 0 0 0 10 0C17 10.2 15 8 12 3z"/><path d="M4 20L20 4"/>',
   heat: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   cold: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/>',
@@ -790,7 +793,13 @@ function netsHtml(g) {
       const m = n.load > 1e-6 ? n.cap / n.load - 1 : null;
       const short = n.got < n.load - Math.max(0.05, 0.01 * n.load);
       const mt = m == null ? '需要なし' : m < 0 ? '<b class="gneg">予備 不足</b>' : m > 1 ? '予備 100%超' : `予備 ${pct(m)}`;
-      return `<p class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}</small></p>`;
+      const fcParts = (n.fcFlows || []).map((f) => {
+        const sn = A.esc(Gm.nodeOf(g, f.site)?.name || f.site);
+        const tag = f.kind === 'help' ? '応援' : '計画';
+        return f.dir === 'in' ? `${sn}FC から ＋${kw(f.kw)}（${tag}）` : `${sn}FC へ −${kw(f.kw)}（${tag}）`;
+      });
+      if (n.fcResSaved > 0.5) fcParts.push(`予備力目標 −${kw(n.fcResSaved)}（FC）`);
+      return `<p class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small></p>`;
     })
     .join('');
   return `<h3>網ごと（いま）</h3><p class="small">直流の網と交流の網は別々に動きます（直流の発電所は直流の線にだけ、交流の発電所は交流の線にだけ送れる）。</p>${rows}`;
@@ -990,7 +999,8 @@ function announceDone(g, before) {
     if (f.kind === 'withdraw') continue; // 1.6.4 保留の取り下げ：帯だけ
     if (f.kind === 'line') mark(f.x.id, rich ? 'doneline' : 'glow');
     else if (f.kind === 'opt' || f.kind === 'circ') mark(f.x.line.id, rich ? 'doneline' : 'glow');
-    else if (f.kind === 'plant') mark(f.x.site, rich ? 'doneplant' : 'done');
+    else if (f.kind === 'plant' || f.kind === 'dualHz') mark(f.x.site, rich ? 'doneplant' : 'done');
+    else if (f.kind === 'fc') mark(f.x.site, rich ? 'donesub' : 'done');
     else if (f.kind === 'sub' || f.kind === 'conv') mark(f.x.town, rich ? 'donesub' : 'done');
     else mark(f.x.node, 'done');
   }
@@ -1120,6 +1130,9 @@ function showYearSummary(g) {
             arrow: '',
           },
         ]
+      : []),
+    ...(ys.fcHelpCount > 0 || (g.fcs || []).length > 0
+      ? [{ label: 'FC の応援', val: ys.fcHelpCount || 0, fmt: (v) => `${Math.round(v)} 回`, sub: ys.fcHelpKwh > 0.5 ? kwh(ys.fcHelpKwh) : '応援なし', arrow: '' }]
       : []),
   ];
   const ov = document.createElement('div');
@@ -1528,11 +1541,12 @@ let keyOpen = false;
 function terrainKeyHtml() {
   const sw = (cls, name) => `<span><i class="${cls}"></i>${name}</span>`;
   const coalKey = '<span><svg class="gtercoal" viewBox="-10 -7 20 14" aria-hidden="true"><path d="M-8.5,6 L-4,-2 L0,-5.5 L4,-1.5 L8.5,6Z" class="gcoalbody"/></svg>炭田</span>';
-  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜90%')}${sw('ku1', '90% 超で注意')}${sw('ku2', '100% 超')}${sw('ku3', '120% 超')}${sw('kht', '切れている（周波数違い）')}<small>線の太さ（電圧）</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
+  const fcKeySvg = '<span><svg class="gterfc" viewBox="-10 -8 20 16" aria-hidden="true"><rect x="-8" y="-6.5" width="16" height="13" rx="2.5" class="gfcbody"/><path d="M-4.5-1.5h9M2.5-3.5l2 2-2 2M4.5 2H-4.5M-2.5 0l-2 2 2 2" class="gfcar"/></svg>変換所（FC）</span>';
+  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}${fcKeySvg}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜90%')}${sw('ku1', '90% 超で注意')}${sw('ku2', '100% 超')}${sw('ku3', '120% 超')}${sw('kht', '切れている（周波数違い）')}<small>線の太さ（電圧）</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
 }
 // 表示の細かさ（1.6.0）：縮めたときは「大」の町の名前だけ。中・小の町・水力の地点は拡大すると出す。東京の区は町の中まで拡大したときだけ
 // （それより縮めたときは、いちばん目立つ区に「東京」とだけ出す）。建設モードで光る地点・選んだ地点はいつも出す
-const NAME_W = { 3: Infinity, 2: 1000, 1: 320, hydro: 220, coal: 500, ward: 40 };
+const NAME_W = { 3: Infinity, 2: 1000, 1: 320, hydro: 220, coal: 500, fc: 500, ward: 40 };
 const DOT_GAP = 28; // 画面の上でこれより近い地点は、目立つ方だけを絵で描き、ほかは小さな点にする
 function topInner(g) {
   const nodes = Gm.nodesOf(g).filter((n) => Gm.openEra(g, n) <= Gm.MAX_ERA);
@@ -1582,7 +1596,7 @@ function topInner(g) {
     // 1.8.1：名前を出すか・どこに置くかは、地点の名前を決めたあと（placeLineLabels）。ここでは候補に入れるだけ
     if (L2.len > 70 || selLine === l.id || cAdd) lineLabs.push({ l, K, L2, a, b, label, building, cAdd: !!cAdd, hzT, flowing, mk, sel: selLine === l.id });
     else if (!building) lineDots += optMarks(l, L2.lx, L2.ly, t, true);
-    const hz = !K.dc && !hzT && hzN.get(l.a);
+    const hz = !K.dc && !hzT && hzN.line(l);
     const lineFx = mk === 'doneline' ? `<path d="${L2.d}" class="gdoneline" pathLength="100" fill="none" stroke-width="${wdt + 5}" stroke-linecap="round"/>` : mk === 'firstline' ? `<path d="${L2.d}" class="gfirstline" pathLength="100" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : mk === 'glow' ? `<path d="${L2.d}" class="gglow" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : '';
     s += `<g class="gline${selLine === l.id ? ' sel' : ''}${B ? ' gdim' : ''}" data-line="${l.id}"><path d="${L2.d}" fill="none" stroke="transparent" stroke-width="22"/>${hz ? `<path d="${L2.d}" class="ghzhalo h${hz}" stroke-width="${wdt + 5}"/>` : ''}${selLine === l.id ? `<path d="${L2.d}" fill="none" stroke="var(--primary)" stroke-width="${wdt + 5}" stroke-linecap="round" opacity=".3"/>` : ''}${lineFx}<path d="${L2.d}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-linecap="round" ${building ? 'stroke-dasharray="2 5"' : hzT ? 'stroke-dasharray="1.5 4.5" class="ghztrip"' : down ? 'stroke-dasharray="7 5"' : ''}/>${flowing ? flowArrow(L2, a, b, fl.to !== l.a, wdt, u) : ''}</g>`;
     flows += flowPath(g, l, a, b, L2, mk === 'glow' || mk === 'doneline' || mk === 'firstline');
@@ -1594,7 +1608,7 @@ function topInner(g) {
     s += `<path d="${L2.d}" class="gtemp" fill="none"/>`;
   }
   // 地点：目立つ順に置き、近すぎるものは点にする。文字は重ならないものだけ
-  const has = (n) => g.plants.some((p) => p.site === n.id) || g.subs.some((v) => v.town === n.id) || (g.convs || []).some((v) => v.town === n.id) || g.loads.some((l) => l.town === n.id);
+  const has = (n) => g.plants.some((p) => p.site === n.id) || g.subs.some((v) => v.town === n.id) || (g.convs || []).some((v) => v.town === n.id) || (g.fcs || []).some((v) => v.site === n.id) || g.loads.some((l) => l.town === n.id);
   const start = Gm.startId(g);
   const prio = (n) => (selId === n.id ? 4000 : 0) + (cand?.get(n.id) ? 2000 : 0) + (has(n) ? 600 : 0) + (n.id === start ? 300 : 0) + (Gm.nodeOpen(g, n) ? 100 : 0) + (n.town ? (n.size || 2) * 30 : 10);
   const prio2 = (n) => prio(n) + (inView(P.get(n.id)) ? 10000 : 0);
@@ -1631,7 +1645,7 @@ function topInner(g) {
     let name = null;
     if (full) {
       const ward = japan && n.area === '東京市内';
-      const limit = !japan ? Infinity : ward ? NAME_W.ward : n.town ? NAME_W[n.size || 2] : n.coal ? (has(n) ? NAME_W.coal * 2 : NAME_W.coal) : has(n) ? NAME_W.hydro * 3 : NAME_W.hydro;
+      const limit = !japan ? Infinity : ward ? NAME_W.ward : n.town ? NAME_W[n.size || 2] : n.fc ? (has(n) ? NAME_W.fc * 2 : NAME_W.fc) : n.coal ? (has(n) ? NAME_W.coal * 2 : NAME_W.coal) : has(n) ? NAME_W.hydro * 3 : NAME_W.hydro;
       if (VIEW.w <= limit || force) name = n.name; // 候補・選んだ地点は、縮めていても名前を出してみる（重なれば出さない）
       else if (ward && !wardNamed) name = '東京';
       if (name === '東京') wardNamed = true;
@@ -1649,7 +1663,7 @@ function topInner(g) {
       if (!pos) lines = [];
       else labels.push({ x0: rects[pos][0], y0: rects[pos][1], x1: rects[pos][0] + w, y1: rects[pos][1] + h });
     }
-    out.push(nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos, hz: hzN.get(n.id), hzNo: !!cand?.hz?.has(n.id) }));
+    out.push(nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos, hz: hzN.node(n.id), hzNo: !!cand?.hz?.has(n.id) }));
   }
   // 1.6.2 県名：引いて見たとき（幅 300 km 以上）だけ、県の真ん中あたりに小さく薄く。地点の名前・絵と重なるときは省く
   if (japan && terrainOn() && VIEW.w >= 300) {
@@ -1721,11 +1735,11 @@ function placeLineLabels(labs, labels, placed, iconBoxes, inView, t) {
   }
   return s;
 }
-// 1.6.4 50 Hz 網と 60 Hz 網の色分け（日本列島・交流の時代）：交流の線でつながった地点の集まりごとに、その中の交流の発電機の周波数。
-// 地点 → 50 | 60（交流の発電機か交流の線のある地点だけ）。見た目だけ（つなげるかどうかは grid.js の netHz）
+// 1.6.4 50 Hz 網と 60 Hz 網の色分け（日本列島・交流の時代）：交流の線でつながった仮想節点の集まりごとに、その中の交流の発電機の周波数。
+// 1.13.0 分割地点（FC・両サイクル）では 50/60 側を別々に塗る（見た目だけ。つなげるかどうかは grid.js の netHz）
 function hzOfNodes(g) {
-  const m = new Map();
-  if (!Gm.isJapan(g) || g.era < 2) return m;
+  const vMap = new Map();
+  if (!Gm.isJapan(g) || g.era < 2) return { line: () => null, node: () => null };
   const up = new Map();
   const find = (x) => {
     while (up.has(x) && up.get(x) !== x) x = up.get(x);
@@ -1736,16 +1750,29 @@ function hzOfNodes(g) {
     const ra = find(a), rb = find(b);
     if (ra !== rb) up.set(ra, rb);
   };
-  for (const l of g.lines) if (!Gm.LINES[l.kind].dc && !l.hzTrip) join(l.a, l.b); // 1.8.0 周波数違いで切れている線は網に入れない
+  for (const l of g.lines) if (!Gm.LINES[l.kind].dc && !l.hzTrip) join(Gm.lineVEnd(g, l, l.a), Gm.lineVEnd(g, l, l.b)); // 1.8.0 周波数違いで切れている線は網に入れない
   const acPlants = g.plants.filter((p) => Gm.PLANTS[p.type].ac && p.hz);
-  for (const p of acPlants) if (!up.has(p.site)) up.set(p.site, p.site);
+  for (const p of acPlants) {
+    const vn = Gm.plantVNode(g, p);
+    if (!up.has(vn)) up.set(vn, vn);
+  }
   const hzRoot = new Map();
-  for (const p of acPlants) if (!hzRoot.has(find(p.site))) hzRoot.set(find(p.site), p.hz);
+  for (const p of acPlants) {
+    const vn = Gm.plantVNode(g, p);
+    if (!hzRoot.has(find(vn))) hzRoot.set(find(vn), p.hz);
+  }
   for (const v of up.keys()) {
     const hz = hzRoot.get(find(v));
-    if (hz) m.set(v, hz);
+    if (hz) vMap.set(v, hz);
   }
-  return m;
+  return {
+    line: (l) => vMap.get(Gm.lineVEnd(g, l, l.a)) || vMap.get(Gm.lineVEnd(g, l, l.b)) || null,
+    node: (id) => {
+      if (!Gm.isSplitSite(g, id)) return vMap.get(id) || null;
+      const h50 = vMap.get(`${id}@50`), h60 = vMap.get(`${id}@60`);
+      return h50 && h60 ? null : h50 || h60 || null;
+    },
+  };
 }
 // 1.6.5 危険の絵（中心 0・おおよそ ±5）：雷＝稲妻、塩害＝波、雪＝雪の結晶、地絡＝接地の記号 ⏚。地図の対策の印と、危険・対策の文字の前に添える
 const HAZ_ICON = {
@@ -1807,38 +1834,51 @@ function missRing(g, id, x, y, r) {
 function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null, hzNo = false }) {
   const t = g.t;
   const mode = !B ? (selId === n.id ? ' sel' : '') : c === 'sel' ? ' sel' : c ? ' gcan' : hzNo && full ? ' ghzno' : ' gdim'; // 1.6.4 周波数違い：絵は薄く、札は読めるように
-  const kind = n.town ? 'gtownn' : n.coal ? 'gsite gcoaln' : n.game ? 'gsite ggame' : 'gsite';
+  const kind = n.town ? 'gtownn' : n.fc ? 'gsite gfcn' : n.coal ? 'gsite gcoaln' : n.game ? 'gsite ggame' : 'gsite';
   const cls = `gnode ${kind}${mode}${open ? '' : ' gclosed'}${full ? '' : ' gdot'}`;
   const plants = g.plants.filter((p) => p.site === n.id);
   const subs = g.subs.filter((v) => v.town === n.id);
   const convs = (g.convs || []).filter((v) => v.town === n.id);
-  const inc = g.incidents.some((i) => i.town === n.id || plants.some((p) => p.id === i.plant) || subs.some((v) => v.id === i.sub));
+  const fcs = (g.fcs || []).filter((v) => v.site === n.id);
+  const inc = g.incidents.some((i) => i.town === n.id || plants.some((p) => p.id === i.plant) || subs.some((v) => v.id === i.sub) || convs.some((v) => v.id === i.conv) || fcs.some((v) => v.id === i.fc));
   const f = (v) => v.toFixed(1);
   // 1.6.4：稼働の光（点の地点はいつも。絵の地点は引いて見たときだけ）・周波数の色（網に入っている地点にほのかな円）
   const glow = plants.length && (!full || (Gm.isJapan(g) && VIEW.w >= 150)) ? plantGlow(g, n, x, y, plants) : '';
   const miss = n.town ? missRing(g, n.id, x, y, full ? 19 : 6.8) : '';
   const tint = hz ? `<circle cx="${f(x)}" cy="${f(y)}" r="${full ? 13 : 7}" class="ghztint h${hz}"/>` : '';
   if (!full) {
-    // 点：町は灯り具合の色、炭田は小さな黒い山、水力の用地は小さな菱形
+    // 点：町は灯り具合の色、変換所は小さな四角、炭田は小さな黒い山、水力の用地は小さな菱形
     const look = n.town ? Art.townLook(g, n) : null;
     const dot = n.town
       ? `<circle cx="${f(x)}" cy="${f(y)}" r="3.6" class="gdotc t-${look.state}"/>`
-      : n.coal
-        ? `<path d="M${f(x - 4.4)},${f(y + 3.2)} L${f(x)},${f(y - 3.6)} L${f(x + 4.4)},${f(y + 3.2)}Z" class="gdotc c${plants.length ? ' has' : ''}"/>`
-        : `<path d="M${f(x)},${f(y - 3.6)} L${f(x + 3.6)},${f(y)} L${f(x)},${f(y + 3.6)} L${f(x - 3.6)},${f(y)}Z" class="gdotc s${plants.length ? ' has' : ''}"/>`;
+      : n.fc
+        ? `<rect x="${f(x - 3.4)}" y="${f(y - 3.4)}" width="6.8" height="6.8" rx="1.2" class="gdotc f${fcs.length ? ' has' : ''}"/>`
+        : n.coal
+          ? `<path d="M${f(x - 4.4)},${f(y + 3.2)} L${f(x)},${f(y - 3.6)} L${f(x + 4.4)},${f(y + 3.2)}Z" class="gdotc c${plants.length ? ' has' : ''}"/>`
+          : `<path d="M${f(x)},${f(y - 3.6)} L${f(x + 3.6)},${f(y)} L${f(x)},${f(y + 3.6)} L${f(x - 3.6)},${f(y)}Z" class="gdotc s${plants.length ? ' has' : ''}"/>`;
     return `<g class="${cls}" data-node="${n.id}"><circle cx="${f(x)}" cy="${f(y)}" r="9" fill="transparent"/>${glow}${tint}${miss}${dot}${inc ? `<circle cx="${f(x + 4)}" cy="${f(y - 4)}" r="3" fill="var(--ng)"/>` : ''}</g>`;
   }
-  // 1.5.3：町は家並み（灯ると窓が光り、まわりに光の輪）、1.10.1 炭田は小さな黒い石炭の山、水力の用地は菱形。発電所・変電所は種類のアイコンを横に出し、短い線でつなぐ（gridart.js）
+  // 1.5.3：町は家並み（灯ると窓が光り、まわりに光の輪）、1.10.1 炭田は小さな黒い石炭の山、1.13.0 変換所は四角と双方向矢印、水力の用地は菱形。発電所・変電所・FC は種類のアイコンを横に出し、短い線でつなぐ（gridart.js）
   let body = n.town
     ? Art.townSvg(x, y, Art.townLook(g, n))
-    : n.coal
-      ? `<g class="gcoal${plants.length ? ' has' : ''}" transform="translate(${f(x)},${f(y)})"><path d="M-9.5,6.5 L-4.5,-2.5 L0,-6.5 L4.5,-2 L9.5,6.5Z" class="gcoalbody"/><path d="M-4.5,-2.5 L-1,1.2 L3.5,-2" class="gcoalhi"/></g>`
-      : `<path d="M${f(x)},${f(y - 9)} L${f(x + 9)},${f(y)} L${f(x)},${f(y + 9)} L${f(x - 9)},${f(y)}Z" class="gsitebody${plants.length ? ' has' : ''}"/>`;
+    : n.fc
+      ? `<g class="gfcnode${fcs.length ? ' has' : ''}" transform="translate(${f(x)},${f(y)})"><rect x="-9" y="-8" width="18" height="16" rx="3" class="gfcbody"/><path d="M-5-2h10M2.8-4.2L5-2 2.8.2M5 2.5H-5M-2.8.3L-5 2.5-2.8 4.7" class="gfcar"/></g>`
+      : n.coal
+        ? `<g class="gcoal${plants.length ? ' has' : ''}" transform="translate(${f(x)},${f(y)})"><path d="M-9.5,6.5 L-4.5,-2.5 L0,-6.5 L4.5,-2 L9.5,6.5Z" class="gcoalbody"/><path d="M-4.5,-2.5 L-1,1.2 L3.5,-2" class="gcoalhi"/></g>`
+        : `<path d="M${f(x)},${f(y - 9)} L${f(x + 9)},${f(y)} L${f(x)},${f(y + 9)} L${f(x - 9)},${f(y)}Z" class="gsitebody${plants.length ? ' has' : ''}"/>`;
   body += Art.assetsSvg(g, n, x, y, Art.iconSide(Gm.nodesOf(g), n.id));
   if (n.town && full) body += decorsSvg(g, n, x, y);
-  // 工事中の発電所・変圧器・変換所：残りの時間を小さく添える
-  const work = [...plants, ...subs, ...convs].filter((v) => v.readyAt > t).map((v) => v.readyAt - t);
+  // 工事中の発電所・変圧器・変換所・FC・両サイクル：残りの時間を小さく添える
+  const work = [...plants, ...subs, ...convs, ...fcs].filter((v) => v.readyAt > t).map((v) => v.readyAt - t).concat(plants.filter((p) => p.dualHzAt > t).map((p) => p.dualHzAt - t));
   if (work.length) body += `<text x="${f(x)}" y="${f(y - 25)}" class="glabel gwork">工事 あと${hoursText(Math.min(...work))}</text>${cone(x + 14, y + 13, markOf(n.id) === 'work')}`;
+  // 1.13.0 FC 送電中の向き矢印と MW（地点の上）
+  const fcFl = fcs.some((v) => v.readyAt <= t) ? g.last?.fcs?.[n.id] : null;
+  if (fcFl && fcFl.totalKw > 0.5) {
+    const ftxt = `${fcFl.dir === '50to60' ? '50→60' : '60→50'} ${kw(fcFl.totalKw)}`;
+    const fw = Math.max(54, textW7(ftxt) + 10);
+    const fy = work.length ? y - 39 : y - 26;
+    body += `<g class="gfcflow${fcFl.helpKw > 0.5 ? ' help' : ''}"><rect x="${f(x - fw / 2)}" y="${f(fy - 9)}" width="${f(fw)}" height="12" rx="6"/><text x="${f(x)}" y="${f(fy)}">${ftxt}</text></g>`;
+  }
   const mk = markOf(n.id);
   if (mk === 'done') body = `<g class="gbounce">${body}</g>`;
   else if (mk === 'doneplant') body = `<g class="gdoneplant" style="transform-origin:${f(x)}px ${f(y)}px">${body}<circle cx="${f(x)}" cy="${f(y)}" r="22" class="gdoneburst"/></g>`;
@@ -2208,10 +2248,11 @@ const TYPE_ICON = {
   hydro: '<path d="M3 17c2 0 2-1.5 4.5-1.5S10 17 12 17s2-1.5 4.5-1.5S19 17 21 17M3 21c2 0 2-1.5 4.5-1.5S10 21 12 21s2-1.5 4.5-1.5S19 21 21 21"/><path d="M12 3c-2.5 4-4 5.8-4 7.8a4 4 0 0 0 8 0C16 8.8 14.5 7 12 3z"/>',
   sub: '<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="9.5" cy="12.5" r="3"/><circle cx="14.5" cy="12.5" r="3"/>',
   conv: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 11c1.2-2.2 2.4-2.2 3.6 0s2.4 2.2 3.6 0M6 15h12"/>',
+  fc: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M14 7.5L17 10l-3 2.5M17 14H7M10 11.5L7 14l3 2.5"/>',
   line: '<path d="M8 21l3-17h2l3 17M9.6 10h4.8M8.8 15h6.4M4 6.5c4 1.8 12 1.8 16 0"/>',
   cap: '<path d="M3 12h7M14 12h7M10 5v14M14 5v14"/>',
 };
-const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'cap' ? TYPE_ICON.cap : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
+const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
 // 地図の座標 → メニューの層（.gmid）の中の座標。地図は動かないので getScreenCTM を1回見るだけ
 function toBox(x, y) {
   const svg = document.querySelector('[data-top]');
@@ -2333,7 +2374,7 @@ function branchAct(b) {
 }
 // まだ建てられない種類：理由と「この単元を解く」
 function whySheet(kind, key, st) {
-  const name = kind === 'plant' ? Gm.PLANTS[key].name : kind === 'line' ? Gm.LINES[key].name : kind === 'conv' ? Gm.CONVS[key].name : '変圧器（変電所）';
+  const name = kind === 'plant' ? Gm.PLANTS[key].name : kind === 'line' ? Gm.LINES[key].name : kind === 'conv' ? Gm.CONVS[key].name : kind === 'fc' ? Gm.FCS[key].name : '変圧器（変電所）';
   sheet(`<h2>${A.esc(name)}は、まだ建てられません</h2>${whyHtml(st)}`, ({ onAll }) => onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo)));
 }
 // 回線の増設：費用を見せてから（押してすぐコインを使わない）
@@ -2444,7 +2485,7 @@ function buildPanel(g, lc) {
   const item = (kind, key, name, sub, picHtml) => {
     const s = typeStatus(lc, kind, key);
     const id = `${kind}:${key}`;
-    const here = buildFor?.site && kind === 'plant' && !Gm.siteAllows(g, key, buildFor.site);
+    const here = buildFor?.site && ((kind === 'plant' && !Gm.siteAllows(g, key, buildFor.site)) || (kind === 'fc' && !Gm.fcSiteAllows(g, buildFor.site)));
     return `<button class="gbitem${s.ok && !here ? '' : ' locked'}" data-bitem="${id}">${picHtml}<span class="gbtx"><b>${name}${s.ok && s.proto ? ' <span class="tag">試作</span>' : ''}</b><small>${here ? 'この場所には建てられない' : s.ok ? sub : A.esc(s.why)}</small></span><span class="go">${s.ok && !here ? '›' : ''}</span></button>
       ${whyOpen === id && !s.ok ? `<div class="gwhy">${whyHtml(s)}</div>` : ''}`;
   };
@@ -2460,13 +2501,17 @@ function buildPanel(g, lc) {
   const convs = Object.entries(Gm.CONVS)
     .map(([k, D]) => item('conv', k, D.name, `300 kW〜3 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${A.num(Gm.convCost(k, Gm.CONV_SIZES[0]) * Gm.COIN_K)} コイン〜 ・ 変圧器のある町に2台まで`, pic(k, 'mini')))
     .join('');
+  const fcs = Object.entries(Gm.FCS)
+    .map(([k, D]) => item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${A.num(Gm.fcCost(k, Gm.FC_SIZES[0]) * Gm.COIN_K)} コイン〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini')))
+    .join('');
   const head = buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, buildFor.site).name)}に建てる種類を選ぶ</p>` : buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
   return {
     title: '建設',
     html: `${head}
       ${buildFor?.from ? '' : `<h3>発電所</h3>${plants}`}
       ${buildFor?.site ? '' : `<h3>線（電圧の階級）</h3>${lines}`}
-      ${buildFor || from ? '' : `<h3>変圧器</h3>${subs}<h3>電鉄用の変換所</h3>${convs}`}`,
+      ${buildFor || from ? '' : `<h3>変圧器</h3>${subs}<h3>電鉄用の変換所</h3>${convs}`}
+      ${buildFor?.from ? '' : `<h3>周波数変換所（FC）</h3>${fcs}`}`,
     bind: ({ onAll }) =>
       onAll('[data-bitem]', 'click', (e) => {
         const [kind, key] = e.currentTarget.dataset.bitem.split(':');
@@ -2476,6 +2521,7 @@ function buildPanel(g, lc) {
           return drawPanel(true);
         }
         if (buildFor?.site && kind === 'plant' && !Gm.siteAllows(G(), key, buildFor.site)) return A.toast('この場所には建てられない種類です');
+        if (buildFor?.site && kind === 'fc' && !Gm.fcSiteAllows(G(), buildFor.site)) return A.toast('この場所には FC を建てられません');
         enterBuild(kind, key, buildFor?.site || buildFor?.from || null);
       }),
   };
@@ -2508,6 +2554,7 @@ function enterBuild(kind, key, preset = null) {
   if (kind === 'plant') B = { kind, type: key, site: null, size: null };
   else if (kind === 'line') B = { kind, lk: key, from: null, to: null, route: 'direct', opts: {} };
   else if (kind === 'conv') B = { kind: 'conv', type: key, town: null, kw: Gm.CONV_SIZES[0] };
+  else if (kind === 'fc') B = { kind: 'fc', type: key, site: null, mw: Gm.FC_SIZES[0] };
   else B = { kind: 'sub', town: null, mva: Gm.SUB_SIZES[0] };
   buildFor = null;
   panel = null;
@@ -2557,6 +2604,9 @@ function candidates(g, lc) {
   } else if (B.kind === 'conv') {
     for (const n of nodes) if (n.town && Gm.quoteConv(g, lc, { type: B.type, kw: Gm.CONV_SIZES[0], town: n.id }).ok) m.set(n.id, 'can');
     if (B.town) m.set(B.town, 'sel');
+  } else if (B.kind === 'fc') {
+    for (const n of nodes) if (Gm.fcSiteAllows(g, n.id) && Gm.quoteFc(g, lc, { type: B.type, mw: Gm.FC_SIZES[0], site: n.id }).ok) m.set(n.id, 'can');
+    if (B.site) m.set(B.site, 'sel');
   } else {
     for (const n of nodes) if (n.town && Gm.quoteSub(g, lc, { town: n.id, mva: Gm.SUB_SIZES[0] }).ok) m.set(n.id, 'can');
     if (B.town) m.set(B.town, 'sel');
@@ -2575,7 +2625,8 @@ function pick(id) {
   } else if (B.kind === 'line') {
     if (!B.from) B.from = id;
     else B.to = id;
-  } else B.town = id;
+  } else if (B.kind === 'fc') B.site = id;
+  else B.town = id;
 }
 function buildTap(id) {
   const g = G(), lc = learningNow();
@@ -2604,6 +2655,9 @@ function whyNot(g, lc, id) {
     if (!n.town) return '電鉄用の変換所は町に置きます';
     return Gm.quoteConv(g, lc, { type: B.type, kw: Gm.CONV_SIZES[0], town: id }).why || 'ここには置けません';
   }
+  if (B.kind === 'fc') {
+    return Gm.quoteFc(g, lc, { type: B.type, mw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
+  }
   if (!n.town) return '変圧器は町に置きます';
   return Gm.quoteSub(g, lc, { town: id, mva: Gm.SUB_SIZES[0] }).why || 'ここには置けません';
 }
@@ -2617,8 +2671,8 @@ function refreshBuild() {
 }
 function buildBarHtml(g) {
   if (!B) return '';
-  const name = B.kind === 'plant' ? Gm.PLANTS[B.type].name : B.kind === 'line' ? Gm.LINES[B.lk].name : B.kind === 'conv' ? Gm.CONVS[B.type].name : '変圧器';
-  const what = B.kind === 'plant' ? `${name}を建てる場所を選ぶ` : B.kind === 'sub' ? '変圧器を置く町を選ぶ' : B.kind === 'conv' ? `${name}を置く町を選ぶ（変圧器がある町）` : !B.from ? `${name}：始点を選ぶ` : !B.to ? `${name}：終点を選ぶ（始点 ${Gm.nodeOf(g, B.from).name}）` : `${name}：${Gm.nodeOf(g, B.from).name} 〜 ${Gm.nodeOf(g, B.to).name}`;
+  const name = B.kind === 'plant' ? Gm.PLANTS[B.type].name : B.kind === 'line' ? Gm.LINES[B.lk].name : B.kind === 'conv' ? Gm.CONVS[B.type].name : B.kind === 'fc' ? Gm.FCS[B.type].name : '変圧器';
+  const what = B.kind === 'plant' ? `${name}を建てる場所を選ぶ` : B.kind === 'sub' ? '変圧器を置く町を選ぶ' : B.kind === 'conv' ? `${name}を置く町を選ぶ（変圧器がある町）` : B.kind === 'fc' ? `${name}を建てる場所を選ぶ${Gm.modeOf(g) === 'history' ? '（佐久間・新信濃）' : ''}` : !B.from ? `${name}：始点を選ぶ` : !B.to ? `${name}：終点を選ぶ（始点 ${Gm.nodeOf(g, B.from).name}）` : `${name}：${Gm.nodeOf(g, B.from).name} 〜 ${Gm.nodeOf(g, B.to).name}`;
   const hint = B.kind === 'line' && B.to ? '別の光っている地点を押すと終点を変える。始点を押すと選び直し' : '光っている地点を押す';
   // 1.6.0：候補の数と、画面の外にある数（拡大していると見えない候補があるので）
   const cand = [...candidates(g, learningNow())].filter(([, v]) => v === 'can').map(([id]) => Gm.nodeOf(g, id));
@@ -2657,7 +2711,7 @@ function drawBuildCard() {
   const el = document.querySelector('[data-bcard]');
   if (!el) return;
   const g = G(), lc = learningNow();
-  const ready = B && (B.kind === 'plant' ? B.site : B.kind === 'line' ? B.from && B.to : B.town);
+  const ready = B && (B.kind === 'plant' || B.kind === 'fc' ? B.site : B.kind === 'line' ? B.from && B.to : B.town);
   el.classList.toggle('open', !!ready);
   if (!ready) {
     el.innerHTML = '';
@@ -2715,10 +2769,21 @@ function drawBuildCard() {
     const effNow = (Gm.convEff({ type: B.type, proto: q.proto }, lc, g) * 100).toFixed(1);
     h = `<p class="gbch"><b>${A.esc(Gm.nodeOf(g, B.town).name)}</b>：${D.name}</p>
       <div class="gseg gsizes">${Gm.CONV_SIZES.map((v) => `<button class="btn small ${v === B.kw ? 'on' : ''}" data-bckw="${v}">${kw(v)}</button>`).join('')}</div>
-      <p class="small">交流を電鉄用の直流 600 V に変える。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。電鉄の需要は変換所の容量までしか届かず、変換の損失が交流側に足される。${B.type === 'mercury' ? '回転部分がなく保守が楽。' : '回る機械なので故障がある。'}</p>
+      <p class="small">交流を電鉄用の直流 600 V に変える。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。電鉄の需要は変換所の容量までしか届かず、変換の損失が交流側に足される。${B.type === 'mercury' ? '回転部分がなく保守が楽だが、まれに逆弧が起きる。' : '回る機械なので故障がある。'}</p>
       ${quoteHtml(q)}`;
     what = `${D.short} ${kw(B.kw)}`;
     doBuild = () => Gm.buildConv(g, lc, { type: B.type, kw: B.kw, town: B.town });
+  } else if (B.kind === 'fc') {
+    const D = Gm.FCS[B.type];
+    q = Gm.quoteFc(g, lc, { type: B.type, mw: B.mw, site: B.site });
+    const effNow = (Gm.fcEff({ type: B.type, proto: q.proto }, lc, g) * 100).toFixed(1);
+    h = `<p class="gbch"><b>${A.esc(Gm.nodeOf(g, B.site).name)}</b>：${D.name}</p>
+      <div class="gseg gsizes">${Gm.FC_SIZES.map((v) => `<button class="btn small ${v === B.mw ? 'on' : ''}" data-bfcmw="${v}">${v} MW</button>`).join('')}</div>
+      <p class="small">50 Hz と 60 Hz の網を直流でつなぐ（AC→DC→AC）。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。困った網への自動応援と、つまみでの計画送電ができ、予備力の目標も減る。${D.arcBack ? '水銀整流器のため、重負荷で逆弧が起きることがある。' : 'サイリスタバルブのため逆弧が起きず、効率も高い。'}</p>
+      ${q.ok && q.needBothLines ? '<p class="warn small">建設はできますが、50 Hz 側と 60 Hz 側の両方の網の線をつなぐまで電気は送れません。</p>' : ''}
+      ${quoteHtml(q)}`;
+    what = `${D.short} ${B.mw} MW`;
+    doBuild = () => Gm.buildFc(g, lc, { type: B.type, mw: B.mw, site: B.site });
   } else {
     const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no');
     if (!subSizes.includes(B.mva)) B.mva = subSizes[0];
@@ -2735,6 +2800,7 @@ function drawBuildCard() {
   on('[data-bsize]', 'click', (e) => ((B.size = Number(e.currentTarget.dataset.bsize)), drawBuildCard()));
   on('[data-bmva]', 'click', (e) => ((B.mva = Number(e.currentTarget.dataset.bmva)), drawBuildCard()));
   on('[data-bckw]', 'click', (e) => ((B.kw = Number(e.currentTarget.dataset.bckw)), drawBuildCard()));
+  on('[data-bfcmw]', 'click', (e) => ((B.mw = Number(e.currentTarget.dataset.bfcmw)), drawBuildCard()));
   on('[data-broute]', 'click', (e) => ((B.route = e.currentTarget.dataset.broute), refreshBuild()));
   on('[data-brun275]', 'click', (e) => ((B.run275 = e.currentTarget.dataset.brun275 === '1'), drawBuildCard()));
   on('[data-bopt]', 'change', (e) => {
@@ -2789,6 +2855,8 @@ async function pay(q, what, doBuild, after, kind = null) {
   }
   else if (kind === 'sub') act('buildSub', r.sub), mark(r.sub.town, 'work');
   else if (kind === 'conv') act('buildConv', r.conv), mark(r.conv.town, 'work');
+  else if (kind === 'fc') act('buildFc', r.fc), mark(r.fc.site, 'work');
+  else if (kind === 'dualHz') act('dualHz', r), mark(r.plant.site, 'work');
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');
   else if (kind === 'cap') act('cap', r.load);
   else if (kind === 'opt') act('lineOpt', r), mark(r.line.id, 'work');
@@ -2828,10 +2896,12 @@ function plantState(g, p) {
   const out = g.last?.plants[p.id] || 0;
   const pumpIn = g.last?.pumpBy?.[p.id] || 0;
   const conv = p.convUntil > t ? `・周波数の工事中（出力 8 割まで・あと${Mn.hoursText(p.convUntil - t)}）` : ''; // 1.10.0
+  const dual = p.dualHzAt > t ? `・両サイクル工事中（あと${Mn.hoursText(p.dualHzAt - t)}）` : p.dualHz ? `・両サイクル（${p.hz} Hz 側）` : '';
   const insp = Gm.nucInspecting(p, t) ? `定期検査中（あと ${Mn.leftText(Gm.nucInspectUntil(p, t) - t)}・修理費なし）` : null;
-  const st = insp || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
+  const sw = p.switchUntil > t ? `周波数切替中（あと ${Math.max(1, p.switchUntil - t)}時間・出力 0）` : null;
+  const st = insp || sw || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
   const pumpedNote = p.type === 'pumped' && p.readyAt <= t ? `・池 ${Math.round(((p.store || 0) / (p.kw * Gm.PUMPED_HOURS)) * 100)}%` : '';
-  return (st || (p.idle ? '休止' : p.hold > t ? '停電からの復旧待ち' : pumpIn > 0 ? `くみ上げ中 ${kw(pumpIn)}` : p.on ? `運転中 ${kw(out)}／${kw(p.kw)}` : p.onAt != null ? `起動中（あと ${Math.max(1, p.onAt - t)}時間）` : '待機')) + pumpedNote + conv;
+  return (st || (p.idle ? '休止' : p.hold > t ? '停電からの復旧待ち' : pumpIn > 0 ? `くみ上げ中 ${kw(pumpIn)}` : p.on ? `運転中 ${kw(out)}／${kw(p.kw)}` : p.onAt != null ? `起動中（あと ${Math.max(1, p.onAt - t)}時間）` : '待機')) + pumpedNote + conv + dual;
 }
 // 1.7.4 発電所が全開でない理由・待機や起動の理由（直近の1時間の判断。grid.js plantWhyText）
 function plantWhy(g, p) {
@@ -2846,7 +2916,7 @@ function plantWhy(g, p) {
 const fcCache = new Map();
 const FC_STEP = 2;
 const fcKey = (g, lc, town, ids) =>
-  `${Gm.modeOf(g)}|${g.islandNo}|${g.t}|${g.nextId}|${g.plants.length},${g.lines.length},${g.subs.length},${(g.convs || []).length},${g.loads.length}|${g.plants.map((p) => (p.idle ? 1 : 0)).join('')}|${g.reserve}|${lc.dmax}|${g.era}|${town}|${ids.join(',')}`;
+  `${Gm.modeOf(g)}|${g.islandNo}|${g.t}|${g.nextId}|${g.plants.length},${g.lines.length},${g.subs.length},${(g.convs || []).length},${(g.fcs || []).length},${g.loads.length}|${g.plants.map((p) => `${p.idle ? 1 : 0}${p.dualHz ? p.hz : ''}`).join('')}|${JSON.stringify(g.fcCtrl || {})}|${g.reserve}|${lc.dmax}|${g.era}|${town}|${ids.join(',')}`;
 function outlookOf(g, lc, town, ids) {
   const k = fcKey(g, lc, town, ids);
   let o = fcCache.get(k);
@@ -2938,14 +3008,16 @@ function nodePanel(g, lc, id) {
   const plants = g.plants.filter((p) => p.site === id);
   const subs = g.subs.filter((x) => x.town === id);
   const convs = (g.convs || []).filter((x) => x.town === id);
+  const fcs = (g.fcs || []).filter((x) => x.site === id);
   const loads = g.loads.filter((l) => l.town === id);
   const st = g.last?.towns[id];
   const why = g.last?.why?.[id];
-  const incs = g.incidents.filter((i) => i.town === id || plants.some((p) => p.id === i.plant) || subs.some((x) => x.id === i.sub));
+  const incs = g.incidents.filter((i) => i.town === id || plants.some((p) => p.id === i.plant) || subs.some((x) => x.id === i.sub) || convs.some((x) => x.id === i.conv) || fcs.some((x) => x.id === i.fc));
   const start = Gm.startId(g);
   const dist = start === id ? (Gm.isJapan(g) ? '始めた町' : '中央の町') : `${A.esc(Gm.nodeOf(g, start).name)}から ${Gm.distKm(g, start, id) < 0.5 ? '0' : Gm.distKm(g, start, id).toFixed(1)} km`;
   const where = Gm.isJapan(g) ? `${A.esc(n.pref)}${n.place ? ` ${A.esc(n.place)}` : ''}${n.river ? `・${A.esc(n.river)}` : ''} ・ ` : '';
-  let h = `<p class="small">${where}${n.town ? '町' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地'} ・ ${dist} ・ この場所の危険：${hazardText(n.tags)}</p>`;
+  const placeKind = n.town ? '町' : n.fc ? '変換所（FC の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
+  let h = `<p class="small">${where}${placeKind} ・ ${dist} ・ この場所の危険：${hazardText(n.tags)}</p>`;
   if (n.coal && Gm.isJapan(g)) h += `<p class="small">炭田：石炭火力の燃料が安い（運び代がほとんどかからない・燃料費 ×${Gm.FUEL_HAUL.coal.toFixed(2)}）</p>`;
   if (!Gm.nodeOpen(g, n)) h += `<p class="warn small">まだ開いていない地点です（${eraName(Gm.openEra(g, n))}から）。</p>`;
   if (Gm.isJapan(g)) h += historyHtml(n);
@@ -2967,6 +3039,8 @@ function nodePanel(g, lc, id) {
       <h3>変電所</h3>${subs.length ? subs.map((x) => `<p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.subs[id] || 0)}`}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p>`).join('') : '<p class="small">なし（11 kV 以上の送電線をつなぐには変電所が要る）</p>'}
       <h3>電鉄用の変換所</h3>${convs.length ? convs.map((x) => `<p class="spread grow"><span>${Gm.CONVS[x.type].short} ${kw(x.kw)}${x.proto ? '（試作）' : ''} ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.convs?.[id] || 0)}`}</span><button class="btn small" data-rm="conv:${x.id}">撤去</button></p>`).join('') : loads.some((l) => l.type === 'tram') ? '<p class="small warn">なし（電鉄を動かすには交流の変圧器と電鉄用の変換所が要る）</p>' : '<p class="small">なし（電鉄の直流 600 V に変換する設備）</p>'}`;
   }
+  if (fcs.length || n.fc) h += fcSectionHtml(g, lc, id, fcs);
+  if (Gm.isSplitSite(g, id)) h += splitLinesHtml(g, id);
   h += hzConvHtml(g, lc, id);
   const ecNode = Gm.econSummary(g, '7d');
   h += `<h3>発電所</h3>${plants.length ? plants.map((p) => {
@@ -2977,13 +3051,24 @@ function nodePanel(g, lc, id) {
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${fuelLine}${inspLine}${wasteLine}</div>`;
+    let dualLine = '';
+    if (p.dualHz) {
+      dualLine = `<div class="gdualbox"><p class="small"><b>両サイクル運転（手動切替）</b>：切り替えると 1 時間出力 0 になる。</p>
+        <div class="gseg">${[50, 60].map((hz) => `<button class="btn small ${p.hz === hz ? 'on' : ''}" data-swdual="${p.id}:${hz}" ${p.hz === hz ? 'disabled' : ''}>${hz} Hz へ出す</button>`).join('')}</div>
+        <p class="small">${A.esc(Gm.DUAL_HZ_NOTE)}</p></div>`;
+    } else if (p.dualHzAt > t) {
+      dualLine = `<p class="small gconv">両サイクル工事中（あと${Mn.hoursText(p.dualHzAt - t)}）</p>`;
+    } else if (p.readyAt <= t && Gm.dualHzAllowed(g, p)) {
+      const qd = Gm.quoteDualHz(g, lc, p.id);
+      dualLine = `<p><button class="btn small" data-dualhz="${p.id}">両サイクルにする${qd.ok ? `（${A.num(qd.cost)} コイン）` : ''}</button></p>`;
+    }
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${fuelLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>'}
 `;
   return {
     title: `${A.esc(n.name)}${!Gm.townActive(g, n) || !Gm.nodeOpen(g, n) ? ` <span class="tag">${eraName(Gm.isJapan(g) ? Gm.openEra(g, n) : n.era)}から</span>` : ''}`,
     html: h,
-    bind: ({ onAll }) => {
+    bind: ({ $, onAll }) => {
       onAll('[data-opentown]', 'click', (e) => {
         const tid = e.currentTarget.dataset.opentown;
         setPanel(null);
@@ -2996,17 +3081,164 @@ function nodePanel(g, lc, id) {
       onAll('[data-cap]', 'click', (e) => capDialog(e.currentTarget.dataset.cap));
       onAll('[data-rm]', 'click', (e) => removeDialog(...e.currentTarget.dataset.rm.split(':')));
       onAll('[data-hzconv]', 'click', () => hzConvDialog(id));
+      onAll('[data-dualhz]', 'click', (e) => dualHzDialog(e.currentTarget.dataset.dualhz));
+      onAll('[data-swdual]', 'click', async (e) => {
+        const [pid, hz] = e.currentTarget.dataset.swdual.split(':');
+        const r = Gm.switchDualHz(G(), pid, Number(hz));
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        drawMap();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+        band(`両サイクル発電所を ${r.hz} Hz 側へ切り替えた（1時間出力 0）`);
+      });
+      onAll('[data-lineside]', 'click', async (e) => {
+        const [lid, side] = e.currentTarget.dataset.lineside.split(':');
+        const r = Gm.setLineSide(G(), lid, id, Number(side));
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        drawMap();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+        band(`線の接続を ${side} Hz 側にした`);
+      });
+      onAll('[data-townside]', 'click', async (e) => {
+        const side = Number(e.currentTarget.dataset.townside);
+        if (!G().townSide) G().townSide = {};
+        G().townSide[id] = side;
+        await save();
+        drawMap();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+        band(`${n.name}の町の接続を ${side} Hz 側にした`);
+      });
+      onAll('[data-fcdir]', 'click', async (e) => {
+        const dir = e.currentTarget.dataset.fcdir;
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
+        Gm.setFcPlan(G(), id, dir, cur.mw || 0);
+        await save();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+      });
+      onAll('[data-fcmw]', 'input', (e) => {
+        const lbl = $('[data-fcmwv]');
+        if (lbl) lbl.textContent = `${e.target.value} MW`;
+      });
+      onAll('[data-fcmw]', 'change', async (e) => {
+        const mw = Number(e.target.value);
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
+        Gm.setFcPlan(G(), id, cur.dir || '50to60', mw);
+        await save();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+        band(`FC の計画送電を ${mw ? `${cur.dir === '60to50' ? '60→50' : '50→60'} Hz ${mw} MW` : '0 MW'} にした`);
+      });
+      onAll('[data-fczero]', 'click', async () => {
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
+        Gm.setFcPlan(G(), id, cur.dir || '50to60', 0);
+        await save();
+        if (sel?.detail) drawDetail(true);
+        else if (panel) drawPanel(true);
+        band('FC の計画送電を 0 MW にした');
+      });
       onAll('[data-insp]', 'click', (e) => {
         const [pid, si] = e.currentTarget.dataset.insp.split(':');
         const r = Gm.setInspectSeason(g, pid, Number(si));
         if (r.ok) {
           save();
           drawPanel(true);
-          toast(`定期検査の時期を${Gm.SEASONS[r.season]}にした`);
-        } else toast(r.why);
+          A.toast(`定期検査の時期を${Gm.SEASONS[r.season]}にした`);
+        } else A.toast(r.why);
       });
     },
   };
+}
+// ---- 1.13.0 地点の詳細：周波数変換所（FC）の節（一覧・今の送電・つまみ・応援統計・単元） ----
+function fcSectionHtml(g, lc, id, fcs) {
+  const t = g.t;
+  const rows = fcs
+    .map((x) => {
+      const D = Gm.FCS[x.type];
+      const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `運転可（効率 ${(Gm.fcEff(x, lc, g) * 100).toFixed(1)}%）`;
+      return `<p class="spread grow"><span>${D.short} ${x.mw} MW${x.proto ? '（試作）' : ''} ・ ${st}</span><button class="btn small" data-rm="fc:${x.id}">撤去</button></p>`;
+    })
+    .join('');
+  if (!fcs.length) return `<h3>周波数変換所（FC）</h3><p class="small">なし（50 Hz と 60 Hz の網をつなぐ変換所を建てられる場所）</p>`;
+  const ready = fcs.filter((x) => x.readyAt <= t);
+  const capMw = ready.reduce((a, x) => a + x.mw, 0);
+  const activeMw = ready.filter((x) => x.downUntil <= t).reduce((a, x) => a + x.mw, 0);
+  const fl = g.last?.fcs?.[id];
+  let status = '';
+  if (!ready.length) {
+    status = '<p class="small">工事中（完成すると 50 Hz 側と 60 Hz 側の間で送電できる）</p>';
+  } else if (fl?.reason === 'oneSide') {
+    status = '<p class="warn small">両側の網の線が要る（50 Hz 側と 60 Hz 側の交流の線をつなぐと動く）</p>';
+  } else if (fl?.reason === 'sameHz') {
+    status = '<p class="small">両側が同じ周波数。FC は要らない</p>';
+  } else if (fl?.reason === 'blackout') {
+    status = '<p class="warn small">片側の網が全域停電のため送れない（他励式の変換器は交流側の電圧が要る）</p>';
+  } else if (fl?.totalKw > 0.5) {
+    const dirTxt = fl.dir === '50to60' ? '50 Hz → 60 Hz' : '60 Hz → 50 Hz';
+    const parts = [fl.planKw > 0.5 ? `計画 ${kw(fl.planKw)}` : '', fl.helpKw > 0.5 ? `応援 ${kw(fl.helpKw)}` : ''].filter(Boolean).join(' ＋ ');
+    status = `<p class="small">いまの送電：<b>${dirTxt} ${kw(fl.totalKw)}</b>（${parts}） ・ 変換の損失 ${kw(fl.lossKw)}（効率 ${(fl.eff * 100).toFixed(1)}%）</p>`;
+  } else {
+    status = `<p class="small">待機中（使える容量 ${activeMw} MW）。どちらかの網が足りなくなると自動で応援する。</p>`;
+  }
+  const ctrl = g.fcCtrl?.[id] || { dir: '50to60', mw: 0 };
+  const dir = ctrl.dir === '60to50' ? '60to50' : '50to60';
+  const planMw = Math.min(capMw, Math.max(0, Math.round((ctrl.mw || 0) / 10) * 10));
+  const stat = g.fcStat?.[id];
+  const statHtml = stat && (stat.todayCount || stat.yearCount)
+    ? `<p class="small">自動応援の記録：今日 ${stat.todayCount || 0}回（${kwh(stat.todayKwh || 0)}） ／ 今年 ${stat.yearCount || 0}回（${kwh(stat.yearKwh || 0)}）</p>`
+    : '';
+  const knob = ready.length
+    ? `<div class="gfcbox">
+        <p class="small"><b>計画送電（つまみ）</b>：自動応援はいつでも動く。ここで指定した分は毎日流す。</p>
+        <div class="gseg">${[['50to60', '50 Hz → 60 Hz'], ['60to50', '60 Hz → 50 Hz']].map(([k, lb]) => `<button class="btn small ${dir === k ? 'on' : ''}" data-fcdir="${k}">${lb}</button>`).join('')}</div>
+        <label class="row gfcslider"><input type="range" min="0" max="${capMw}" step="10" value="${planMw}" data-fcmw><b data-fcmwv>${planMw} MW</b>${planMw > 0 ? '<button class="btn small" type="button" data-fczero>0 に戻す</button>' : ''}</label>
+      </div>`
+    : '';
+  const units = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.fc || []), ...perfUnitsOf(lc, 'fc')])];
+  return `<h3>周波数変換所（FC）</h3>${rows}${status}${knob}${statHtml}${unitButtons(units)}`;
+}
+// ---- 1.13.0 分割地点（FC・両サイクル）につながる線の 50 Hz 側 / 60 Hz 側 ----
+function splitLinesHtml(g, id) {
+  const acLines = g.lines.filter((l) => !Gm.LINES[l.kind].dc && (l.a === id || l.b === id));
+  const n = Gm.nodeOf(g, id);
+  const rows = acLines
+    .map((l) => {
+      const other = Gm.nodeOf(g, l.a === id ? l.b : l.a)?.name || '';
+      const side = Gm.lineSideAt(l, id);
+      const btns = [50, 60].map((hz) => `<button class="btn small ${side === hz ? 'on' : ''}" data-lineside="${l.id}:${hz}">${hz} Hz 側</button>`).join('');
+      return `<div class="gsideitem"><p class="small"><b>${A.esc(other)}への線</b>（${Gm.lineShort(l)}）${side ? '' : ' <b class="gneg">未選択</b>'}</p><div class="gseg">${btns}</div></div>`;
+    })
+    .join('');
+  const townRow = n?.town
+    ? `<div class="gsideitem"><p class="small"><b>この町の需要・変圧器</b>（いま ${(g.townSide?.[id] || 50)} Hz 側）</p><div class="gseg">${[50, 60].map((hz) => `<button class="btn small ${(g.townSide?.[id] || 50) === hz ? 'on' : ''}" data-townside="${hz}">${hz} Hz 側</button>`).join('')}</div></div>`
+    : '';
+  if (!rows && !townRow) return '';
+  return `<h3>50 Hz 側・60 Hz 側の振り分け</h3><p class="small">この地点は 50 Hz 側と 60 Hz 側に分かれています。それぞれの線をどちらの網につなぐか選べます。</p>${rows}${townRow}`;
+}
+// ---- 1.13.0 両サイクル発電所の追加工事ダイアログ ----
+function dualHzDialog(plantId) {
+  const g = G(), lc = learningNow();
+  const p = g.plants.find((x) => x.id === plantId);
+  if (!p) return;
+  const q = Gm.quoteDualHz(g, lc, plantId);
+  sheet(
+    `<h2>両サイクル発電所にする</h2>
+    <p>${A.esc(Gm.nodeOf(g, p.site).name)}の${Gm.PLANTS[p.type].short} ${kw(p.kw)}に追加工事をして、50 Hz と 60 Hz のどちらにも出せるようにする。</p>
+    <p class="small">${A.esc(Gm.DUAL_HZ_NOTE)}</p>
+    ${q.ok
+      ? `<p class="gquote"><b>${A.num(q.cost)} コイン</b>（残高 ${coinText(balance())}）・ 工期 ゲームの ${q.hours}時間${q.proto ? '<br><span class="warn">試作：次の時代の工事を先取り。費用3倍</span>' : ''}</p>
+         <p class="small">完成後は、この地点から 50 Hz の線と 60 Hz の線の両方を引ける（発電所は手動で選んだ片方だけへ送る。切り替えると 1 時間出力 0）。</p>
+         <button class="btn primary gwide" data-build>工事を始める</button>`
+      : whyHtml(q)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-build]', 'click', () => pay(q, `両サイクル工事（${Gm.nodeOf(g, p.site).name}）`, () => Gm.startDualHz(G(), learningNow(), plantId), null, 'dualHz'));
+    },
+  );
 }
 // ---- 1.10.0 周波数をそろえる工事：地点の詳細（その地点の交流の網に、周波数の決まった交流の発電機があるとき） ----
 function hzConvHtml(g, lc, id) {
@@ -3097,9 +3329,9 @@ function capDialog(loadId) {
 
 function removeDialog(kind, id) {
   const g = G();
-  const x = { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [] }[kind].find((v) => v.id === id);
+  const x = { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [], fc: g.fcs || [] }[kind].find((v) => v.id === id);
   if (!x) return;
-  const name = kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : `変圧器 ${x.mva} MVA`;
+  const name = kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : kind === 'fc' ? `${Gm.FCS[x.type].short} ${x.mw} MW` : `変圧器 ${x.mva} MVA`;
   sheet(
     `<h2>撤去する</h2>
     <p>${A.esc(name)} を手放しますか。建設費の 30%（${yen(Gm.removeBack(x))}）が<b>収益</b>に戻ります（コインは戻りません）。</p>
@@ -3138,6 +3370,7 @@ function linePanel(g, lc, id) {
     html: `<p class="small glinehead">${linePic(l.kind)}<span>${Gm.lineShort(l)} ・ ${l.km.toFixed(1)} km（${l.route === 'detour' ? '回り道' : 'まっすぐ'}）・ ${l.n}回線${cAdd}${up500Work}${l.proto ? ' ・ 試作' : ''}</span></p>
     ${l.seaKm != null ? `<p class="small gstrait">海峡を渡る線（海の上 ${l.seaKm.toFixed(1)} km。高い鉄塔）</p>` : ''}
     ${fact ? `<p class="small gfact">史実：${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>` : ''}
+    ${!K.dc && (Gm.isSplitSite(g, l.a) || Gm.isSplitSite(g, l.b)) ? `<p class="small">接続する側：${[l.a, l.b].filter((nid) => Gm.isSplitSite(g, nid)).map((nid) => `${A.esc(Gm.nodeOf(g, nid).name)}は ${Gm.lineSideAt(l, nid) ? `${Gm.lineSideAt(l, nid)} Hz 側` : '未選択'}`).join('・')}（地点の詳細で変えられる）</p>` : ''}
     ${l.hzTrip ? `<div class="gwarnhz"><b>切れている（周波数違い）</b><br>${l.hzPair ? `${A.esc(l.hzPair[0])}側は ${l.hzPair[1]} Hz、${A.esc(l.hzPair[2])}側は ${l.hzPair[3]} Hz の網。` : ''}周波数が違うと、両側の電圧の位相のずれが回り続け（50 Hz と 60 Hz なら毎秒 10 回転）、ずれが 180° に近づくたびに大きな電流が流れる。同期を保てないので、保護装置が線を切った（電気は送れない）。<br><small>入れ直しても、周波数が違うままなら、すぐにまた切れる。どちらかの網から交流の発電機がなくなるなど、周波数がそろえば入る。</small></div>` : ''}
     <p class="small">状態：${l.hzTrip && !stateOf(l, t) ? '切れている（周波数違い）' : stateOf(l, t) || (l.c1Until > t ? `1回線が修理中（あと ${l.c1Until - t}時間）` : '送電中')}${f && !l.hzTrip ? ` ・ 流れ ${kw(f.p)}（送れる量 ${kw(Gm.lineCap(l) * Math.max(1, Gm.lineCircuits(l, t)))}）・ 使用率 <b class="${f.util > 1 ? 'gneg' : f.util > 0.9 ? 'gcaut' : ''}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>
     <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%</p>
@@ -3496,6 +3729,11 @@ function listPanel(g, lc) {
   const lines = g.lines.map((l) => `<button class="gitem grow2" data-goline="${l.id}"><span><b>${A.esc(Gm.lineName(g, l))}</b><small>${l.km.toFixed(1)} km・${l.n}回線${l.cAdd?.length ? `（+${l.cAdd.length}増設工事中）` : ''} ・ ${stateOf(l, t) || `使用率 ${pct(g.last?.lines[l.id]?.util || 0)}`}</small></span><span class="go">›</span></button>`).join('');
   const subs = g.subs.map((x) => `<button class="gitem grow2" data-gonode="${x.town}"><span><b>${A.esc(Gm.nodeOf(g, x.town).name)}の変圧器 ${x.mva} MVA</b><small>${stateOf(x, t) || `使用率 ${pct(g.last?.subs[x.town] || 0)}`}</small></span><span class="go">›</span></button>`).join('');
   const convs = (g.convs || []).map((x) => `<button class="gitem grow2" data-gonode="${x.town}"><span><b>${A.esc(Gm.nodeOf(g, x.town).name)}の${Gm.CONVS[x.type].short} ${kw(x.kw)}</b><small>${stateOf(x, t) || `使用率 ${pct(g.last?.convs?.[x.town] || 0)}`}</small></span><span class="go">›</span></button>`).join('');
+  const fcs = (g.fcs || []).map((x) => {
+    const fl = g.last?.fcs?.[x.site];
+    const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || (fl?.totalKw > 0.5 ? `${fl.dir === '50to60' ? '50→60' : '60→50'} ${kw(fl.totalKw)}` : '待機');
+    return `<button class="gitem grow2" data-gonode="${x.site}"><span><b>${A.esc(Gm.nodeOf(g, x.site).name)}の${Gm.FCS[x.type].short} ${x.mw} MW</b><small>${st}</small></span><span class="go">›</span></button>`;
+  }).join('');
   const reports = g.reports
     .slice(0, 15)
     .map((r) => `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`)
@@ -3506,7 +3744,7 @@ function listPanel(g, lc) {
       <p class="small">正しく対処すると被害が小さく、誤ると大きくなります。ゲームの1日（現実の1時間）答えなければ、標準の被害で片づきます。</p>
       <h3>接続の申し込み（${g.apps.length}／${Gm.appCap(g)}件）</h3>${apps || `<p class="note">${Gm.overview(g, lc).accepted >= lc.dmax - 1 ? '需要の上限に達しています。レベルと定着が増えると、また届きます' : 'いまはありません（1日に1件ほど届きます）'}</p>`}
       <h3>発電所（${g.plants.length}）</h3>${plants || '<p class="note">ありません</p>'}
-      <h3>送電線・配電線・変電所・変換所（${g.lines.length + g.subs.length + (g.convs || []).length}）</h3>${lines + subs + convs || '<p class="note">まだありません（建設から建てます）</p>'}
+      <h3>送電線・配電線・変電所・変換所（${g.lines.length + g.subs.length + (g.convs || []).length + (g.fcs || []).length}）</h3>${lines + subs + convs + fcs || '<p class="note">まだありません（建設から建てます）</p>'}
       <h3>報告書</h3>${reports || '<p class="note">まだありません</p>'}`,
     bind: ({ onAll, g: gg }) => {
       bindTabs(onAll);
@@ -4014,6 +4252,7 @@ function rebuildDialog() {
     ...g.lines.map((l) => ['line', l.id, Gm.lineName(g, l), Gm.removeBack(l), '']),
     ...g.subs.map((x) => ['sub', x.id, `${Gm.nodeOf(g, x.town).name}の変圧器 ${x.mva} MVA`, Gm.removeBack(x), '']),
     ...(g.convs || []).map((x) => ['conv', x.id, `${Gm.nodeOf(g, x.town).name}の${Gm.CONVS[x.type].short} ${kw(x.kw)}`, Gm.removeBack(x), '']),
+    ...(g.fcs || []).map((x) => ['fc', x.id, `${Gm.nodeOf(g, x.site).name}の${Gm.FCS[x.type].short} ${x.mw} MW`, Gm.removeBack(x), '']),
   ];
   const forecastHtml =
     fc.summary.rev > 0 || fc.summary.expense > 0

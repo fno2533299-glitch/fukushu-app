@@ -16,8 +16,13 @@ export const TOWN_OBJECTS = {
   },
   conv: {
     name: '電鉄用の変換所',
-    pic: 'sub',
+    pic: 'rotary',
     units: ['denken3-kikai-U05', 'denken2-kikai-U05', 'denken3-kikai-U03', 'electronic-c-U14'],
+  },
+  fc: {
+    name: '周波数変換所（FC）',
+    pic: 'fcMercury',
+    units: ['transmission-1-U11', 'transmission-1-U12', 'denken3-kikai-U05', 'denken2-kikai-U05', 'power-system-U14'],
   },
   pole: {
     name: '柱上変圧器・配電線',
@@ -39,7 +44,7 @@ export const TOWN_OBJECTS = {
   },
   cool: {
     name: '冷房・家電（エアコン・テレビ）',
-    pic: 'load_home',
+    pic: 'load_cool',
     units: ['generation-U01', 'power-system-U06', 'denken3-kikai-U07', 'denken2-kikai-U07'],
   },
   shop: {
@@ -157,6 +162,10 @@ export function townSceneState(g, townId) {
   const convs = (g.convs || []).filter((c) => c.town === townId && c.readyAt <= t);
   const convKw = convs.reduce((a, c) => a + c.kw, 0);
   const convActiveKw = convs.filter((c) => c.downUntil <= t).reduce((a, c) => a + c.kw, 0);
+  const fcs = (g.fcs || []).filter((f) => f.site === townId && f.readyAt <= t);
+  const fcMw = fcs.reduce((a, f) => a + f.mw, 0);
+  const fcActiveMw = fcs.filter((f) => f.downUntil <= t).reduce((a, f) => a + f.mw, 0);
+  const fcFlow = g.last?.fcs?.[townId] || null;
   const dcOnly = (!line || lineK.dc) && !subs.length && (g.plants || []).some((p) => p.site === townId && !Gm.PLANTS[p.type].ac);
 
   const buildings = townBuildings(g, townId);
@@ -175,7 +184,8 @@ export function townSceneState(g, townId) {
           : 'clear';
   const lineAlert = !!line && (line.downUntil > t || line.c1Until > t || (g.incidents || []).some((i) => i.line === line.id));
   const subAlert = subs.some((s) => s.downUntil > t || (g.incidents || []).some((i) => i.sub === s.id));
-  const convAlert = convs.some((c) => c.downUntil > t);
+  const convAlert = convs.some((c) => c.downUntil > t || (g.incidents || []).some((i) => i.conv === c.id));
+  const fcAlert = fcs.some((f) => f.downUntil > t || (g.incidents || []).some((i) => i.fc === f.id));
   const hasTram = !!demandBy.tram;
   const tramDown = (g.tramDown?.[townId] || 0) > t;
   const tramRate = !hasTram ? 0 : black || tramDown ? 0 : st?.tramR != null ? st.tramR : convActiveKw > 0 ? Math.min(1, convActiveKw / Math.max(1e-6, demandBy.tram.nowKw || 1)) : 0;
@@ -193,6 +203,7 @@ export function townSceneState(g, townId) {
     line ? line.kind : dcOnly ? 'dc' : 'none',
     subs.length ? subMva : 0,
     convs.length ? `${convs.map((c) => c.type).join(',')}:${convKw}` : 0,
+    fcs.length ? `${fcs.map((f) => f.type).join(',')}:${fcMw}` : 0,
     hasTram ? 1 : 0,
     hasCool ? 1 : 0,
     buildings.map((b) => b.id).join(','),
@@ -215,6 +226,10 @@ export function townSceneState(g, townId) {
     convs,
     convKw,
     convActiveKw,
+    fcs,
+    fcMw,
+    fcActiveMw,
+    fcFlow,
     buildings,
     darks,
     decors,
@@ -228,6 +243,7 @@ export function townSceneState(g, townId) {
     lineAlert,
     subAlert,
     convAlert,
+    fcAlert,
     fs,
     hasTram,
     tramDown,
@@ -262,6 +278,14 @@ export function townObjectInfo(g, townId, key) {
       const names = [...new Set(st.convs.map((c) => Gm.CONVS[c.type].short))].join('・');
       title = `電鉄用の変換所（${names || '変換所'}・合計 ${kw(st.convKw)}）`;
       text = '交流の電気を、路面電車・郊外電車が使う直流 600 V に変える設備。電鉄の需要はこの容量までしか届かず、変換の損失（電鉄 kW ÷ 効率 − 電鉄 kW）が交流側に足される。回転変流機は効率 90% 前後、水銀整流器は 95% 前後で保守も楽。';
+      break;
+    }
+    case 'fc': {
+      const names = [...new Set(st.fcs.map((f) => Gm.FCS[f.type].short))].join('・');
+      const fl = st.fcFlow;
+      const nowTxt = fl?.totalKw > 0.5 ? `いま ${fl.dir === '50to60' ? '50→60 Hz' : '60→50 Hz'} へ ${kw(fl.totalKw)} を送っている。` : '';
+      title = `周波数変換所（${names || 'FC'}・合計 ${st.fcMw} MW）`;
+      text = `50 Hz と 60 Hz の網を、一度直流に直してから再び交流に戻してつなぐ設備（AC→DC→AC）。周波数の違う網どうしでも脱調せず電気を融通できる。${nowTxt}`;
       break;
     }
     case 'pole':
@@ -440,10 +464,10 @@ export function townSvgHtml(st) {
     </g>`;
   }
 
-  // 変電所（あれば）。1.10.4 変換所もあるときは左を少し詰めて横に並べる
+  // 変電所（あれば）。1.10.4 変換所や FC もあるときは左を少し詰めて横に並べる
   if (st.subs.length) {
     const vText = st.lineK && st.lineK.kv >= 11 ? `${st.lineK.kv}→3.3 kV` : '変圧器';
-    const hasC = st.convs.length > 0;
+    const hasC = st.convs.length > 0 || st.fcs.length > 0;
     const sx = hasC ? -12 : 0;
     s += `<g data-k="sub" class="tobj" transform="translate(${sx},0)"><rect x="128" y="168" width="100" height="136" fill="transparent"/>
       <path d="M134 300 V214 M222 300 V214 M134 214 H222" stroke="#6b7793" stroke-width="2" stroke-dasharray="3 3"/>
@@ -472,6 +496,21 @@ export function townSvgHtml(st) {
       <text x="229" y="294" text-anchor="middle" font-size="8.5" font-weight="700" fill="#e6f5fa">DC600V</text>
       <text x="229" y="348" text-anchor="middle" font-size="10" fill="#bfe8f7">${cName} ${Gm.fmtKw(st.convKw)}</text>
       <g data-calert style="display:${st.convAlert ? '' : 'none'}"><circle cx="244" cy="232" r="9.5" fill="#e8452c"/><text x="244" y="236.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">!</text></g>
+    </g>`;
+  }
+  // 1.13.0 周波数変換所 FC（自由モードで町にある場合。変電所・変換所の横）
+  if (st.fcs.length) {
+    const fRun = !st.fcAlert && st.fcActiveMw > 0 && (st.fcFlow?.totalKw || 0) > 0.5;
+    const fx = st.convs.length ? 42 : 0;
+    const fcLabelY = st.convs.length ? 362 : 348;
+    s += `<g data-k="fc" data-fc class="tobj${fRun ? ' trun' : ''}" transform="translate(${fx},0)">
+      <rect x="206" y="218" width="46" height="84" fill="transparent"/>
+      <path d="M196 248 H212" stroke="#c9cfdb" stroke-width="1.6"/>
+      <rect x="210" y="232" width="38" height="68" rx="4" fill="#523f6b" stroke="#b698df" stroke-width="1.4"/>
+      <path d="M218 256 H240 M236 252 L240 256 L236 260 M240 268 H218 M222 264 L218 268 L222 272" stroke="${fRun ? '#ffd36b' : '#d6c6ee'}" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="229" y="294" text-anchor="middle" font-size="8.5" font-weight="700" fill="#efe6fa">50⇄60</text>
+      <text x="229" y="${fcLabelY}" text-anchor="middle" font-size="10" fill="#d9c2f8">FC ${st.fcMw} MW</text>
+      <g data-fcalert style="display:${st.fcAlert ? '' : 'none'}"><circle cx="244" cy="232" r="9.5" fill="#e8452c"/><text x="244" y="236.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">!</text></g>
     </g>`;
   }
 
@@ -623,6 +662,10 @@ export function patchTownSvg(svg, st) {
   if (ca) ca.style.display = st.convAlert ? '' : 'none';
   const cv = svg.querySelector('[data-conv]');
   if (cv) cv.classList.toggle('trun', !st.convAlert && st.convActiveKw > 0 && st.tramRunning);
+  const fca = svg.querySelector('[data-fcalert]');
+  if (fca) fca.style.display = st.fcAlert ? '' : 'none';
+  const fce = svg.querySelector('[data-fc]');
+  if (fce) fce.classList.toggle('trun', !st.fcAlert && st.fcActiveMw > 0 && (st.fcFlow?.totalKw || 0) > 0.5);
   svg.querySelectorAll('[data-cool]').forEach((el) => el.classList.toggle('trun', st.coolRunning));
   const tc = svg.querySelector('[data-tramcar]');
   if (tc) {
