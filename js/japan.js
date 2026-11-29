@@ -52,7 +52,7 @@ export const JAPAN_NODES = [
   {"id":"hiroshima","name":"広島","x":401.6,"y":1287.5,"lat":34.396,"lon":132.459,"island":"本州","area":"中国・四国","pref":"広島県","town":true,"size":2,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"shimonoseki","name":"下関","x":264.9,"y":1336.1,"lat":33.958,"lon":130.941,"island":"本州","area":"中国・四国","pref":"山口県","town":true,"size":1,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"takamatsu","name":"高松","x":544.6,"y":1293.7,"lat":34.34,"lon":134.047,"island":"四国","area":"中国・四国","pref":"香川県","town":true,"size":2,"conf":"ゲームの地点","tags":["coast"]},
-  {"id":"matsuyama","name":"松山","x":429.2,"y":1349.3,"lat":33.839,"lon":132.766,"island":"四国","area":"中国・四国","pref":"愛媛県","town":true,"size":2,"conf":"ゲームの地点","tags":["coast"]},
+  {"id":"matsuyama","name":"松山","x":429.2,"y":1349.3,"lat":33.839,"lon":132.766,"island":"四国","area":"中国・四国","pref":"愛媛県","town":true,"size":2,"year":1962,"fact":"1962年10月、中四幹線（220 kV、30万 kW）で本州と四国が結ばれた。最長径間は 2357 m","src":"S19・S43","conf":"確認済み","tags":["coast"]},
   {"id":"niihama","name":"新居浜","x":475.8,"y":1335.8,"lat":33.96,"lon":133.283,"island":"四国","area":"中国・四国","pref":"愛媛県","town":true,"size":1,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"kochi","name":"高知","x":498.1,"y":1380.3,"lat":33.559,"lon":133.531,"island":"四国","area":"中国・四国","pref":"高知県","town":true,"size":1,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"tokushima","name":"徳島","x":590.3,"y":1323.6,"lat":34.07,"lon":134.555,"island":"四国","area":"中国・四国","pref":"徳島県","town":true,"size":1,"conf":"ゲームの地点","tags":["coast"]},
@@ -65,7 +65,7 @@ export const JAPAN_NODES = [
   {"id":"miyazaki","name":"宮崎","x":308.4,"y":1563.2,"lat":31.911,"lon":131.424,"island":"九州","area":"九州","pref":"宮崎県","town":true,"size":1,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"kagoshima","name":"鹿児島","x":230.3,"y":1598,"lat":31.597,"lon":130.557,"island":"九州","area":"九州","pref":"鹿児島県","town":true,"size":2,"conf":"ゲームの地点","tags":["coast"]},
   {"id":"sapporo","name":"札幌","x":1202.7,"y":326,"lat":43.062,"lon":141.354,"island":"北海道","area":"北海道","pref":"北海道","town":true,"size":2,"fact":"北海道製麻の札幌工場の自家発電が北海道で最初の電灯（年は不明）","src":"G1","conf":"出典あり・未確認","tags":["snow"]},
-  {"id":"hakodate","name":"函館","x":1146.4,"y":469.4,"lat":41.769,"lon":140.729,"island":"北海道","area":"北海道","pref":"北海道","town":true,"size":2,"conf":"ゲームの地点","tags":["coast","snow"]},
+  {"id":"hakodate","name":"函館","x":1146.4,"y":469.4,"lat":41.769,"lon":140.729,"island":"北海道","area":"北海道","pref":"北海道","town":true,"size":2,"year":1979,"fact":"1979年12月、北海道と本州を結ぶ直流の連系（函館〜上北、15万 kW）が運転を始め、北海道から九州までの電力の連系がそろった（函館変換所は七飯町）","src":"S11・S28・S43","conf":"確認済み","tags":["coast","snow"]},
   {"id":"otaru","name":"小樽","x":1170.2,"y":311.7,"lat":43.191,"lon":140.994,"island":"北海道","area":"北海道","pref":"北海道","town":true,"size":1,"conf":"ゲームの地点","tags":["coast","snow"]},
   {"id":"asahikawa","name":"旭川","x":1293.7,"y":247.3,"lat":43.771,"lon":142.365,"island":"北海道","area":"北海道","pref":"北海道","town":true,"size":1,"conf":"ゲームの地点","tags":["snow"]},
   {"id":"nikko2","name":"日光第二","x":1042.9,"y":1026.8,"lat":36.745,"lon":139.58,"island":"本州","area":"鬼怒川・日光","pref":"栃木県","hydro":1400,"limitBy":"今の最大出力","year":1893,"src":"S5","conf":"確認済み","tags":["thunder"]},
@@ -164,4 +164,5 @@ export const JAPAN_NODES = [
   {"id":"kisenyama","name":"喜撰山","x":707,"y":1231.5,"lat":34.9,"lon":135.85,"island":"本州","area":"関西","pref":"京都府","pumped":true,"maxKw":466000,"limitBy":"今の最大出力","place":"宇治市","river":"淀川水系","year":1970,"fact":"1970年7月、喜撰山発電所（23万3000 kW × 2）が運転を始めた。国内初の純揚水式","src":"S29","conf":"確認済み","tags":["thunder"]},
   {"id":"okutataragi","name":"奥多々良木","x":615.1,"y":1194.9,"lat":35.23,"lon":134.83,"island":"本州","area":"関西","pref":"兵庫県","pumped":true,"maxKw":1212000,"limitBy":"今の最大出力","place":"朝来市","year":1975,"fact":"1975年、奥多々良木発電所（121万2000 kW）が完成。当時日本最大の揚水","src":"S29","conf":"確認済み","tags":["thunder"]},
   {"id":"shinshinano","name":"新信濃","x":888.5,"y":1095.7,"lat":36.124,"lon":137.866,"island":"本州","area":"信越","pref":"長野県","fc":true,"place":"東筑摩郡朝日村","year":1977,"fact":"1977年12月、新信濃変電所の周波数変換設備（30万 kW、国産のサイリスタ）が運転を始め、佐久間と合わせて東西が2か所でつながった","src":"S41","conf":"確認済み","tags":["snow","thunder"]},
+  {"id":"kamikita","name":"上北","x":1194,"y":584.9,"lat":40.728,"lon":141.258,"island":"本州","area":"東北","pref":"青森県","fc":true,"place":"上北郡東北町","year":1979,"fact":"1979年12月、北海道と本州を結ぶ直流の連系（函館〜上北、15万 kW）が運転を始め、北海道から九州までの電力の連系がそろった","src":"S11・S28・S43","conf":"確認済み","tags":["snow"]},
 ];

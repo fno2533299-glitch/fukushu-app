@@ -69,8 +69,9 @@ export const LINE_FACTS = [
   { id: 'inawashiro115', year: 1915, short: '猪苗代第一〜東京 115 kV 長距離送電', a: ['inawashiro1'], b: ['tk-tabata'], text: '1915年、猪苗代第一から東京へ 115kV（約 227km）の長距離送電を始めた（年と電圧は確かめた。終点と距離は未確認）', src: 'S6・G2', conf: 'part' },
   { id: 'nichiden154', year: 1928, short: '日本電力の東京送電幹線 154 kV', a: ['yanagawara', 'kurobe2'], b: TOKYO_WARDS, text: '1928年、日本電力の東京送電幹線 154kV・293.6km', src: 'S6', conf: true },
   { id: 'numakami', year: 1899, short: '沼上〜郡山 高圧の長距離送電', a: ['numakami'], b: ['koriyama'], text: '1899年、日本初の高圧の長距離送電（紡績工場の動力）', src: 'G1', conf: false },
-  // 1.10.0 海峡を渡る交流の線（史実モードは関門だけ）
+  // 1.10.0 海峡を渡る交流の線（史実モードは関門・中四だけ）
   { id: 'kanmon', year: 1945, short: '関門連絡送電線', a: ['shimonoseki'], b: ['kokura'], text: '1945年、関門連絡送電線が完成し、本州と九州の間で送電を始めた', src: 'S14', conf: true },
+  { id: 'chushi', year: 1962, short: '中四幹線（本州〜四国 220 kV）', a: ['hiroshima'], b: ['matsuyama'], text: '1962年10月、中四幹線（220 kV、30万 kW）で本州と四国が結ばれた。最長径間は 2,357 m', src: 'S19・S43', conf: true },
   { id: 'oi-osaka', year: 1924, short: '大井〜大阪 200 km 以上の送電', a: ['oi'], b: ['osaka'], text: '1924年、200km 以上を送電して関西へ', src: 'G1', conf: false },
 ];
 export function lineFact(a, b) {
@@ -147,6 +148,7 @@ export const SOURCES = [
   ['S40', '電気学会「でんきの礎」佐久間周波数変換所（1.13.0。1965年に世界初の電気事業用周波数変換設備として運転開始、東西を初めて連系、水銀整流器）', 'https://www.iee.jp/file/foundation/data02/ishi-10/ishi-0809.pdf'],
   ['S41', '安田正行ほか「東京電力株式会社新信濃変電所周波数変換設備の概要」日立評論 61巻2号（1979）（1.13.0。佐久間 300 MW・新信濃 300 MW サイリスタ 1977年12月運転開始・国産初実用、系統容量 1965年約 26 GW→1977年約 82 GW）', 'https://www.hitachihyoron.com/jp/pdf/1979/02/1979_02_01.pdf'],
   ['S42', '中村悦幸「佐久間発電所及び佐久間周波数変換所の概要と構造」『建設の施工企画』2012年4月号（1.13.0。佐久間 3・4 号機 50/60 Hz 両用、1956年4月22日運転開始）', 'https://ieeemilestones.ethw.org/w/images/6/62/Nakamura_1.pdf'],
+  ['S43', '送配電網協議会「地域間連系線の歴史・整備状況」（1.14.0。1962-10 中四幹線 220 kV・1972-01 中四幹線 2回線化・1979-12 北本連系・北海道〜九州の全国連系）', 'https://www.tdgc.jp/information/docs/d84f725789d911c2ac874d6e495685d4952d6aab.pdf'],
   ['G1', 'Gemini の調査（1回目、2026-11-15）。出典を Claude が確かめていない行は「未確認」', ''],
   ['G2', 'Gemini の調査（2回目、2026-11-16）。出典を Claude が確かめていない行は「未確認」', ''],
 ];
