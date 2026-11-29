@@ -191,6 +191,8 @@ export const GATES = {
   conv: ['denken3-kikai-U05', 'denken2-kikai-U05', 'denken3-kikai-U03', 'electronic-c-U14'], // 1.10.4 電鉄用の変換所（パワエレ・同期機・整流）
   nuclear: ['generation-U08', 'generation-U09', 'denken3-denryoku-U03', 'denken2-denryoku-U03'], // 1.12.0 原子力
   pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
+  dualHz: ['generation-U01', 'denken3-kikai-U03', 'denken2-kikai-U03'], // 1.13.0 両サイクル発電所
+  fc: ['transmission-1-U11', 'transmission-1-U12', 'denken3-kikai-U05', 'denken2-kikai-U05'], // 1.13.0 周波数変換所 FC
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -209,8 +211,9 @@ export const PERF = {
   conv: ['denken3-kikai-U05', 'denken2-kikai-U05', 'electronic-c-U14'], // 1.10.4 電鉄用の変換所
   nuclear: ['generation-U08', 'generation-U09', 'denken3-denryoku-U03', 'denken2-denryoku-U03'], // 1.12.0 原子力
   pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
+  fc: ['transmission-1-U11', 'transmission-1-U12', 'power-system-U14'], // 1.13.0 周波数変換所 FC
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
@@ -442,7 +445,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     fuel: initFuel(),
     priority: ['P1'], nextId: 2,
     plants: [{ id: 'P1', type: 'dcCoal', kw: 25, site: home, cost: 3000, proto: false, builtAt: 0, readyAt: 0, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: true }],
-    lines: [], subs: [], convs: [], // 1.10.4 電鉄用の変換所
+    lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, // 1.10.4 電鉄用の変換所、1.13.0 周波数変換所 FC・分割地点の町の側
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -489,6 +492,9 @@ export function upgrade(G) {
   }
   if (!Array.isArray(G.freshLit)) G.freshLit = [];
   if (!Array.isArray(G.convs)) G.convs = []; // 1.10.4 電鉄用の変換所
+  if (!Array.isArray(G.fcs)) G.fcs = []; // 1.13.0 周波数変換所 FC
+  if (!G.fcCtrl || typeof G.fcCtrl !== 'object') G.fcCtrl = {};
+  if (!G.townSide || typeof G.townSide !== 'object') G.townSide = {};
   if (!G.tramDown) G.tramDown = {};
   if (!Array.isArray(G.tramDone)) G.tramDone = Array.from({ length: G.tramStep || 0 }, (_, i) => i);
   if (G.tramStep == null) G.tramStep = G.tramDone.length;
@@ -554,7 +560,7 @@ export function setInspectSeason(G, plantId, season) {
   p.inspectSeason = s;
   return { ok: true, plant: p, season: s };
 }
-export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t);
+export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t);
 // 1.8.2：性能は perfNow（学習で決まる性能 ×（1 ＋ 研究開発の段 × 0.04）。1 を超えない）。G がなければ学習の分だけ
 export function plantEff(p, lc, G = null) {
   const [lo, hi] = P(p).eff;
@@ -730,6 +736,98 @@ function townForecast(G, t) {
   return m;
 }
 
+// ---- 1.13.0 地点を2つの側に分けるしくみ（FC・両サイクル発電所のある地点は 50 Hz 側と 60 Hz 側の2節点） ----
+export const nodeIdOf = (v) => (typeof v === 'string' && v.includes('@') ? v.split('@')[0] : v);
+export const sideOfVNode = (v) => (typeof v === 'string' && v.endsWith('@50') ? 50 : typeof v === 'string' && v.endsWith('@60') ? 60 : null);
+export const isSplitSite = (G, id) => (G.fcs || []).some((f) => f.site === id) || (G.plants || []).some((p) => p.site === id && (p.dualHz || p.dualHzAt > 0));
+export const lineSideAt = (l, id) => (l.a === id ? l.sideA || null : l.b === id ? l.sideB || null : null);
+export function lineVEnd(G, l, end) {
+  const id = l[end];
+  if (!isSplitSite(G, id)) return id;
+  const s = end === 'a' ? l.sideA : l.sideB;
+  return s === 50 || s === 60 ? `${id}@${s}` : `${id}@u:${l.id}`;
+}
+export function plantVNode(G, p) {
+  if (!isSplitSite(G, p.site)) return p.site;
+  const s = p.dualHz ? p.dualSide || p.hz : p.hz;
+  return s === 50 || s === 60 ? `${p.site}@${s}` : p.site;
+}
+export function townVNode(G, id) {
+  if (!isSplitSite(G, id)) return id;
+  let s = G.townSide?.[id];
+  if (s !== 50 && s !== 60) {
+    const p = (G.plants || []).find((x) => x.site === id && P(x).ac && x.hz);
+    s = p ? (p.dualHz ? p.dualSide || p.hz : p.hz) : null;
+  }
+  if (s !== 50 && s !== 60) {
+    const l = (G.lines || []).find((x) => !LINES[x.kind].dc && !x.hzTrip && (x.a === id || x.b === id) && lineSideAt(x, id));
+    if (l) s = lineSideAt(l, id);
+  }
+  return `${id}@${s === 60 ? 60 : 50}`;
+}
+// ある線を除いたときの相手側端点の周波数（分割地点になったときに既設の線の側を自動で決める）
+function netHzExcluding(G, targetId, skipLineId) {
+  const adj = new Map();
+  for (const l of G.lines) {
+    if (l.id === skipLineId || LINES[l.kind].dc || l.hzTrip) continue;
+    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+    (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
+  }
+  const hzAt = new Map();
+  for (const p of G.plants) {
+    if (!P(p).ac) continue;
+    const h = p.dualHz ? p.dualSide || p.hz : p.hz;
+    if (!h) continue;
+    const vp = plantVNode(G, p);
+    if (!hzAt.has(vp)) hzAt.set(vp, h);
+  }
+  const starts = isSplitSite(G, targetId) ? [`${targetId}@50`, `${targetId}@60`] : [targetId];
+  for (const st of starts) {
+    if (hzAt.has(st)) return hzAt.get(st);
+    const seen = new Set([st]);
+    let ring = [st];
+    while (ring.length) {
+      const next = [];
+      for (const v of ring) for (const m of adj.get(v) || []) if (!seen.has(m)) seen.add(m), next.push(m);
+      const hit = next.filter((v) => hzAt.has(v)).map((v) => hzAt.get(v)).sort();
+      if (hit.length) return hit[0];
+      ring = next;
+    }
+  }
+  return null;
+}
+export function assignSplitSides(G, siteId) {
+  const fallback = (G.plants || []).find((p) => p.site === siteId && P(p).ac && p.hz)?.hz || null;
+  for (const l of G.lines || []) {
+    if (LINES[l.kind].dc) continue;
+    if (l.a === siteId && !l.sideA) {
+      const h = netHzExcluding(G, l.b, l.id) || fallback;
+      if (h === 50 || h === 60) l.sideA = h;
+    }
+    if (l.b === siteId && !l.sideB) {
+      const h = netHzExcluding(G, l.a, l.id) || fallback;
+      if (h === 50 || h === 60) l.sideB = h;
+    }
+  }
+  if (nodeOf(G, siteId)?.town && !G.townSide?.[siteId]) {
+    const l = (G.lines || []).find((x) => !LINES[x.kind].dc && (x.a === siteId || x.b === siteId) && lineSideAt(x, siteId));
+    const s = fallback || (l ? lineSideAt(l, siteId) : null) || 50;
+    (G.townSide ||= {})[siteId] = s;
+  }
+}
+// 地点の詳細から交流の線の接続側（50 Hz 側 / 60 Hz 側）を選ぶ・変える
+export function setLineSide(G, lineId, siteId, side) {
+  const l = G.lines.find((x) => x.id === lineId);
+  if (!l || LINES[l.kind].dc) return { ok: false, why: '交流の線ではない' };
+  if (side !== 50 && side !== 60) return { ok: false, why: '50 Hz 側か 60 Hz 側を選ぶ' };
+  if (!isSplitSite(G, siteId)) return { ok: false, why: 'この地点は2つの側に分かれていない' };
+  if (l.a !== siteId && l.b !== siteId) return { ok: false, why: 'この地点につながる線ではない' };
+  if (l.a === siteId) l.sideA = side;
+  else l.sideB = side;
+  return { ok: true, line: l, side };
+}
+
 // ---- 系統の形（つながり）。dc＝直流の網（200 V）、それ以外＝交流の網 ----
 function networks(G, t, dc) {
   const edges = G.lines.filter((l) => !!LINES[l.kind].dc === dc && lineActive(G, l, t));
@@ -741,34 +839,82 @@ function networks(G, t, dc) {
     parent.set(x, r);
     return r;
   };
-  for (const n of nodesOf(G)) find(n.id);
-  for (const e of edges) parent.set(find(e.a), find(e.b));
-  const nets = new Map();
-  for (const n of nodesOf(G)) {
-    const r = find(n.id);
-    if (!nets.has(r)) nets.set(r, { dc, nodes: [], edges: [], plants: [] });
-    nets.get(r).nodes.push(n.id);
+  if (dc) {
+    for (const n of nodesOf(G)) find(n.id);
+    for (const e of edges) parent.set(find(e.a), find(e.b));
+    const nets = new Map();
+    for (const n of nodesOf(G)) {
+      const r = find(n.id);
+      if (!nets.has(r)) nets.set(r, { dc: true, nodes: [], vnodes: [], edges: [], plants: [] });
+      nets.get(r).nodes.push(n.id);
+      nets.get(r).vnodes.push(n.id);
+    }
+    for (const e of edges) nets.get(find(e.a)).edges.push(e);
+    const order = new Map(G.priority.map((id, i) => [id, i]));
+    for (const p of G.plants) if (!P(p).ac) nets.get(find(p.site)).plants.push(p);
+    for (const net of nets.values()) net.plants.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+    return [...nets.values()];
   }
-  for (const e of edges) nets.get(find(e.a)).edges.push(e);
+  const allV = [];
+  const regV = (v) => {
+    if (!parent.has(v)) (parent.set(v, v), allV.push(v));
+  };
+  for (const n of nodesOf(G)) {
+    if (isSplitSite(G, n.id)) (regV(`${n.id}@50`), regV(`${n.id}@60`));
+    else regV(n.id);
+  }
+  for (const e of edges) {
+    const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+    regV(va);
+    regV(vb);
+    parent.set(find(va), find(vb));
+  }
+  const nets = new Map();
+  for (const v of allV) {
+    const r = find(v);
+    if (!nets.has(r)) nets.set(r, { dc: false, nodes: [], vnodes: [], edges: [], plants: [] });
+    const net = nets.get(r);
+    net.vnodes.push(v);
+    const pid = nodeIdOf(v);
+    const nd = nodeOf(G, pid);
+    if (nd?.town) {
+      if (townVNode(G, pid) === v && !net.nodes.includes(pid)) net.nodes.push(pid);
+    } else if (!net.nodes.includes(pid)) {
+      net.nodes.push(pid);
+    }
+  }
+  for (const e of edges) nets.get(find(lineVEnd(G, e, 'a'))).edges.push(e);
   const order = new Map(G.priority.map((id, i) => [id, i]));
-  for (const p of G.plants) if (!!P(p).ac !== dc) nets.get(find(p.site)).plants.push(p);
+  for (const p of G.plants) {
+    if (!P(p).ac) continue;
+    const vp = plantVNode(G, p);
+    regV(vp);
+    const r = find(vp);
+    if (!nets.has(r)) nets.set(r, { dc: false, nodes: [p.site], vnodes: [vp], edges: [], plants: [] });
+    nets.get(r).plants.push(p);
+  }
   for (const net of nets.values()) net.plants.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
   return [...nets.values()];
 }
 
-// 木の形の網の潮流：inj（node → { p, q }。消費が正、発電が負）から、線ごとの流れを求める
-function treeFlows(net, inj) {
-  const adj = new Map(net.nodes.map((n) => [n, []]));
+// 木の形の網の潮流：inj（vnode → { p, q }。消費が正、発電が負）から、線ごとの流れを求める
+function treeFlows(net, inj, G = null) {
+  const vs = net.vnodes || net.nodes;
+  const adj = new Map(vs.map((v) => [v, []]));
   for (const e of net.edges) {
-    adj.get(e.a).push([e.b, e]);
-    adj.get(e.b).push([e.a, e]);
+    const va = !net.dc && G ? lineVEnd(G, e, 'a') : e.a;
+    const vb = !net.dc && G ? lineVEnd(G, e, 'b') : e.b;
+    if (!adj.has(va)) adj.set(va, []);
+    if (!adj.has(vb)) adj.set(vb, []);
+    adj.get(va).push([vb, e]);
+    adj.get(vb).push([va, e]);
   }
   const flows = new Map();
   const seen = new Set();
   const walk = (n, from) => {
     seen.add(n);
     const s = { p: inj.get(n)?.p || 0, q: inj.get(n)?.q || 0 };
-    for (const [m, e] of adj.get(n)) {
+    for (const [m, e] of adj.get(n) || []) {
       if (e === from || seen.has(m)) continue;
       const c = walk(m, e);
       c.child = m; // 流れは親 → 子（c.p は子の側の消費の合計）
@@ -778,7 +924,7 @@ function treeFlows(net, inj) {
     }
     return s;
   };
-  for (const n of net.nodes) if (!seen.has(n)) walk(n, null);
+  for (const n of vs) if (!seen.has(n)) walk(n, null);
   return flows;
 }
 // 線の損失（kW）：交流は (P²+Q²)R/V²、直流は I²R（R は往復）。P・Q は kW・kvar、V は kV（1.11.0 runKv：500 kV 設計を 275 kV で使うとき）
@@ -922,15 +1068,17 @@ function runNet(G, lc, t, net, dem, fc, o) {
       inj.set(n, v);
     };
     let Q = 0, Pg = 0;
+    const tKey = (n) => (net.dc ? n : townVNode(G, n));
+    const pKey = (p) => (net.dc ? p.site : plantVNode(G, p));
     for (const n of towns) {
       const d = dem.get(n), r = served(n);
-      add(n, d.a * r, d.q * r);
+      add(tKey(n), d.a * r, d.q * r);
       Q += d.q * r;
     }
     if (pumpMap) {
       for (const p of ready) {
         const pw = pumpMap.get(p.id) || 0;
-        if (pw > 0) add(p.site, pw, 0);
+        if (pw > 0) add(pKey(p), pw, 0);
       }
     }
     for (const u of units) Pg += out.get(u.p.id) || 0;
@@ -938,9 +1086,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
     for (const u of units) {
       const g = out.get(u.p.id) || 0;
       fl += feederLoss(u.p, g);
-      add(u.p.site, -g + feederLoss(u.p, g), Pg > 0 ? (-Q * g) / Pg : 0);
+      add(pKey(u.p), -g + feederLoss(u.p, g), Pg > 0 ? (-Q * g) / Pg : 0);
     }
-    const flows = treeFlows(net, inj);
+    const flows = treeFlows(net, inj, G);
     let lLoss = fl;
     for (const e of net.edges) {
       const f = flows.get(e.id) || { p: 0, q: 0 };
@@ -956,11 +1104,14 @@ function runNet(G, lc, t, net, dem, fc, o) {
       for (const n of towns) {
         const ss = subsAt(G, n, t);
         if (!ss.length) continue;
+        const vn = tKey(n);
         let sp = 0, sq = 0;
         for (const e of net.edges) {
-          if (!LINES[e.kind].hv || (e.a !== n && e.b !== n)) continue;
+          if (!LINES[e.kind].hv) continue;
+          const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+          if (va !== vn && vb !== vn) continue;
           const f = flows.get(e.id);
-          const sign = f.child === n ? 1 : -1; // この町に入ってくる向きを正にする
+          const sign = f.child === vn ? 1 : -1; // この町に入ってくる向きを正にする
           sp += sign * f.p;
           sq += sign * f.q;
         }
@@ -1166,7 +1317,7 @@ export function solve(G, lc, t, o = {}) {
   for (const net of dcNets) for (const n of net.nodes) dcOf.set(n, net);
   const acOf = new Map();
   for (const net of acNets) for (const n of net.nodes) acOf.set(n, net);
-  const acCan = (n) => acOf.get(n).plants.some((p) => plantReady(p, t));
+  const acCan = (n) => !!acOf.get(n)?.plants.some((p) => plantReady(p, t));
   // 直流の電気は、交流が来ていない町に先に回す。戻り値：町 → 直流でまかなえる一般需要の割合
   const share = (net, total, val) => {
     const m = new Map();
@@ -1304,6 +1455,7 @@ function plantWhy(G, p, r, t) {
   if (p.readyAt > t) return { k: 'build', h: p.readyAt - t };
   if (p.downUntil > t) return { k: 'down', h: p.downUntil - t };
   if (p.idle) return { k: 'idle' };
+  if (p.switchUntil > t) return { k: 'switching', h: p.switchUntil - t };
   if (p.hold > t) return { k: 'black', h: p.hold - t };
   const c = r?.commit.get(p.id);
   if (p.onAt != null) return { k: 'start', h: Math.max(1, p.onAt - t), res: !!c && !c.wantShort };
@@ -1465,6 +1617,7 @@ export function plantWhyText(G, p, w) {
     case 'build': return `工事中（あと${hh(w.h)}）`;
     case 'down': return `事故・故障で止まっている（修理 あと${hh(w.h)}）`;
     case 'idle': return '休止している';
+    case 'switching': return `両サイクルの切り替え中（出力 0・あと${hh(w.h)}）`;
     case 'black': return `全域停電からの復旧待ち（あと${hh(w.h)}）`;
     case 'start': return `起動中：あと${hh(w.h)}${w.res ? '（予備力の目標のために起動）' : '（このままでは足りなくなるので起動）'}`;
     case 'late': return `待機：起動に${hh(w.h)}かかる。起動しても間に合う時刻には足りている見込み`;
@@ -2181,17 +2334,24 @@ function hzCheck(G, lc, t) {
     }
     return r;
   };
-  for (const p of G.plants) if (PLANTS[p.type].ac && p.hz && p.readyAt <= t && !hz.has(find(p.site))) hz.set(find(p.site), p.hz);
+  for (const p of G.plants) {
+    if (!PLANTS[p.type].ac || p.readyAt > t) continue;
+    const ph = p.dualHz ? p.dualSide || p.hz : p.hz;
+    if (!ph) continue;
+    const vp = plantVNode(G, p);
+    if (!hz.has(find(vp))) hz.set(find(vp), ph);
+  }
   live.sort((a, b) => (a.inAt ?? Infinity) - (b.inAt ?? Infinity) || 0);
   const out = [];
   for (const l of live) {
-    const ra = find(l.a), rb = find(l.b);
+    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    const ra = find(va), rb = find(vb);
     if (ra === rb) continue;
     const ha = hz.get(ra), hb = hz.get(rb);
     if (ha && hb && ha !== hb) {
       // つながっていた両側の地点（このときの網。あとの線でつながる分は含めない）
       const side = new Set([...up.keys()].filter((v) => find(v) === ra || find(v) === rb));
-      out.push({ l, ha, hb, side });
+      out.push({ l, va, vb, ha, hb, side });
       continue;
     }
     up.set(ra, rb);
@@ -2201,19 +2361,19 @@ function hzCheck(G, lc, t) {
   for (const x of out) tripHz(G, lc, t, x);
   return out;
 }
-function tripHz(G, lc, t, { l, ha, hb, side }) {
+function tripHz(G, lc, t, { l, va, vb, ha, hb, side }) {
   l.hzTrip = true;
   l.hzAt = t;
   l.hzPair = [nodeOf(G, l.a).name, ha, nodeOf(G, l.b).name, hb];
   delete l.inAt;
-  (G._oos ||= []).push({ a: l.a, b: l.b, ha, hb }); // この刻みの周波数の乱れ（oosDisturb）
+  (G._oos ||= []).push({ a: l.a, b: l.b, va: va || l.a, vb: vb || l.b, ha, hb }); // この刻みの周波数の乱れ（oosDisturb）
   const name = lineName(G, l);
   note(G, `${name}が脱調で切れた（${ha} Hz と ${hb} Hz の網をつないだ）`);
   if (l.oosAt != null && t - l.oosAt < 24) return; // 同じ線の事故は 24 時間に1回まで
   l.oosAt = t;
   const what = `${name}に電気が入り、${ha} Hz の網と ${hb} Hz の網がつながった。脱調して、保護装置が線を切った。`;
   // 標準の被害（答えずに1日）：つながっていた両側で、いちばん大きい交流の発電機の修理 1 日
-  const big = G.plants.filter((p) => PLANTS[p.type].ac && plantReady(p, t) && side.has(p.site)).sort((a, b) => b.kw - a.kw)[0];
+  const big = G.plants.filter((p) => PLANTS[p.type].ac && plantReady(p, t) && (side.has(plantVNode(G, p)) || side.has(p.site))).sort((a, b) => b.kw - a.kw)[0];
   const inc = raise(G, lc, 'outOfStep', { line: l.id, what, cool: 1 });
   if (inc && big) {
     const cost = repairCost(big);
@@ -2232,7 +2392,8 @@ function oosDisturb(G, sol) {
   delete G._oos;
   for (const r of sol.results) {
     if (r.net.dc || !r.net.plants.length) continue;
-    const hit = list.find((o) => r.net.nodes.includes(o.a) || r.net.nodes.includes(o.b));
+    const vs = r.net.vnodes || r.net.nodes;
+    const hit = list.find((o) => vs.includes(o.va) || vs.includes(o.vb));
     if (!hit) continue;
     const sign = r.hz === Math.max(hit.ha, hit.hb) ? -1 : 1;
     r.x = sign * Math.max(Math.abs(r.x || 0), OOS_X);
@@ -2397,15 +2558,18 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
   const adj = new Map();
   for (const l of G.lines) {
     if (!!LINES[l.kind].dc !== dc || l.hzTrip || (live && !lineActive(G, l, t))) continue;
-    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push([l.b, l]);
-    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push([l.a, l]);
+    const va = dc ? l.a : lineVEnd(G, l, 'a');
+    const vb = dc ? l.b : lineVEnd(G, l, 'b');
+    (adj.get(va) || adj.set(va, []).get(va)).push([vb, l]);
+    (adj.get(vb) || adj.set(vb, []).get(vb)).push([va, l]);
   }
   const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
   const best = { km: 0, ok: false, plant: null, town: null };
   for (const p of G.plants) {
     if (!srcOk(p) || (live && !((day?.plants[p.id] || 0) > 0))) continue;
-    const seen = new Set([p.site]);
-    const stack = [[p.site, 0]];
+    const startV = dc ? p.site : plantVNode(G, p);
+    const seen = new Set([startV]);
+    const stack = [[startV, 0]];
     while (stack.length) {
       const [v, km] = stack.pop();
       for (const [w, l] of adj.get(v) || []) {
@@ -2414,9 +2578,11 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
         const lineOk = dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
         const q = km + (lineOk ? l.km : 0);
         stack.push([w, q]);
-        if (!nodeOf(G, w)?.town) continue;
-        if (live && !servedDay(day, w)) continue;
-        if (q > best.km + 1e-9) Object.assign(best, { km: q, plant: p.id, town: w });
+        const wid = nodeIdOf(w);
+        if (!nodeOf(G, wid)?.town) continue;
+        if (!dc && townVNode(G, wid) !== w) continue;
+        if (live && !servedDay(day, wid)) continue;
+        if (q > best.km + 1e-9) Object.assign(best, { km: q, plant: p.id, town: wid });
         if (q >= cond.km - 1e-9) best.ok = true;
       }
     }
@@ -2654,6 +2820,7 @@ export function step(G, lc) {
   for (const l of G.lines) if (!l.done && l.readyAt <= t) (l.done = true), note(G, `${lineName(G, l)}が開通した`);
   finishCircuits(G, t);
   finishUpgradeLines(G, t);
+  finishDualHz(G, t);
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
   const trip = failures(G, lc, G.last);
@@ -2745,7 +2912,8 @@ export function step(G, lc) {
       const f = r.flows.get(e.id);
       if (!f) continue;
       // 向き（1.5.1）：treeFlows の流れは親 → 子。f.p が正なら子の側へ、負なら子の側から流れ出す。to＝電気が流れ込む側の地点
-      last.lines[e.id] = { util: f.util, loss: f.loss, p: Math.abs(f.p), to: f.p >= 0 ? f.child : f.child === e.a ? e.b : e.a };
+      const childId = nodeIdOf(f.child);
+      last.lines[e.id] = { util: f.util, loss: f.loss, p: Math.abs(f.p), to: f.p >= 0 ? childId : childId === e.a ? e.b : e.a };
       // 送れる量の 120% を超えると温度が上がる。2時間続くと保護で切れる
       if (f.util > 1.2) {
         if (!e.overH && e.graceUntil <= t) raise(G, lc, 'lineOver', { line: e.id, what: `${lineName(G, e)}の使用率が ${Math.round(f.util * 100)}% になった。`, cool: 48 });
@@ -2767,7 +2935,13 @@ export function step(G, lc) {
       note(G, '全域停電が起きた');
       G.blackoutFx = true;
     } else if (r.shed > 0) {
-      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+      const dualHelp = !net.dc && r.hz
+        ? G.plants.filter((p) => p.dualHz && plantReady(p, t) && (p.dualSide || p.hz) !== r.hz && (net.vnodes || []).includes(`${p.site}@${r.hz}`))
+        : [];
+      const dualTip = dualHelp.length
+        ? ` もう片方の側に出している両サイクル発電所（${dualHelp.map((p) => nodeOf(G, p.site).name).join('・')}）がある。切り替えれば助けられる。`
+        : '';
+      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
     }
     if (r.over) addReport(G, { title: '周波数の上がりすぎ', what: '需要が急に減り、発電機が1台 保護で外れた。', why: '需要の急減', units: INCIDENTS.genTrip.units });
   }
@@ -2881,6 +3055,7 @@ export function step(G, lc) {
   G.t = t + 1;
   finishCircuits(G, G.t);
   finishUpgradeLines(G, G.t);
+  finishDualHz(G, G.t);
 }
 // 1.10.2 回線の増設の完成（工事の間は l.n に数えず、終わってから増やす）
 function finishCircuits(G, t) {
@@ -2995,36 +3170,45 @@ export function siteAllows(G, type, siteId) {
   return !!n.hydro && !!n.pond;
 }
 // 発電所の見積もり。{ ok, cost, hours, proto, why }
-// 交流の網（線でつながった地点。工事中・止まっている線も含む）の地点の集まり
-// 1.8.0：周波数違いで切れている線は含めない
-export function acComponent(G, id) {
+// 交流の網（線でつながった仮想節点。工事中・止まっている線も含む）。1.8.0：周波数違いで切れている線は含めない
+function acVComponent(G, vstart) {
   const adj = new Map();
   for (const l of G.lines) {
     if (LINES[l.kind].dc || l.hzTrip) continue;
-    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l.b);
-    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l.a);
+    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+    (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
   }
-  const seen = new Set([id]);
-  const stack = [id];
+  const seen = new Set([vstart]);
+  const stack = [vstart];
   while (stack.length) for (const m of adj.get(stack.pop()) || []) if (!seen.has(m)) seen.add(m), stack.push(m);
   return seen;
 }
-// その地点の交流の網の周波数（1.6.0：系統ごと）。網の中の交流の発電機の周波数。なければ古い島の周波数（G.hz）、それもなければ null
-// 1.8.0：網の中に周波数が2つあるとき（工事中の線が 50 Hz と 60 Hz の網を結んでいるときなど）は、近い地点の発電機の周波数（線の数で数えた近さ）
-export function netHz(G, id) {
-  const c = acComponent(G, id);
+export function acComponent(G, id, side = null) {
+  const start = isSplitSite(G, id) ? `${id}@${side === 60 ? 60 : side === 50 ? 50 : sideOfVNode(townVNode(G, id)) || 50}` : id;
+  return new Set([...acVComponent(G, start)].map(nodeIdOf));
+}
+function netHzV(G, vstart) {
+  const c = acVComponent(G, vstart);
   const hzAt = new Map();
-  for (const p of G.plants) if (PLANTS[p.type].ac && p.hz && c.has(p.site) && !hzAt.has(p.site)) hzAt.set(p.site, p.hz);
+  for (const p of G.plants) {
+    if (!PLANTS[p.type].ac) continue;
+    const ph = p.dualHz ? p.dualSide || p.hz : p.hz;
+    if (!ph) continue;
+    const vp = plantVNode(G, p);
+    if (c.has(vp) && !hzAt.has(vp)) hzAt.set(vp, ph);
+  }
   if (!hzAt.size) return G.hz || null;
-  if (hzAt.has(id)) return hzAt.get(id);
+  if (hzAt.has(vstart)) return hzAt.get(vstart);
   const adj = new Map();
   for (const l of G.lines) {
     if (LINES[l.kind].dc || l.hzTrip) continue;
-    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l.b);
-    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l.a);
+    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+    (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
   }
-  const seen = new Set([id]);
-  let ring = [id];
+  const seen = new Set([vstart]);
+  let ring = [vstart];
   while (ring.length) {
     const next = [];
     for (const v of ring) for (const m of adj.get(v) || []) if (!seen.has(m)) seen.add(m), next.push(m);
@@ -3034,11 +3218,28 @@ export function netHz(G, id) {
   }
   return G.hz || null;
 }
+// その地点の交流の網の周波数（1.6.0：系統ごと。1.13.0：分割地点は side で 50/60 側を指定）
+export function netHz(G, id, side = null) {
+  if (!isSplitSite(G, id)) return netHzV(G, id);
+  if (side === 50 || side === 60) return netHzV(G, `${id}@${side}`);
+  const h50 = netHzV(G, `${id}@50`), h60 = netHzV(G, `${id}@60`);
+  if (h50 && !h60) return h50;
+  if (h60 && !h50) return h60;
+  if (h50 && h50 === h60) return h50;
+  return null;
+}
+export function netHzSides(G, id) {
+  if (!isSplitSite(G, id)) {
+    const h = netHzV(G, id);
+    return { 50: h === 50 ? 50 : null, 60: h === 60 ? 60 : null };
+  }
+  return { 50: netHzV(G, `${id}@50`), 60: netHzV(G, `${id}@60`) };
+}
 // 画面に出す周波数：いちばん乱れている網（なければ古い島の周波数）。使っている周波数の一覧
 export const freqNow = (G) => G.last?.hz || G.hz || null;
 export const hzList = (G) => [...new Set(G.plants.filter((p) => PLANTS[p.type].ac && p.hz).map((p) => p.hz))].sort();
 // 1.8.0：周波数の違う網も交流の線で結べる（禁止はしない）。つないだ瞬間に脱調して、保護装置で切れる（hzCheck）
-export const HZ_WARN = 'この線は 50 Hz の網と 60 Hz の網をつなぐ。つないだ瞬間に脱調して、保護装置で切れる（電気は送れない）';
+export const HZ_WARN = 'この線は 50 Hz の網と 60 Hz の網をつなぐ。つないだ瞬間に脱調して、保護装置で切れる（電気は送れない）。FC か両サイクル発電所があれば、つないでも切れない';
 // 海をこえる線は、史実の禁止ではなく、まだ開いていない技術（海峡線が開くのは戦後復興の版から）。史実モードだけ史実の年を添える
 export const SEA_WHY = '海をこえる線（海峡を渡る鉄塔・海底ケーブル）の技術は、まだない（この先の時代に開く）';
 export const SEA_FACT = '史実では 1945 年に関門で本州と九州がつながった';
@@ -3082,12 +3283,14 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
     if (used + kw > node.maxKw) return { ok: false, why: `この地点の上限は ${fmtKw(node.maxKw)} まで（いま ${fmtKw(used)}）` };
   }
   // 交流の発電機：まだ周波数のない網に初めて建てるときは、50 Hz／60 Hz を選ぶ（hz）。ある網なら、その周波数になる
-  const netF = D.ac ? netHz(G, site) : null;
+  // 1.13.0 分割地点では 50/60 側を選べる（hz が指定されていればその側、未指定で両側に網があるときは選ばせる）
+  const split = D.ac && isSplitSite(G, site);
+  const netF = D.ac ? (split && (hz === 50 || hz === 60) ? netHz(G, site, hz) || hz : netHz(G, site)) : null;
   if (D.ac && !netF && hz !== 50 && hz !== 60) return { ok: false, why: '先に周波数（50 Hz／60 Hz）を決める', hz: true };
   const proto = st === 'proto';
   let cost = size[1] * (proto ? 3 : 1);
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
-  return { ok: true, cost: coinOf(cost), base: Math.round(cost), hours: buildHours(D.build, lc, D.perf, G), proto, ...(D.ac ? { freq: netF || hz, newHz: !netF } : {}) };
+  return { ok: true, cost: coinOf(cost), base: Math.round(cost), hours: buildHours(D.build, lc, D.perf, G), proto, ...(D.ac ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
@@ -3105,19 +3308,37 @@ export function buildPlant(G, lc, spec) {
   return { ...q, plant: p };
 }
 // 2つの地点が、同じ種類の網ですでにつながっているか（輪になる線は作れない。1.5.0 の計算は木の形だけ）
-function connected(G, a, b, dc) {
+// 1.13.0 分割地点では同じ側どうしだけ輪を禁止（50 側と 60 側は別節点）
+function connected(G, a, b, dc, { sideA = null, sideB = null } = {}) {
+  if (!dc && G.lines.some((l) => !LINES[l.kind].dc && ((l.a === a && l.b === b) || (l.a === b && l.b === a)))) return true;
+  if (dc) {
+    const adj = new Map();
+    for (const l of G.lines) {
+      if (!LINES[l.kind].dc) continue;
+      (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l.b);
+      (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l.a);
+    }
+    const seen = new Set([a]);
+    const stack = [a];
+    while (stack.length) for (const m of adj.get(stack.pop()) || []) if (!seen.has(m)) seen.add(m), stack.push(m);
+    return seen.has(b);
+  }
+  const va = isSplitSite(G, a) ? (sideA ? `${a}@${sideA}` : null) : a;
+  const vb = isSplitSite(G, b) ? (sideB ? `${b}@${sideB}` : null) : b;
+  if (!va || !vb) return false;
   const adj = new Map();
   for (const l of G.lines) {
-    if (!!LINES[l.kind].dc !== dc) continue;
-    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l.b);
-    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l.a);
+    if (LINES[l.kind].dc) continue;
+    const la = lineVEnd(G, l, 'a'), lb = lineVEnd(G, l, 'b');
+    (adj.get(la) || adj.set(la, []).get(la)).push(lb);
+    (adj.get(lb) || adj.set(lb, []).get(lb)).push(la);
   }
-  const seen = new Set([a]);
-  const stack = [a];
+  const seen = new Set([va]);
+  const stack = [va];
   while (stack.length) for (const m of adj.get(stack.pop()) || []) if (!seen.has(m)) seen.add(m), stack.push(m);
-  return seen.has(b);
+  return seen.has(vb);
 }
-export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run275 = false }) {
+export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run275 = false, sideA = null, sideB = null }) {
   const K = LINES[kind];
   if (!K || a === b) return { ok: false, why: '2つの地点を選ぶ' };
   const as275 = kind === 'ac500' && !!run275;
@@ -3130,10 +3351,18 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
     strait = straitCheck(G, lc, a, b, K);
     if (!strait.ok) return strait;
   }
+  // 1.13.0 分割地点（FC・両サイクル）：相手の網の周波数で接続側を自動決定（未確定の網なら null → 詳細で選ぶ）
+  let sA = null, sB = null;
+  if (!K.dc) {
+    const spA = isSplitSite(G, a), spB = isSplitSite(G, b);
+    if (spA) sA = sideA === 50 || sideA === 60 ? sideA : !spB ? netHz(G, b) : null;
+    if (spB) sB = sideB === 50 || sideB === 60 ? sideB : !spA ? netHz(G, a) : null;
+  }
   // 1.8.0：周波数の違う網どうしでも見積もりは ok。警告（hzDiff）を付ける
   let hzw = null;
   if (!K.dc) {
-    const ha = netHz(G, a), hb = netHz(G, b);
+    const ha = isSplitSite(G, a) ? (sA ? netHz(G, a, sA) : null) : netHz(G, a);
+    const hb = isSplitSite(G, b) ? (sB ? netHz(G, b, sB) : null) : netHz(G, b);
     if (ha && hb && ha !== hb) hzw = { hzDiff: true, warn: `${HZ_WARN}。${nodeOf(G, a).name}は ${ha} Hz、${nodeOf(G, b).name}は ${hb} Hz`, hzPair: [ha, hb] };
   }
   const gc = gateCheck(lc, K.gates, !!K.masteredGate);
@@ -3147,7 +3376,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   }
   const bp = as275 ? 'line275' : K.blueprint;
   if (bp && !lc.blueprint[bp]) return { ok: false, why: `設計図「${BLUEPRINTS[bp].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: bp };
-  if (connected(G, a, b, !!K.dc)) return { ok: false, why: 'この2地点は、すでに線でつながっている（回線を増やすなら、今ある線を増設する）' };
+  if (connected(G, a, b, !!K.dc, { sideA: sA, sideB: sB })) return { ok: false, why: 'この2地点は、すでに線でつながっている（回線を増やすなら、今ある線を増設する）' };
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   const proto = st === 'proto';
@@ -3157,18 +3386,80 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
   const base = Math.max(50, Math.round(cost));
-  return { ok: true, cost: coinOf(base), base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, K.perf, G), proto, needSub, ...(as275 ? { runKv: 275 } : {}), ...(strait ? { seaKm: strait.seaKm } : {}), ...(hzw || {}) };
+  return { ok: true, cost: coinOf(base), base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, K.perf, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait ? { seaKm: strait.seaKm } : {}), ...(hzw || {}) };
 }
 export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);
   if (!q.ok) return q;
   if (LINES[spec.kind].dc) G.buffs.dcDiscount = false;
   const l = { id: `W${G.nextId++}`, a: spec.a, b: spec.b, kind: spec.kind, route: spec.route || 'direct', km: q.km, hazards: q.hazards, opts: { ...(spec.opts || {}) }, n: 1, cost: q.base, unit: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, c1Until: 0, graceUntil: 0, overH: 0, saltUntil: 0, done: false };
+  if (q.sideA) l.sideA = q.sideA;
+  if (q.sideB) l.sideB = q.sideB;
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
   if (q.seaKm != null) l.seaKm = Math.round(q.seaKm * 100) / 100; // 1.10.0 海峡を渡る線（海の上の長さ）
   G.lines.push(l);
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, line: l };
+}
+
+// ---- 1.13.0 両サイクル発電所（追加工事 dualHz：50 Hz 側と 60 Hz 側を手動で切り替え。切り替えの1時間は出力 0） ----
+export const DUAL_HZ = { era: 3, costK: 0.15, buildK: 0.25, sites: ['momoyama', 'sakuma'], types: ['ror', 'pond', 'dam'], gates: ['dualHz'] };
+export const DUAL_HZ_NOTE = '同じ発電機で 50 Hz と 60 Hz を出すには回転数を変える（N = 120f/p）';
+export function dualHzAllowed(G, p) {
+  if (!p || !DUAL_HZ.types.includes(p.type)) return false;
+  if (modeOf(G) === 'history' && isJapan(G)) return DUAL_HZ.sites.includes(p.site);
+  return true;
+}
+export function quoteDualHz(G, lc, plantId) {
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  if (!DUAL_HZ.types.includes(p.type)) return { ok: false, why: '両サイクルにできるのは水力発電所（流れ込み・調整池・貯水池）だけ' };
+  if (p.readyAt > G.t) return { ok: false, why: '発電所の建設が終わってから' };
+  if (p.dualHz) return { ok: false, why: 'すでに両サイクル発電所になっている' };
+  if (p.dualHzAt > G.t) return { ok: false, why: '両サイクルの追加工事の最中' };
+  if (!dualHzAllowed(G, p)) return { ok: false, why: '史実モードで両サイクルにできるのは桃山と佐久間の水力だけ' };
+  const st = eraStatus(lc, DUAL_HZ.era);
+  if (st === 'no') return { ok: false, why: 'まだ先の時代の工事（大正から）', era: true };
+  const gc = gateCheck(lc, DUAL_HZ.gates, false);
+  if (gc) return gc;
+  const proto = st === 'proto';
+  const base = Math.max(50, Math.round(p.cost * DUAL_HZ.costK * (proto ? 3 : 1)));
+  const hours = Math.max(1, Math.round(buildHours(P(p).build, lc, P(p).perf, G) * DUAL_HZ.buildK));
+  return { ok: true, cost: coinOf(base), base, hours, proto, plant: p };
+}
+export function startDualHz(G, lc, plantId) {
+  const q = quoteDualHz(G, lc, plantId);
+  if (!q.ok) return q;
+  const p = q.plant;
+  p.dualHzAt = G.t + q.hours;
+  p.cost += q.base;
+  assignSplitSides(G, p.site);
+  note(G, `${nodeOf(G, p.site).name}の${P(p).short}で両サイクルの追加工事を始めた`);
+  return { ...q, readyAt: p.dualHzAt };
+}
+function finishDualHz(G, t) {
+  for (const p of G.plants) {
+    if (!p.dualHzAt || p.dualHzAt > t) continue;
+    p.dualHz = true;
+    p.dualSide = p.hz || 50;
+    delete p.dualHzAt;
+    assignSplitSides(G, p.site);
+    note(G, `${nodeOf(G, p.site).name}の${P(p).short}が両サイクル発電所になった（50/60 Hz 切替可）`);
+  }
+}
+export function switchDualHz(G, plantId, side) {
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p || !p.dualHz) return { ok: false, why: '両サイクル発電所ではない' };
+  if (side !== 50 && side !== 60) return { ok: false, why: '50 Hz か 60 Hz を選ぶ' };
+  const cur = p.dualSide || p.hz;
+  if (cur === side) return { ok: false, why: `すでに ${side} Hz 側に出している` };
+  p.dualSide = side;
+  p.hz = side;
+  p.switchUntil = G.t + 1; // 切り替えた1時間は出力 0（史実の数分〜15分を1時間きざみで表す）
+  p.on = false;
+  p.onAt = null;
+  note(G, `${nodeOf(G, p.site).name}の両サイクル発電所を ${side} Hz 側に切り替えた（1時間停止）`);
+  return { ok: true, plant: p, side, switchUntil: p.switchUntil };
 }
 // 1.11.0 500 kV 設計（275 kV で使用中）の線を 500 kV に上げる工事：設計図 line500 が要る。費用は線の費用の 20%、工期は新設の 4 分の 1。工事の間は 275 kV のまま動く
 export function quoteUpgradeLine(G, lc, id) {
