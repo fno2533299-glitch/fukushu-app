@@ -69,7 +69,7 @@ export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oil
 const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'rotary', 'mercury', 'fcMercury', 'fcThyristor'];
 // 大きさの段（1〜3）：その種類の大きさの一覧のどのあたりか（同じ種類が複数あれば合計の出力で）
 export function sizeTier(type, kw) {
-  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : type === 'fcMercury' || type === 'fcThyristor' ? Gm.FC_SIZES.map((m) => m * 1000) : Gm.PLANTS[type].sizes.map((z) => z[0]);
+  const list = type === 'sub' ? Gm.SUB_SIZES.map((m) => m * 1000) : type === 'rotary' || type === 'mercury' ? Gm.CONV_SIZES : type === 'fcMercury' || type === 'fcThyristor' ? Gm.FC_SIZES : Gm.PLANTS[type].sizes.map((z) => z[0]);
   let r = 0;
   for (let i = 0; i < list.length; i++) if (kw >= list[i] - 1e-9) r = i;
   return 1 + Math.min(2, Math.floor((3 * r) / list.length));
@@ -93,7 +93,7 @@ export function assetGroups(g, nodeId) {
   }
   for (const f of (g.fcs || []).filter((x) => x.site === nodeId)) {
     if (!by.has(f.type)) by.set(f.type, []);
-    by.get(f.type).push({ x: f, kw: f.mw * 1000 });
+    by.get(f.type).push({ x: f, kw: f.kw });
   }
   const out = [];
   for (const type of ORDER) {
@@ -105,7 +105,7 @@ export function assetGroups(g, nodeId) {
     if (!built.length) state = 'work';
     else if (built.some((i) => i.x.downUntil > t)) state = 'down';
     else if (type === 'fcMercury' || type === 'fcThyristor') {
-      const r = g.last?.fcs?.[nodeId]?.reason;
+      const r = g.last?.fcs?.[nodeId]?.status;
       state = r === 'oneSide' || r === 'sameHz' || r === 'blackout' ? 'stop' : 'run';
     }
     else if (type === 'sub' || type === 'rotary' || type === 'mercury') state = 'run';

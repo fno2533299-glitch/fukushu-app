@@ -793,12 +793,14 @@ function netsHtml(g) {
       const m = n.load > 1e-6 ? n.cap / n.load - 1 : null;
       const short = n.got < n.load - Math.max(0.05, 0.01 * n.load);
       const mt = m == null ? '需要なし' : m < 0 ? '<b class="gneg">予備 不足</b>' : m > 1 ? '予備 100%超' : `予備 ${pct(m)}`;
-      const fcParts = (n.fcFlows || []).map((f) => {
-        const sn = A.esc(Gm.nodeOf(g, f.site)?.name || f.site);
-        const tag = f.kind === 'help' ? '応援' : '計画';
-        return f.dir === 'in' ? `${sn}FC から ＋${kw(f.kw)}（${tag}）` : `${sn}FC へ −${kw(f.kw)}（${tag}）`;
-      });
-      if (n.fcResSaved > 0.5) fcParts.push(`予備力目標 −${kw(n.fcResSaved)}（FC）`);
+      const fcParts = [];
+      if (n.fcFlows) {
+        if (n.fcFlows.inHelp > 0.5) fcParts.push(`FC から ＋${kw(n.fcFlows.inHelp)}（応援）`);
+        if (n.fcFlows.inPlan > 0.5) fcParts.push(`FC から ＋${kw(n.fcFlows.inPlan)}（計画）`);
+        if (n.fcFlows.outHelp > 0.5) fcParts.push(`FC へ −${kw(n.fcFlows.outHelp)}（応援）`);
+        if (n.fcFlows.outPlan > 0.5) fcParts.push(`FC へ −${kw(n.fcFlows.outPlan)}（計画）`);
+      }
+      if (n.reserveCut > 0.5) fcParts.push(`予備力目標 −${kw(n.reserveCut)}（FC）`);
       return `<p class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small></p>`;
     })
     .join('');
@@ -1750,7 +1752,7 @@ function hzOfNodes(g) {
     const ra = find(a), rb = find(b);
     if (ra !== rb) up.set(ra, rb);
   };
-  for (const l of g.lines) if (!Gm.LINES[l.kind].dc && !l.hzTrip) join(Gm.lineVEnd(g, l, l.a), Gm.lineVEnd(g, l, l.b)); // 1.8.0 周波数違いで切れている線は網に入れない
+  for (const l of g.lines) if (!Gm.LINES[l.kind].dc && !l.hzTrip) join(Gm.lineVEnd(g, l, 'a'), Gm.lineVEnd(g, l, 'b')); // 1.8.0 周波数違いで切れている線は網に入れない
   const acPlants = g.plants.filter((p) => Gm.PLANTS[p.type].ac && p.hz);
   for (const p of acPlants) {
     const vn = Gm.plantVNode(g, p);
@@ -1766,7 +1768,7 @@ function hzOfNodes(g) {
     if (hz) vMap.set(v, hz);
   }
   return {
-    line: (l) => vMap.get(Gm.lineVEnd(g, l, l.a)) || vMap.get(Gm.lineVEnd(g, l, l.b)) || null,
+    line: (l) => vMap.get(Gm.lineVEnd(g, l, 'a')) || vMap.get(Gm.lineVEnd(g, l, 'b')) || null,
     node: (id) => {
       if (!Gm.isSplitSite(g, id)) return vMap.get(id) || null;
       const h50 = vMap.get(`${id}@50`), h60 = vMap.get(`${id}@60`);
@@ -2502,7 +2504,7 @@ function buildPanel(g, lc) {
     .map(([k, D]) => item('conv', k, D.name, `300 kW〜3 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${A.num(Gm.convCost(k, Gm.CONV_SIZES[0]) * Gm.COIN_K)} コイン〜 ・ 変圧器のある町に2台まで`, pic(k, 'mini')))
     .join('');
   const fcs = Object.entries(Gm.FCS)
-    .map(([k, D]) => item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${A.num(Gm.fcCost(k, Gm.FC_SIZES[0]) * Gm.COIN_K)} コイン〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini')))
+    .map(([k, D]) => item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff * 100)}% ・ ${A.num(Gm.fcCost(k, Gm.FC_SIZES[0]) * Gm.COIN_K)} コイン〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini')))
     .join('');
   const head = buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, buildFor.site).name)}に建てる種類を選ぶ</p>` : buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
   return {
@@ -2554,7 +2556,7 @@ function enterBuild(kind, key, preset = null) {
   if (kind === 'plant') B = { kind, type: key, site: null, size: null };
   else if (kind === 'line') B = { kind, lk: key, from: null, to: null, route: 'direct', opts: {} };
   else if (kind === 'conv') B = { kind: 'conv', type: key, town: null, kw: Gm.CONV_SIZES[0] };
-  else if (kind === 'fc') B = { kind: 'fc', type: key, site: null, mw: Gm.FC_SIZES[0] };
+  else if (kind === 'fc') B = { kind: 'fc', type: key, site: null, kw: Gm.FC_SIZES[0] };
   else B = { kind: 'sub', town: null, mva: Gm.SUB_SIZES[0] };
   buildFor = null;
   panel = null;
@@ -2605,7 +2607,7 @@ function candidates(g, lc) {
     for (const n of nodes) if (n.town && Gm.quoteConv(g, lc, { type: B.type, kw: Gm.CONV_SIZES[0], town: n.id }).ok) m.set(n.id, 'can');
     if (B.town) m.set(B.town, 'sel');
   } else if (B.kind === 'fc') {
-    for (const n of nodes) if (Gm.fcSiteAllows(g, n.id) && Gm.quoteFc(g, lc, { type: B.type, mw: Gm.FC_SIZES[0], site: n.id }).ok) m.set(n.id, 'can');
+    for (const n of nodes) if (Gm.fcSiteAllows(g, n.id) && Gm.quoteFc(g, lc, { type: B.type, kw: Gm.FC_SIZES[0], site: n.id }).ok) m.set(n.id, 'can');
     if (B.site) m.set(B.site, 'sel');
   } else {
     for (const n of nodes) if (n.town && Gm.quoteSub(g, lc, { town: n.id, mva: Gm.SUB_SIZES[0] }).ok) m.set(n.id, 'can');
@@ -2656,7 +2658,7 @@ function whyNot(g, lc, id) {
     return Gm.quoteConv(g, lc, { type: B.type, kw: Gm.CONV_SIZES[0], town: id }).why || 'ここには置けません';
   }
   if (B.kind === 'fc') {
-    return Gm.quoteFc(g, lc, { type: B.type, mw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
+    return Gm.quoteFc(g, lc, { type: B.type, kw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
   }
   if (!n.town) return '変圧器は町に置きます';
   return Gm.quoteSub(g, lc, { town: id, mva: Gm.SUB_SIZES[0] }).why || 'ここには置けません';
@@ -2775,15 +2777,15 @@ function drawBuildCard() {
     doBuild = () => Gm.buildConv(g, lc, { type: B.type, kw: B.kw, town: B.town });
   } else if (B.kind === 'fc') {
     const D = Gm.FCS[B.type];
-    q = Gm.quoteFc(g, lc, { type: B.type, mw: B.mw, site: B.site });
-    const effNow = (Gm.fcEff({ type: B.type, proto: q.proto }, lc, g) * 100).toFixed(1);
+    q = Gm.quoteFc(g, lc, { type: B.type, kw: B.kw, site: B.site });
+    const effNow = (Gm.fcEff({ type: B.type, proto: q.proto }) * 100).toFixed(1);
     h = `<p class="gbch"><b>${A.esc(Gm.nodeOf(g, B.site).name)}</b>：${D.name}</p>
-      <div class="gseg gsizes">${Gm.FC_SIZES.map((v) => `<button class="btn small ${v === B.mw ? 'on' : ''}" data-bfcmw="${v}">${v} MW</button>`).join('')}</div>
-      <p class="small">50 Hz と 60 Hz の網を直流でつなぐ（AC→DC→AC）。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。困った網への自動応援と、つまみでの計画送電ができ、予備力の目標も減る。${D.arcBack ? '水銀整流器のため、重負荷で逆弧が起きることがある。' : 'サイリスタバルブのため逆弧が起きず、効率も高い。'}</p>
+      <div class="gseg gsizes">${Gm.FC_SIZES.map((v) => `<button class="btn small ${v === B.kw ? 'on' : ''}" data-bfckw="${v}">${kw(v)}</button>`).join('')}</div>
+      <p class="small">50 Hz と 60 Hz の網を直流でつなぐ（AC→DC→AC）。効率 ${(D.eff * 100).toFixed(0)}%（いま ${effNow}%）。困った網への自動応援と、つまみでの計画送電ができ、予備力の目標も減る。${D.arcBack ? '水銀整流器のため、重負荷で逆弧が起きることがある。' : 'サイリスタバルブのため逆弧が起きず、効率も高い。'}</p>
       ${q.ok && q.needBothLines ? '<p class="warn small">建設はできますが、50 Hz 側と 60 Hz 側の両方の網の線をつなぐまで電気は送れません。</p>' : ''}
       ${quoteHtml(q)}`;
-    what = `${D.short} ${B.mw} MW`;
-    doBuild = () => Gm.buildFc(g, lc, { type: B.type, mw: B.mw, site: B.site });
+    what = `${D.short} ${kw(B.kw)}`;
+    doBuild = () => Gm.buildFc(g, lc, { type: B.type, kw: B.kw, site: B.site });
   } else {
     const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no');
     if (!subSizes.includes(B.mva)) B.mva = subSizes[0];
@@ -2800,7 +2802,7 @@ function drawBuildCard() {
   on('[data-bsize]', 'click', (e) => ((B.size = Number(e.currentTarget.dataset.bsize)), drawBuildCard()));
   on('[data-bmva]', 'click', (e) => ((B.mva = Number(e.currentTarget.dataset.bmva)), drawBuildCard()));
   on('[data-bckw]', 'click', (e) => ((B.kw = Number(e.currentTarget.dataset.bckw)), drawBuildCard()));
-  on('[data-bfcmw]', 'click', (e) => ((B.mw = Number(e.currentTarget.dataset.bfcmw)), drawBuildCard()));
+  on('[data-bfckw]', 'click', (e) => ((B.kw = Number(e.currentTarget.dataset.bfckw)), drawBuildCard()));
   on('[data-broute]', 'click', (e) => ((B.route = e.currentTarget.dataset.broute), refreshBuild()));
   on('[data-brun275]', 'click', (e) => ((B.run275 = e.currentTarget.dataset.brun275 === '1'), drawBuildCard()));
   on('[data-bopt]', 'change', (e) => {
@@ -3090,7 +3092,7 @@ function nodePanel(g, lc, id) {
         drawMap();
         if (sel?.detail) drawDetail(true);
         else if (panel) drawPanel(true);
-        band(`両サイクル発電所を ${r.hz} Hz 側へ切り替えた（1時間出力 0）`);
+        band(`両サイクル発電所を ${r.side} Hz 側へ切り替えた（1時間出力 0）`);
       });
       onAll('[data-lineside]', 'click', async (e) => {
         const [lid, side] = e.currentTarget.dataset.lineside.split(':');
@@ -3114,8 +3116,8 @@ function nodePanel(g, lc, id) {
       });
       onAll('[data-fcdir]', 'click', async (e) => {
         const dir = e.currentTarget.dataset.fcdir;
-        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
-        Gm.setFcPlan(G(), id, dir, cur.mw || 0);
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', kw: 0 };
+        Gm.setFcPlan(G(), id, { dir, kw: cur.kw || 0 });
         await save();
         if (sel?.detail) drawDetail(true);
         else if (panel) drawPanel(true);
@@ -3126,16 +3128,16 @@ function nodePanel(g, lc, id) {
       });
       onAll('[data-fcmw]', 'change', async (e) => {
         const mw = Number(e.target.value);
-        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
-        Gm.setFcPlan(G(), id, cur.dir || '50to60', mw);
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', kw: 0 };
+        Gm.setFcPlan(G(), id, { dir: cur.dir || '50to60', kw: mw * 1000 });
         await save();
         if (sel?.detail) drawDetail(true);
         else if (panel) drawPanel(true);
         band(`FC の計画送電を ${mw ? `${cur.dir === '60to50' ? '60→50' : '50→60'} Hz ${mw} MW` : '0 MW'} にした`);
       });
       onAll('[data-fczero]', 'click', async () => {
-        const cur = G().fcCtrl?.[id] || { dir: '50to60', mw: 0 };
-        Gm.setFcPlan(G(), id, cur.dir || '50to60', 0);
+        const cur = G().fcCtrl?.[id] || { dir: '50to60', kw: 0 };
+        Gm.setFcPlan(G(), id, { dir: cur.dir || '50to60', kw: 0 });
         await save();
         if (sel?.detail) drawDetail(true);
         else if (panel) drawPanel(true);
@@ -3159,34 +3161,37 @@ function fcSectionHtml(g, lc, id, fcs) {
   const rows = fcs
     .map((x) => {
       const D = Gm.FCS[x.type];
-      const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `運転可（効率 ${(Gm.fcEff(x, lc, g) * 100).toFixed(1)}%）`;
-      return `<p class="spread grow"><span>${D.short} ${x.mw} MW${x.proto ? '（試作）' : ''} ・ ${st}</span><button class="btn small" data-rm="fc:${x.id}">撤去</button></p>`;
+      const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `運転可（効率 ${(Gm.fcEff(x) * 100).toFixed(1)}%）`;
+      return `<p class="spread grow"><span>${D.short} ${kw(x.kw)}${x.proto ? '（試作）' : ''} ・ ${st}</span><button class="btn small" data-rm="fc:${x.id}">撤去</button></p>`;
     })
     .join('');
   if (!fcs.length) return `<h3>周波数変換所（FC）</h3><p class="small">なし（50 Hz と 60 Hz の網をつなぐ変換所を建てられる場所）</p>`;
   const ready = fcs.filter((x) => x.readyAt <= t);
-  const capMw = ready.reduce((a, x) => a + x.mw, 0);
-  const activeMw = ready.filter((x) => x.downUntil <= t).reduce((a, x) => a + x.mw, 0);
+  const capKw = ready.reduce((a, x) => a + x.kw, 0);
+  const capMw = Math.round(capKw / 1000);
+  const activeKw = ready.filter((x) => x.downUntil <= t).reduce((a, x) => a + x.kw, 0);
   const fl = g.last?.fcs?.[id];
   let status = '';
   if (!ready.length) {
     status = '<p class="small">工事中（完成すると 50 Hz 側と 60 Hz 側の間で送電できる）</p>';
-  } else if (fl?.reason === 'oneSide') {
+  } else if (fl?.status === 'oneSide') {
     status = '<p class="warn small">両側の網の線が要る（50 Hz 側と 60 Hz 側の交流の線をつなぐと動く）</p>';
-  } else if (fl?.reason === 'sameHz') {
+  } else if (fl?.status === 'sameHz') {
     status = '<p class="small">両側が同じ周波数。FC は要らない</p>';
-  } else if (fl?.reason === 'blackout') {
+  } else if (fl?.status === 'blackout') {
     status = '<p class="warn small">片側の網が全域停電のため送れない（他励式の変換器は交流側の電圧が要る）</p>';
+  } else if (fl?.status === 'down') {
+    status = '<p class="warn small">修理中のため送れない</p>';
   } else if (fl?.totalKw > 0.5) {
     const dirTxt = fl.dir === '50to60' ? '50 Hz → 60 Hz' : '60 Hz → 50 Hz';
     const parts = [fl.planKw > 0.5 ? `計画 ${kw(fl.planKw)}` : '', fl.helpKw > 0.5 ? `応援 ${kw(fl.helpKw)}` : ''].filter(Boolean).join(' ＋ ');
-    status = `<p class="small">いまの送電：<b>${dirTxt} ${kw(fl.totalKw)}</b>（${parts}） ・ 変換の損失 ${kw(fl.lossKw)}（効率 ${(fl.eff * 100).toFixed(1)}%）</p>`;
+    status = `<p class="small">いまの送電：<b>${dirTxt} ${kw(fl.totalKw)}</b>（${parts}） ・ 変換の損失 ${kw(fl.loss)}（効率 ${(fl.eff * 100).toFixed(1)}%）</p>`;
   } else {
-    status = `<p class="small">待機中（使える容量 ${activeMw} MW）。どちらかの網が足りなくなると自動で応援する。</p>`;
+    status = `<p class="small">待機中（使える容量 ${kw(activeKw)}）。どちらかの網が足りなくなると自動で応援する。</p>`;
   }
-  const ctrl = g.fcCtrl?.[id] || { dir: '50to60', mw: 0 };
+  const ctrl = g.fcCtrl?.[id] || { dir: '50to60', kw: 0 };
   const dir = ctrl.dir === '60to50' ? '60to50' : '50to60';
-  const planMw = Math.min(capMw, Math.max(0, Math.round((ctrl.mw || 0) / 10) * 10));
+  const planMw = Math.min(capMw, Math.max(0, Math.round(((ctrl.kw || 0) / 1000) / 10) * 10));
   const stat = g.fcStat?.[id];
   const statHtml = stat && (stat.todayCount || stat.yearCount)
     ? `<p class="small">自動応援の記録：今日 ${stat.todayCount || 0}回（${kwh(stat.todayKwh || 0)}） ／ 今年 ${stat.yearCount || 0}回（${kwh(stat.yearKwh || 0)}）</p>`
@@ -3331,7 +3336,7 @@ function removeDialog(kind, id) {
   const g = G();
   const x = { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [], fc: g.fcs || [] }[kind].find((v) => v.id === id);
   if (!x) return;
-  const name = kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : kind === 'fc' ? `${Gm.FCS[x.type].short} ${x.mw} MW` : `変圧器 ${x.mva} MVA`;
+  const name = kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : kind === 'fc' ? `${Gm.FCS[x.type].short} ${kw(x.kw)}` : `変圧器 ${x.mva} MVA`;
   sheet(
     `<h2>撤去する</h2>
     <p>${A.esc(name)} を手放しますか。建設費の 30%（${yen(Gm.removeBack(x))}）が<b>収益</b>に戻ります（コインは戻りません）。</p>
@@ -3732,7 +3737,7 @@ function listPanel(g, lc) {
   const fcs = (g.fcs || []).map((x) => {
     const fl = g.last?.fcs?.[x.site];
     const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || (fl?.totalKw > 0.5 ? `${fl.dir === '50to60' ? '50→60' : '60→50'} ${kw(fl.totalKw)}` : '待機');
-    return `<button class="gitem grow2" data-gonode="${x.site}"><span><b>${A.esc(Gm.nodeOf(g, x.site).name)}の${Gm.FCS[x.type].short} ${x.mw} MW</b><small>${st}</small></span><span class="go">›</span></button>`;
+    return `<button class="gitem grow2" data-gonode="${x.site}"><span><b>${A.esc(Gm.nodeOf(g, x.site).name)}の${Gm.FCS[x.type].short} ${kw(x.kw)}</b><small>${st}</small></span><span class="go">›</span></button>`;
   }).join('');
   const reports = g.reports
     .slice(0, 15)
@@ -4252,7 +4257,7 @@ function rebuildDialog() {
     ...g.lines.map((l) => ['line', l.id, Gm.lineName(g, l), Gm.removeBack(l), '']),
     ...g.subs.map((x) => ['sub', x.id, `${Gm.nodeOf(g, x.town).name}の変圧器 ${x.mva} MVA`, Gm.removeBack(x), '']),
     ...(g.convs || []).map((x) => ['conv', x.id, `${Gm.nodeOf(g, x.town).name}の${Gm.CONVS[x.type].short} ${kw(x.kw)}`, Gm.removeBack(x), '']),
-    ...(g.fcs || []).map((x) => ['fc', x.id, `${Gm.nodeOf(g, x.site).name}の${Gm.FCS[x.type].short} ${x.mw} MW`, Gm.removeBack(x), '']),
+    ...(g.fcs || []).map((x) => ['fc', x.id, `${Gm.nodeOf(g, x.site).name}の${Gm.FCS[x.type].short} ${kw(x.kw)}`, Gm.removeBack(x), '']),
   ];
   const forecastHtml =
     fc.summary.rev > 0 || fc.summary.expense > 0

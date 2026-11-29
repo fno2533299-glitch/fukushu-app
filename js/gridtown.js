@@ -163,8 +163,8 @@ export function townSceneState(g, townId) {
   const convKw = convs.reduce((a, c) => a + c.kw, 0);
   const convActiveKw = convs.filter((c) => c.downUntil <= t).reduce((a, c) => a + c.kw, 0);
   const fcs = (g.fcs || []).filter((f) => f.site === townId && f.readyAt <= t);
-  const fcMw = fcs.reduce((a, f) => a + f.mw, 0);
-  const fcActiveMw = fcs.filter((f) => f.downUntil <= t).reduce((a, f) => a + f.mw, 0);
+  const fcKw = fcs.reduce((a, f) => a + f.kw, 0);
+  const fcActiveKw = fcs.filter((f) => f.downUntil <= t).reduce((a, f) => a + f.kw, 0);
   const fcFlow = g.last?.fcs?.[townId] || null;
   const dcOnly = (!line || lineK.dc) && !subs.length && (g.plants || []).some((p) => p.site === townId && !Gm.PLANTS[p.type].ac);
 
@@ -203,7 +203,7 @@ export function townSceneState(g, townId) {
     line ? line.kind : dcOnly ? 'dc' : 'none',
     subs.length ? subMva : 0,
     convs.length ? `${convs.map((c) => c.type).join(',')}:${convKw}` : 0,
-    fcs.length ? `${fcs.map((f) => f.type).join(',')}:${fcMw}` : 0,
+    fcs.length ? `${fcs.map((f) => f.type).join(',')}:${fcKw}` : 0,
     hasTram ? 1 : 0,
     hasCool ? 1 : 0,
     buildings.map((b) => b.id).join(','),
@@ -227,8 +227,8 @@ export function townSceneState(g, townId) {
     convKw,
     convActiveKw,
     fcs,
-    fcMw,
-    fcActiveMw,
+    fcKw,
+    fcActiveKw,
     fcFlow,
     buildings,
     darks,
@@ -284,7 +284,7 @@ export function townObjectInfo(g, townId, key) {
       const names = [...new Set(st.fcs.map((f) => Gm.FCS[f.type].short))].join('・');
       const fl = st.fcFlow;
       const nowTxt = fl?.totalKw > 0.5 ? `いま ${fl.dir === '50to60' ? '50→60 Hz' : '60→50 Hz'} へ ${kw(fl.totalKw)} を送っている。` : '';
-      title = `周波数変換所（${names || 'FC'}・合計 ${st.fcMw} MW）`;
+      title = `周波数変換所（${names || 'FC'}・合計 ${kw(st.fcKw)}）`;
       text = `50 Hz と 60 Hz の網を、一度直流に直してから再び交流に戻してつなぐ設備（AC→DC→AC）。周波数の違う網どうしでも脱調せず電気を融通できる。${nowTxt}`;
       break;
     }
@@ -500,7 +500,7 @@ export function townSvgHtml(st) {
   }
   // 1.13.0 周波数変換所 FC（自由モードで町にある場合。変電所・変換所の横）
   if (st.fcs.length) {
-    const fRun = !st.fcAlert && st.fcActiveMw > 0 && (st.fcFlow?.totalKw || 0) > 0.5;
+    const fRun = !st.fcAlert && st.fcActiveKw > 0 && (st.fcFlow?.totalKw || 0) > 0.5;
     const fx = st.convs.length ? 42 : 0;
     const fcLabelY = st.convs.length ? 362 : 348;
     s += `<g data-k="fc" data-fc class="tobj${fRun ? ' trun' : ''}" transform="translate(${fx},0)">
@@ -509,7 +509,7 @@ export function townSvgHtml(st) {
       <rect x="210" y="232" width="38" height="68" rx="4" fill="#523f6b" stroke="#b698df" stroke-width="1.4"/>
       <path d="M218 256 H240 M236 252 L240 256 L236 260 M240 268 H218 M222 264 L218 268 L222 272" stroke="${fRun ? '#ffd36b' : '#d6c6ee'}" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
       <text x="229" y="294" text-anchor="middle" font-size="8.5" font-weight="700" fill="#efe6fa">50⇄60</text>
-      <text x="229" y="${fcLabelY}" text-anchor="middle" font-size="10" fill="#d9c2f8">FC ${st.fcMw} MW</text>
+      <text x="229" y="${fcLabelY}" text-anchor="middle" font-size="10" fill="#d9c2f8">FC ${Gm.fmtKw(st.fcKw)}</text>
       <g data-fcalert style="display:${st.fcAlert ? '' : 'none'}"><circle cx="244" cy="232" r="9.5" fill="#e8452c"/><text x="244" y="236.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">!</text></g>
     </g>`;
   }
@@ -665,7 +665,7 @@ export function patchTownSvg(svg, st) {
   const fca = svg.querySelector('[data-fcalert]');
   if (fca) fca.style.display = st.fcAlert ? '' : 'none';
   const fce = svg.querySelector('[data-fc]');
-  if (fce) fce.classList.toggle('trun', !st.fcAlert && st.fcActiveMw > 0 && (st.fcFlow?.totalKw || 0) > 0.5);
+  if (fce) fce.classList.toggle('trun', !st.fcAlert && st.fcActiveKw > 0 && (st.fcFlow?.totalKw || 0) > 0.5);
   svg.querySelectorAll('[data-cool]').forEach((el) => el.classList.toggle('trun', st.coolRunning));
   const tc = svg.querySelector('[data-tramcar]');
   if (tc) {
