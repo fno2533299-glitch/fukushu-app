@@ -117,13 +117,14 @@ export const LINE_OPTS = {
   spacer: { name: '相間スペーサ', hazard: 'snow', k: 0.5, gates: ['insul'] },
   petersen: { name: '消弧リアクトル', hazard: null, k: 0.6, era: 4, gates: ['prot'], masteredGate: true, blueprint: 'petersen' },
   reactor: { name: '分路リアクトル（両端）', hazard: null, cableOnly: true, era: 6, gates: ['reactor'], masteredGate: true },
+  bury: { name: 'ケーブルの埋設と外装', hazard: 'anchor', cableOnly: true, k: 0.5, gates: ['cable'] },
 };
 // 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。
 // 工期は線の建設と同じ式。工事の間も線は止めない（1回線ずつ・短い停止で済む工事とみなす）。効くのは工事が終わってから（l.optAt）
 export const OPT_K = 0.2;
 export const RETRO_K = 1.3;
 export const optOn = (l, o, t) => !!l.opts?.[o] && !(l.optAt?.[o] > t);
-export const HAZARD = { thunder: { name: '雷の多い地域', k: 2 }, coast: { name: '海沿い（塩害）', k: 1.5 }, snow: { name: '雪の山（冬）', k: 2 } };
+export const HAZARD = { thunder: { name: '雷の多い地域', k: 2 }, coast: { name: '海沿い（塩害）', k: 1.5 }, snow: { name: '雪の山（冬）', k: 2 }, anchor: { name: '錨・漁具', k: 1 } };
 export const SUB_SIZES = [0.1, 0.5, 1, 2, 5, 10, 30, 100, 300, 1000]; // MVA（1.11.0 で 300・1000 MVA は E5 から）
 export const subSizeEra = (mva) => (mva >= 300 ? 6 : TR.era);
 export const subCost = (mva) => Math.max(2000, Math.round(mva * 1000));
@@ -198,6 +199,23 @@ export function dailyMaint(G, maint = G.maint) {
   return yenValue(assets) * MAINT_RATE * (maint === 'defer' ? 0.5 : 1);
 }
 export const repairCost = (x) => yenValue(x?.cost || 0) * REPAIR_RATE;
+// 1.14.1 海底ケーブルの損傷（cableCut）：1日あたり・ケーブル 1 km あたり 0.008 / YEAR_DAYS（埋設と外装で半分）。修理費はケーブル部分の費用に対して
+export const CABLE_CUT_RATE = 0.008 / YEAR_DAYS;
+export const CABLE_CUT_DAYS = 30;
+export const CABLE_CUT_OK_DAYS = 20;
+export function cableCutRate(dev, t = Infinity) {
+  const km = dev?.cableKm || 0;
+  if (!(km > 0)) return 0;
+  const buried = t === Infinity ? !!dev.opts?.bury : optOn(dev, 'bury', t);
+  return km * CABLE_CUT_RATE * (buried ? LINE_OPTS.bury.k : 1);
+}
+export function cablePartBase(dev, isHvdc = false) {
+  const km = dev?.cableKm || 0;
+  if (!(km > 0)) return 0;
+  const perKm = isHvdc ? HVDC.lineCost * HVDC_CABLE_K : (LINES[dev.kind]?.cost || 0) * CABLE_K;
+  return Math.round(perKm * km * (dev.proto ? 3 : 1));
+}
+export const cableRepairCost = (dev, isHvdc = false) => yenValue(cablePartBase(dev, isHvdc)) * REPAIR_RATE;
 export const removeBack = (x) => yenValue(x?.cost || 0) * SELL_RATE;
 
 // ---- 需要（設計 5章） ----
@@ -563,6 +581,14 @@ export function upgrade(G) {
   if (!G.townSide || typeof G.townSide !== 'object') G.townSide = {};
   if (!Array.isArray(G.hvdcs)) G.hvdcs = []; // 1.14.0 直流の線と交直変換所
   if (!G.hvdcCtrl || typeof G.hvdcCtrl !== 'object') G.hvdcCtrl = {};
+  for (const l of G.lines || []) {
+    if (!Array.isArray(l.cDown)) l.cDown = []; // 1.14.1 回線ごとの停止
+    if (l.cableKm > 0 && Array.isArray(l.hazards) && !l.hazards.includes('anchor')) l.hazards.push('anchor');
+  }
+  for (const h of G.hvdcs || []) {
+    if (!h.opts || typeof h.opts !== 'object') h.opts = {}; // 1.14.1 直流線の対策
+    if (!h.optAt || typeof h.optAt !== 'object') h.optAt = {};
+  }
   if (!G.tramDown) G.tramDown = {};
   if (!Array.isArray(G.tramDone)) G.tramDone = Array.from({ length: G.tramStep || 0 }, (_, i) => i);
   if (G.tramStep == null) G.tramStep = G.tramDone.length;
@@ -709,7 +735,25 @@ export function fuelPrice(G, t = G.t, siteId = null, fuel = 'coal') {
   const f = fuelObj(G, fk);
   return (G.fuelPlan === 'spot' ? f.spot : f.contract) * (siteId ? fuelHaul(G, siteId, fk).k : 1); // 円/kWh（熱）
 }
-export const lineCircuits = (l, t) => (l.downUntil > t ? 0 : l.n - (l.c1Until > t ? 1 : 0));
+// 1.14.1 回線ごとの停止（cDown: [{ id, until, cause }]）と旧 c1Until をまとめて数える
+export function downCircuits(l, t) {
+  if (!l) return [];
+  const list = (l.cDown || [])
+    .map((x) => (typeof x === 'number' ? { id: null, until: x, cause: 'anchor' } : x))
+    .filter((x) => x && x.until > t);
+  if (l.c1Until > t) list.push({ id: null, until: l.c1Until, cause: l.downCause || 'other' });
+  return list.sort((a, b) => a.until - b.until);
+}
+export function lineCircuits(l, t) {
+  if (l.downUntil > t) return 0;
+  return Math.max(0, l.n - downCircuits(l, t).length);
+}
+export function lineDownUntil(l, t) {
+  if (l.downUntil > t) return l.downUntil;
+  if (lineCircuits(l, t) > 0) return 0;
+  const ds = downCircuits(l, t);
+  return ds.length ? ds[0].until : 0;
+}
 const subsAt = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
 function lineActive(G, l, t) {
   if (l.hzTrip || l.readyAt > t || lineCircuits(l, t) <= 0) return false; // 1.8.0 周波数違いで切れている線は網に入れない
@@ -721,6 +765,7 @@ export function lineHazard(G, l, t, lc) {
   const K = LINES[l.kind];
   const m = { thunder: 1, coast: 1, snow: 1 };
   for (const h of l.hazards) {
+    if (h === 'anchor' || !HAZARD[h]) continue;
     if (h === 'snow' && seasonOf(t) !== 3) continue;
     let k = HAZARD[h].k;
     for (const [o, d] of Object.entries(LINE_OPTS)) if (d.hazard === h && optOn(l, o, t)) k = 1 + (k - 1) * d.k;
@@ -1879,7 +1924,7 @@ function linkWhy(G, n, t, only = null) {
     }
     const down = c.lines.find((l) => l.readyAt <= t && lineCircuits(l, t) <= 0);
     if (down) {
-      out.push({ k: 'lineDown', line: down.id, h: Math.max(0, down.downUntil - t) });
+      out.push({ k: 'lineDown', line: down.id, h: Math.max(0, lineDownUntil(down, t) - t) });
       continue;
     }
     const work = c.lines.filter((l) => l.readyAt > t);
@@ -2034,12 +2079,14 @@ export const INCIDENTS = {
   catenary: { q: ['Q21', 'Q22', 'Q23'], title: '電鉄の架線で短絡と火災', units: ['denken3-denryoku-U09', 'denken3-kikai-U01', 'denken3-kikai-U05'] }, // 1.10.4
   arcBack: { q: ['Q24', 'Q25', 'Q26'], title: '水銀整流器の逆弧', units: ['denken3-kikai-U05', 'denken2-kikai-U05', 'transmission-1-U11'] }, // 1.13.0
   commFail: { q: ['Q27', 'Q28', 'Q29'], title: '転流失敗', units: ['transmission-1-U11', 'transmission-1-U12', 'denken2-kikai-U05'] }, // 1.14.0
+  cableCut: { q: ['Q30', 'Q31', 'Q32'], title: '海底ケーブルの損傷', units: ['transmission-1-U03', 'denken2-denryoku-U07', 'denken3-denryoku-U07'] }, // 1.14.1
 };
-// 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : {});
+// 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
+const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
+export const CABLE_CUT_WHY = '海底ケーブルが船の錨や漁具に引っかけられて傷ついた。海の底の修理は、場所を探してケーブル船で引き揚げるので長くかかる';
 export const MAX_INCIDENTS = 3;
 const qid = (q) => `${L.GRID_SUBJECT}-${q}`;
 // 事故を対処待ちに入れる。問題データに問題がなければ入れない（標準の被害のまま）
@@ -2194,6 +2241,21 @@ export function resolveIncident(G, id, correct) {
         x.downWhy = '転流失敗';
       }
       ok('交流の電圧低下を検知して点弧角を素早く制御し、その日の転流失敗による停止をなくした。', '回復の制御が遅れ、変換器が 6 時間止まった。');
+      break;
+    case 'cableCut':
+      // 1.14.1 海底ケーブルの損傷：標準 30 日、正解 20 日、誤答 30 日＋修理費 1.5 倍
+      if (correct && x) {
+        const until = inc.at + 24 * CABLE_CUT_OK_DAYS;
+        if (inc.line) {
+          const item = (x.cDown || []).find((d) => d.id === inc.cDownId) || [...(x.cDown || [])].reverse().find((d) => d.cause === 'anchor');
+          if (item) item.until = until;
+        } else if (inc.hvdc) {
+          x.downUntil = until;
+        }
+      } else if (!correct && inc.cost) {
+        recordRepair(G, inc.cost * 0.5);
+      }
+      ok('修理の船を早く手配でき、止まる日数が 20 日に縮んだ。', '手配が遅れて 30 日止まり、修理費が 1.5 倍かかった。');
       break;
     default:
       text = '';
@@ -2648,14 +2710,36 @@ function failures(G, lc, prev) {
     p._fail = { dur, cost };
   }
   for (const l of G.lines) {
+    if (l.cDown?.length) l.cDown = l.cDown.filter((x) => (x?.until ?? x) > t);
     if (l.hzTrip || l.readyAt > t || lineCircuits(l, t) <= 0) continue;
+    // 1.14.1 海底ケーブルの損傷（交流のケーブル部分。鉄塔の海峡線は対象外）：1回線だけ 30 日止まる
+    if (l.cableKm > 0) {
+      const cutRate = cableCutRate(l, t);
+      if (cutRate > 0 && rnd(G) < cutRate / 24) {
+        if (shielded()) continue;
+        const dur = 24 * CABLE_CUT_DAYS;
+        const cost = cableRepairCost(l, false);
+        const cDownId = `D${G.nextId++}`;
+        (l.cDown ||= []).push({ id: cDownId, until: t + dur, cause: 'anchor' });
+        l.downCause = 'anchor';
+        recordRepair(G, cost);
+        G.acc.fails++;
+        const rem = lineCircuits(l, t);
+        const name = lineName(G, l);
+        const what = `${name}の海底ケーブルが船の錨や漁具で傷つき、${rem > 0 ? `1回線が止まった（残りの${rem}回線で送電中）` : '止まった（全回線停止）'}。`;
+        const inc = raise(G, lc, 'cableCut', { line: l.id, cDownId, dur, cost, what, cool: 6 });
+        if (!inc) addReport(G, { title: `${name}の海底ケーブル損傷`, what: `${what}修理に ${CABLE_CUT_DAYS}日。`, why: CABLE_CUT_WHY, units: INCIDENTS.cableCut.units });
+        note(G, `${name}の海底ケーブルが損傷（${CABLE_CUT_DAYS}日停止）`);
+        continue;
+      }
+    }
     const hz = lineHazard(G, l, t, lc);
     if (rnd(G) >= hz.perDay / 24) continue;
     if (shielded()) continue;
     const cause = pickWeighted(G, [['other', 1], ['thunder', hz.m.thunder - 1], ['coast', hz.m.coast - 1], ['snow', hz.m.snow - 1]]);
     const dur = Math.round((12 + 36 * rnd(G)) * prot * (optOn(l, 'petersen', t) && cause === 'other' ? LINE_OPTS.petersen.k : 1));
     const cost = repairCost(l);
-    const circuit = l.n - (l.c1Until > t ? 1 : 0) >= 2; // 2回線以上あれば、止まるのは1回線
+    const circuit = lineCircuits(l, t) >= 2; // 2回線以上あれば、止まるのは1回線
     if (circuit) l.c1Until = t + dur;
     else l.downUntil = t + dur;
     l.downCause = cause; // 1.8.2 詳細の見出しの絵（雷・塩害・雪・そのほか）
@@ -2773,6 +2857,25 @@ function failures(G, lc, prev) {
   }
   for (const h of G.hvdcs || []) {
     if (h.readyAt > t || h.downUntil > t) continue;
+    // 1.14.1 海底ケーブルの損傷（直流のケーブル部分）：その直流線が 30 日止まる
+    if (h.cableKm > 0) {
+      const cutRate = cableCutRate(h, t);
+      if (cutRate > 0 && rnd(G) < cutRate / 24) {
+        if (shielded()) continue;
+        const dur = 24 * CABLE_CUT_DAYS;
+        const cost = cableRepairCost(h, true);
+        h.downUntil = t + dur;
+        h.downWhy = '海底ケーブル損傷';
+        recordRepair(G, cost);
+        G.acc.fails++;
+        const name = hvdcName(G, h);
+        const what = `${name}の海底ケーブルが船の錨や漁具で傷つき、止まった。`;
+        const inc = raise(G, lc, 'cableCut', { hvdc: h.id, dur, cost, what, cool: 6 });
+        if (!inc) addReport(G, { title: `${name}の海底ケーブル損傷`, what: `${what}修理に ${CABLE_CUT_DAYS}日。`, why: CABLE_CUT_WHY, units: INCIDENTS.cableCut.units });
+        note(G, `${name}の海底ケーブルが損傷（${CABLE_CUT_DAYS}日停止）`);
+        continue;
+      }
+    }
     const age = Math.max(0, (t - h.builtAt) / (24 * YEAR_DAYS));
     const rate = HVDC.fail * (1 + 0.1 * age) * (h.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, HVDC.perf)) * (G.maint === 'defer' ? 2.5 : 1);
     if (rnd(G) >= rate / 24) continue;
@@ -4070,7 +4173,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (gc) return gc;
   for (const o of Object.keys(opts)) {
     if (!opts[o]) continue;
-    if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: '分路リアクトルは海底ケーブルのある交流の線だけ' };
+    if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: `${LINE_OPTS[o].name}は海底ケーブルのある交流の線だけ` };
     const og = gateCheck(lc, LINE_OPTS[o].gates, !!LINE_OPTS[o].masteredGate);
     if (og) return og;
     const no = optBlocked(lc, o);
@@ -4081,6 +4184,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (connected(G, a, b, !!K.dc, { sideA: sA, sideB: sB })) return { ok: false, why: 'この2地点は、すでに線でつながっている（回線を増やすなら、今ある線を増設する）' };
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
+  if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
   const proto = st === 'proto';
   const nOpts = Object.values(opts).filter(Boolean).length;
   // 1.10.0 海峡・1.14.0 海底ケーブル：海の上の部分は 1 km あたり陸の 10 倍
@@ -4107,7 +4211,7 @@ export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);
   if (!q.ok) return q;
   if (LINES[spec.kind].dc) G.buffs.dcDiscount = false;
-  const l = { id: `W${G.nextId++}`, a: spec.a, b: spec.b, kind: spec.kind, route: spec.route || 'direct', km: q.km, hazards: q.hazards, opts: { ...(spec.opts || {}) }, n: 1, cost: q.base, unit: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, c1Until: 0, graceUntil: 0, overH: 0, saltUntil: 0, done: false };
+  const l = { id: `W${G.nextId++}`, a: spec.a, b: spec.b, kind: spec.kind, route: spec.route || 'direct', km: q.km, hazards: q.hazards, opts: { ...(spec.opts || {}) }, n: 1, cost: q.base, unit: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, c1Until: 0, cDown: [], graceUntil: 0, overH: 0, saltUntil: 0, done: false };
   if (q.sideA) l.sideA = q.sideA;
   if (q.sideB) l.sideB = q.sideB;
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
@@ -4250,7 +4354,7 @@ export function quoteLineOpt(G, lc, id, o) {
   if (!l || !O) return { ok: false, why: '線と対策を選ぶ' };
   const K = LINES[l.kind];
   if (K.dc) return { ok: false, why: '直流の配電線には付けられない' };
-  if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: '分路リアクトルは海底ケーブルのある交流の線だけ' };
+  if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある交流の線だけ` };
   if (l.opts[o]) return { ok: false, why: l.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
@@ -4336,7 +4440,7 @@ export function hvdcSiteAllows(G, siteId) {
   if (modeOf(G) === 'history' && isJapan(G) && !HVDC_HISTORY.includes(siteId)) return false;
   return freeConverterSiteOk(G, siteId);
 }
-export function quoteHvdc(G, lc, { a, b, kw }) {
+export function quoteHvdc(G, lc, { a, b, kw, opts = {} }) {
   const A = nodeOf(G, a), B = nodeOf(G, b);
   if (!A || !B || a === b || !HVDC_SIZES.includes(kw)) return { ok: false, why: '2つの地点と容量を選ぶ' };
   for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
@@ -4366,10 +4470,21 @@ export function quoteHvdc(G, lc, { a, b, kw }) {
     cableKm = isJapan(G) ? seaDist(a, b) : null;
     if (cableKm == null) return { ok: false, why: CABLE_TOO_LONG, sea: true };
   }
+  for (const o of Object.keys(opts || {})) {
+    if (!opts[o]) continue;
+    const O = LINE_OPTS[o];
+    if (!O || o !== 'bury') return { ok: false, why: '直流の線に付けられない対策' };
+    if (O.cableOnly && !(cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある線だけ` };
+    const og = gateCheck(lc, O.gates, !!O.masteredGate);
+    if (og) return og;
+    const no = optBlocked(lc, o);
+    if (no) return no;
+  }
   const proto = st === 'proto';
+  const nOpts = Object.values(opts || {}).filter(Boolean).length;
   const convCost = hvdcConvCost(kw);
   const landKm = Math.max(0, r.km - cableKm);
-  const lineCost = HVDC.lineCost * (landKm + HVDC_CABLE_K * cableKm);
+  const lineCost = HVDC.lineCost * (landKm + HVDC_CABLE_K * cableKm + r.km * OPT_K * nOpts);
   const base = Math.max(50, Math.round((convCost + lineCost) * (proto ? 3 : 1)));
   const hours = buildHours(HVDC.build + 12 + Math.min(228, r.km), lc, HVDC.perf, G);
   const loss = hvdcLoss({ km: r.km }, kw);
@@ -4378,11 +4493,42 @@ export function quoteHvdc(G, lc, { a, b, kw }) {
 export function buildHvdc(G, lc, spec) {
   const q = quoteHvdc(G, lc, spec);
   if (!q.ok) return q;
-  const h = { id: `X${G.nextId++}`, a: spec.a, b: spec.b, kw: spec.kw, route: 'direct', km: q.km, cableKm: q.cableKm, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, done: false };
+  const opts = Object.fromEntries(Object.entries(spec.opts || {}).filter(([, v]) => v));
+  const h = { id: `X${G.nextId++}`, a: spec.a, b: spec.b, kw: spec.kw, route: 'direct', km: q.km, cableKm: q.cableKm, opts, optAt: {}, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, done: false };
   (G.hvdcs ||= []).push(h);
   (G.hvdcCtrl ||= {})[h.id] = { dir: 'a2b', kw: 0 };
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, hvdc: h };
+}
+export function hvdcOptChoices(G, lc, id) {
+  const h = (G.hvdcs || []).find((x) => x.id === id);
+  if (!h || !(h.cableKm > 0) || h.opts?.bury) return [];
+  return [{ key: 'bury', name: LINE_OPTS.bury.name, q: quoteHvdcOpt(G, lc, id, 'bury') }];
+}
+export function quoteHvdcOpt(G, lc, id, o = 'bury') {
+  const h = (G.hvdcs || []).find((x) => x.id === id);
+  const O = LINE_OPTS[o];
+  if (!h || !O || o !== 'bury') return { ok: false, why: '直流線と対策を選ぶ' };
+  if (!(h.cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある線だけ` };
+  if (h.opts?.[o]) return { ok: false, why: h.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
+  const gc = gateCheck(lc, O.gates, !!O.masteredGate);
+  if (gc) return gc;
+  const no = optBlocked(lc, o);
+  if (no) return no;
+  const proto = eraStatus(lc, HVDC.era) === 'proto';
+  const one = HVDC.lineCost * h.km * OPT_K * (proto ? 3 : 1);
+  const base = Math.max(50, Math.round(one * RETRO_K));
+  const hours = buildHours(12 + Math.min(228, h.km), lc, 'cable', G);
+  return { ok: true, cost: coinOf(base), base, hours, hvdc: h, opt: o, readyAt: Math.max(h.readyAt, G.t + hours) };
+}
+export function addHvdcOpt(G, lc, id, o = 'bury') {
+  const q = quoteHvdcOpt(G, lc, id, o);
+  if (!q.ok) return q;
+  const h = q.hvdc;
+  h.opts = { ...(h.opts || {}), [o]: true };
+  h.optAt = { ...(h.optAt || {}), [o]: q.readyAt };
+  h.cost += q.base;
+  return q;
 }
 export function setHvdcPlan(G, id, { dir, kw }) {
   const h = (G.hvdcs || []).find((x) => x.id === id);

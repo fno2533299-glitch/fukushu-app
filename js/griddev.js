@@ -229,6 +229,29 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
     } else {
       info.what = `交流の電圧低下で他励式の変換器が転流失敗した（${tag}）。`;
     }
+  } else if (key === 'cableCut') {
+    const l = G.lines.find((x) => x.cableKm > 0 && !x.hzTrip && x.readyAt <= t && Gm.lineCircuits(x, t) > 0);
+    const h = !l ? (G.hvdcs || []).find((x) => x.cableKm > 0 && x.readyAt <= t && x.downUntil <= t) : null;
+    const dur = 24 * Gm.CABLE_CUT_DAYS;
+    if (l) {
+      const cost = Gm.cableRepairCost(l, false);
+      const cDownId = `D${G.nextId++}`;
+      (l.cDown ||= []).push({ id: cDownId, until: t + dur, cause: 'anchor' });
+      l.downCause = 'anchor';
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      const rem = Gm.lineCircuits(l, t);
+      Object.assign(info, { line: l.id, cDownId, dur, cost, what: `${Gm.lineName(G, l)}の海底ケーブルが船の錨や漁具で傷つき、${rem > 0 ? `1回線が止まった（${tag}・残りの${rem}回線で送電中）` : `止まった（${tag}）`}。` });
+    } else if (h) {
+      const cost = Gm.cableRepairCost(h, true);
+      h.downUntil = t + dur;
+      h.downWhy = '海底ケーブル損傷';
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      Object.assign(info, { hvdc: h.id, dur, cost, what: `${Gm.hvdcName(G, h)}の海底ケーブルが船の錨や漁具で傷つき、止まった（${tag}）。` });
+    } else {
+      info.what = `海底ケーブルが船の錨や漁具で傷つき、止まった（${tag}）。`;
+    }
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';
