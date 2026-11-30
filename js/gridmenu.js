@@ -136,14 +136,23 @@ export function branchItems(g, lc, sel, k) {
 export const MENU = { btn: 48, gap: 8, minGap: 2, labelW: 84, off: 30, margin: 8, colGap: 12 };
 export const colWidth = (m = MENU) => m.btn + 6 + m.labelW;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// 縦に並べる：yStart から下に count 個（はみ出すときは上へずらし、それでも入らなければ間を詰める）
+function stackFrom(yStart, count, h, m) {
+  if (count <= 0) return [];
+  const avail = h - 2 * m.margin;
+  let gap = m.gap;
+  if (count > 1 && count * m.btn + (count - 1) * gap > avail) gap = Math.max(m.minGap, (avail - count * m.btn) / (count - 1));
+  const H = count * m.btn + (count - 1) * gap;
+  const y0 = H > avail ? m.margin : clamp(yStart, m.margin, h - m.margin - H);
+  return Array.from({ length: count }, (_, i) => y0 + i * (m.btn + gap));
+}
 // 縦に並べる：中心 cy のまわりに n 個。画面の上下からはみ出す分はずらし、それでも入らなければ間を詰める
 function stack(cy, n, h, m) {
   const avail = h - 2 * m.margin;
   let gap = m.gap;
   if (n > 1 && n * m.btn + (n - 1) * gap > avail) gap = Math.max(m.minGap, (avail - n * m.btn) / (n - 1));
   const H = n * m.btn + (n - 1) * gap;
-  const y0 = H > avail ? m.margin : clamp(cy - H / 2, m.margin, h - m.margin - H);
-  return Array.from({ length: n }, (_, i) => y0 + i * (m.btn + gap));
+  return stackFrom(cy - H / 2, n, h, m);
 }
 // 1列を置く。side：'r'（列の左に丸、右に文字）／'l'（列の右に丸、左に文字）
 function column(x0, side, ys, w, m) {
@@ -160,25 +169,26 @@ export function placeMenu(anchor, n, box, m = MENU) {
   const x0 = side === 'r' ? anchor.x + m.off : anchor.x - m.off - W;
   return { anchor, ...column(x0, side, stack(anchor.y, n, box.h, m), box.w, m) };
 }
-// 枝分かれ：メニューの i 番目のボタンから、さらに外側へ。外側に入らなければ地点の反対側、どちらも入らなければ外側に寄せる
+// 枝分かれ：押した項目を一番上に残し、枝（n 個）をその真下に同じ列で並べる（下からはみ出すときは列ごと上へずらす）
 export function placeBranch(menu, i, n, box, m = MENU) {
-  const W = colWidth(m);
-  const from = menu.items[i];
-  const ys = stack(from.cy, n, box.h, m);
-  const out = menu.side === 'r' ? menu.x + W + m.colGap : menu.x - m.colGap - W;
-  const fits = (x) => x >= m.margin && x + W <= box.w - m.margin;
-  if (fits(out)) return { from, ...column(out, menu.side, ys, box.w, m) };
-  const a = menu.anchor;
-  const opp = menu.side === 'r' ? a.x - m.off - W : a.x + m.off;
-  const oside = menu.side === 'r' ? 'l' : 'r';
-  if (fits(opp)) return { from, ...column(opp, oside, ys, box.w, m) };
-  return { from, ...column(out, menu.side, ys, box.w, m) };
+  const ys = stackFrom(menu.items[i].y, 1 + n, box.h, m);
+  const col = column(menu.x, menu.side, ys, box.w, m);
+  return { from: col.items[0], x: col.x, w: col.w, side: col.side, items: col.items.slice(1) };
 }
-// カード（見積もり・詳細）を出す側：選んだ地点と反対の側（上か下）。ys：選んだ地点の y（複数なら平均）
-export function cardSide(ys, h) {
-  if (!ys.length) return 'bottom';
-  const y = ys.reduce((a, b) => a + b, 0) / ys.length;
-  return y > h / 2 ? 'top' : 'bottom';
+// 下から出るシートに選んだ地点が隠れる・端に近いときだけ、見えている部分の真ん中へ平行移動する px 量を返す
+export function panDeltaForSheet(pt, box, sheetH, margin = 36) {
+  if (!pt || !box || !sheetH) return { dx: 0, dy: 0 };
+  const visH = box.h - sheetH;
+  if (visH < 72) return { dx: 0, dy: 0 };
+  const padY = Math.min(margin, visH * 0.22);
+  const padX = Math.min(margin, box.w * 0.2);
+  const inY = pt.y >= padY && pt.y <= visH - padY;
+  const inX = pt.x >= padX && pt.x <= box.w - padX;
+  if (inX && inY) return { dx: 0, dy: 0 };
+  return {
+    dx: inX ? 0 : Math.round(box.w / 2 - pt.x),
+    dy: inY ? 0 : Math.round(visH / 2 - pt.y),
+  };
 }
 
 // ---- 地点名の改行（1.6.0。Gemini の UIレビュー 7番）----

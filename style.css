@@ -685,9 +685,9 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 /* 1.7.3：日本列島の海岸線・地形・湖・川・県境・周波数の境目・田畑・林・市街地は canvas（js/mapcanvas.js の STYLE に線の太さ・点線・薄さ。色はここの CSS 変数を読む） */
 .gmap .ghzlabel { font-size: 8px; fill: var(--muted); opacity: .8; paint-order: stroke; stroke: var(--sea); stroke-width: 3px; }
 /* 1.7.2：動かしている間のメニューの隠し方は gridui.js の hideMenu（メニューの要素の style だけ。.gscreen のクラスは変えない） */
-.gzoombtns { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: flex; gap: 6px; }
+.gzoombtns { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: flex; gap: 6px; transition: opacity .15s; }
 .gzoombtns .btn { margin: 0; min-height: 44px; min-width: 44px; padding: 4px 10px; background: var(--card); opacity: .92; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
-.building .gzoombtns { visibility: hidden; }
+.building .gzoombtns, .gsheet-on .gzoombtns { opacity: 0; pointer-events: none; visibility: hidden; }
 /* ---- 1.6.2 地形（見た目だけ）：陸の色に土の色を混ぜ、高いほど濃く。等高線の線は引かない。川は水色の細い線、県境は灰色の細かい点線 ---- */
 :root { --gtint: #9c8a5c; --gt1: #f2eee1; --gt2: #e5dcc4; --gt3: #d3c6a5; }
 @media (prefers-color-scheme: dark) { :root { --gtint: #b3a57e; --gt1: #34363a; --gt2: #3e3e3d; --gt3: #4a4842; } }
@@ -695,7 +695,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
   :root { --gt1: color-mix(in srgb, var(--land), var(--gtint) 13%); --gt2: color-mix(in srgb, var(--land), var(--gtint) 27%); --gt3: color-mix(in srgb, var(--land), var(--gtint) 44%); }
 }
 .gmap .gpref { font-size: 8px; text-anchor: middle; fill: var(--muted); opacity: .75; paint-order: stroke; stroke: var(--land); stroke-width: 2.5px; stroke-linejoin: round; }
-.gterkey { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; }
+.gterkey { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; transition: opacity .15s; }
 .gterkey .btn { margin: 0; min-height: 44px; min-width: 44px; padding: 4px 10px; background: var(--card); opacity: .92; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
 .gterbox { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 10px; background: var(--card); opacity: .94; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); font-size: 0.72rem; line-height: 1.3; }
 .gterbox span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -703,7 +703,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gterbox i.k0 { background: var(--land); } .gterbox i.k1 { background: var(--gt1); } .gterbox i.k2 { background: var(--gt2); } .gterbox i.k3 { background: var(--gt3); }
 .gterbox i.kr { height: 0; border: 0; border-top: 2px solid var(--griver); border-radius: 0; }
 .gterbox i.kp { height: 0; border: 0; border-top: 2px dotted var(--muted); border-radius: 0; opacity: .7; }
-.building .gterkey { visibility: hidden; }
+.building .gterkey, .gsheet-on .gterkey { opacity: 0; pointer-events: none; visibility: hidden; }
 /* 1.6.3 水系（地球地図日本）と拡大したときの景色。景色は淡く、町・線・状態の色（青・茶・緑・黄・赤）より目立たないように */
 :root {
   --glake: #d3e4f2; --gfa: #e9efd6; --gfb: #f1ead2; --gfc: #e3ecd9;
@@ -751,16 +751,57 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gdbtn.on::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
 .gbadge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: #fff; font-size: 0.68rem; font-style: normal; font-weight: 700; line-height: 18px; text-align: center; }
 .gbadge.ng { background: var(--ng); }
-.gpanel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; max-height: 58%; display: flex; flex-direction: column; background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .18); transform: translateY(105%); visibility: hidden; transition: transform .22s ease-out, visibility 0s linear .22s; }
-.gpanel.open { transform: none; visibility: visible; transition: transform .22s ease-out; }
-.gpin { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 16px; font-size: 0.95rem; }
-.gphead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card); padding: 8px 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
-.gphead h2 { margin: 0; font-size: 1rem; min-width: 0; }
-.gphead .btn { margin: 0; min-height: 44px; flex: none; }
-.gpin h3 { font-size: 0.85rem; color: var(--muted); margin: 14px 0 2px; }
-.gpin .gitem .btn, .gpin .btn.small { min-height: 44px; }
-.gpin .gchart { margin-top: 2px; max-height: 200px; }
-.gpin .gev { padding: 0; }
+/* ---- 1.14.2 共通の下シート（詳細・建設カード・場所を選ぶ帯・下のボタンのパネル） ---- */
+.gbsheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; width: 100%; max-width: 560px; margin: 0 auto; max-height: calc(100% - 8px); display: flex; flex-direction: column; background: var(--card); border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .18); transform: translateY(110%); visibility: hidden; pointer-events: none; transition: transform .25s ease, height .25s ease, visibility 0s linear .25s; }
+.gbsheet.open { transform: none; visibility: visible; pointer-events: auto; transition: transform .25s ease, height .25s ease; }
+.gbsheet.drag { transition: none; }
+.gsgrab { flex: none; height: 22px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+.gsgrab i { width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
+.gbsheet.auto .gsgrab i { width: 32px; opacity: .7; }
+.gsbody { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 16px; font-size: 0.94rem; }
+.gphead, .gshead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card); padding: 6px 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.gphead h2, .gshead h2 { margin: 0; font-size: 1.05rem; min-width: 0; line-height: 1.3; }
+.gshead h2 small { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.gphead .btn, .gshead .btn { margin: 0; min-height: 44px; flex: none; }
+.gsbody h3 { font-size: 0.85rem; color: var(--muted); margin: 12px 0 3px; }
+.gsbody .gitem .btn, .gsbody .btn.small { min-height: 44px; }
+.gsbody .gchart { margin-top: 2px; max-height: 200px; }
+.gsbody .gev { padding: 0; }
+.gsbody .gquote { margin-top: 6px; }
+.gsbody .gquote b { font-size: 1rem; }
+.gssub { font-size: 0.8rem; color: var(--muted); margin: 2px 0 8px; line-height: 1.45; }
+.gchips-d { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.gschip { font-size: 0.8rem; border-radius: 999px; padding: 3px 10px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
+.gschip b { font-weight: 700; }
+.gschip.ng { background: var(--ng-bg); border-color: color-mix(in srgb, var(--ng) 35%, transparent); color: var(--ng); }
+.gschip.ok { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 35%, transparent); color: var(--ok); }
+.gschip.warn { background: var(--idk-bg); border-color: color-mix(in srgb, var(--idk) 35%, transparent); color: var(--idk); }
+.gsalert { background: var(--ng-bg); border: 1px solid color-mix(in srgb, var(--ng) 38%, transparent); border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 0.86rem; line-height: 1.5; }
+.gsalert p { margin: 0 0 8px; }
+.gsalert p:last-child { margin-bottom: 0; }
+.gsalert .btn { min-height: 44px; }
+.gsalert.warn { background: var(--idk-bg); border-color: color-mix(in srgb, var(--idk) 38%, transparent); }
+.gsalert.info { background: color-mix(in srgb, var(--primary) 10%, var(--card)); border-color: color-mix(in srgb, var(--primary) 35%, transparent); }
+.gsrow2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.gsrow2 .btn { flex: 1 1 0; min-width: 120px; min-height: 44px; margin: 0; }
+.gsrow2 .btn small { display: block; font-weight: 500; font-size: 0.72rem; color: var(--muted); }
+details.gdsec { border-top: 1px solid var(--line); }
+details.gdsec summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 2px; font-weight: 700; font-size: 0.92rem; cursor: pointer; }
+details.gdsec summary::-webkit-details-marker { display: none; }
+details.gdsec summary .v { margin-left: auto; font-weight: 500; font-size: 0.8rem; color: var(--muted); }
+details.gdsec summary::after { content: "›"; font-size: 1.2rem; color: var(--muted); transition: transform .15s; margin-left: 4px; }
+details.gdsec[open] summary::after { transform: rotate(90deg); }
+details.gdsec .in { padding: 0 2px 12px; font-size: 0.88rem; line-height: 1.6; }
+details.gdsec.gsperf { border-top: 0; }
+details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding: 6px 2px; min-height: 40px; }
+.gscost { font-size: 0.98rem; margin: 8px 0 4px; }
+.gscost b { font-size: 1.15rem; }
+.gswarn { font-size: 0.82rem; color: var(--idk); background: var(--idk-bg); border-radius: 10px; padding: 8px 10px; margin: 6px 0; line-height: 1.5; }
+.gspick { display: flex; align-items: center; gap: 10px; padding: 2px 0 4px; }
+.gspick .tx { flex: 1; min-width: 0; font-size: 0.88rem; line-height: 1.45; }
+.gspick .tx b { font-size: 0.95rem; display: block; }
+.gspick .btn { flex: none; min-height: 44px; margin: 0; }
+.gspick .link { padding: 0 2px; min-height: 0; font-size: inherit; }
 .gyears { display: flex; align-items: flex-end; gap: 6px; height: 78px; margin: 6px 0 2px; }
 .gyb { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
 .gyb i { display: block; width: 70%; background: var(--ok); border-radius: 3px 3px 0 0; }
@@ -770,7 +811,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gdevbox { border: 1px dashed #b3261e; border-radius: 10px; padding: 2px 10px 8px; margin-top: 12px; }
 /* 建設のパネル */
 .gbitem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; background: none; border: 0; border-top: 1px solid var(--line); padding: 6px 0; text-align: left; }
-.gpin h3 + .gbitem { border-top: 0; }
+.gsbody h3 + .gbitem { border-top: 0; }
 .gbitem .gbtx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.4; }
 .gbitem small { color: var(--muted); font-size: 0.78rem; }
 .gbitem .go { color: var(--primary); flex: none; width: 1em; }
@@ -778,19 +819,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gbitem.locked small { color: var(--idk); }
 .gwhy { padding: 0 0 8px 58px; }
 .gline-ic svg { padding: 2px; }
-/* 建設モード：上の帯・光る地点・仮の線・下のカード */
-.gbuildbar { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 2; display: none; align-items: center; justify-content: space-between; gap: 8px; background: var(--text); color: var(--bg); border-radius: 12px; padding: 4px 6px 4px 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
-.building .gbuildbar { display: flex; }
-.gbuildbar p { margin: 0; display: flex; flex-direction: column; line-height: 1.35; font-size: 0.86rem; min-width: 0; }
-.gbuildbar small { font-size: 0.72rem; opacity: .8; }
-.gbuildbar .gbcount { opacity: 1; }
-.gbuildbar .link { color: inherit; text-decoration: underline; font-size: inherit; padding: 0 2px; min-height: 0; }
-.gbuildbar .btn { margin: 0; min-height: 44px; flex: none; background: transparent; color: inherit; border-color: currentColor; }
-.gbcard { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; max-height: 64%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, .22); display: none; font-size: 0.92rem; }
-.gbcard.open { display: block; }
-.gbch { margin: 0 0 2px; }
-.gbcard .gquote { margin-top: 6px; }
-.gbcard .gquote b { font-size: 1rem; }
+/* 建設モード・大きさ・ルート・対策 */
 .gsizes .btn { flex: 0 1 auto; padding: 4px 10px; }
 .groute .btn { flex: 1 1 0; flex-direction: column; gap: 0; line-height: 1.3; padding: 4px 6px; }
 .groute .btn small { font-size: 0.7rem; }
@@ -812,10 +841,10 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gmap .gselring { fill: var(--primary); fill-opacity: .14; stroke: var(--primary); stroke-width: 2.4; }
 .gmap .gtemp { stroke: var(--primary); stroke-width: 3; stroke-dasharray: 6 5; stroke-linecap: round; }
 .gmap .glabel.gwork { fill: var(--idk); font-weight: 700; }
-.gpin select, .gbcard select { min-height: 40px; max-width: 64%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 16px; margin-left: auto; }
-.gpin .row input + span small { display: block; line-height: 1.5; }
+.gsbody select { min-height: 40px; max-width: 64%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 16px; margin-left: auto; }
+.gsbody .row input + span small { display: block; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
-  .gpanel, .gpanel.open { transition: none; }
+  .gbsheet, .gbsheet.open, .gbsheet .gdband, details.gdsec summary::after { transition: none; }
   .gmap .gpulse { animation: none; opacity: .5; }
 }
 
@@ -865,17 +894,8 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gmenu.enter .gmlines, .gmenu.benter .gmlines line.b { animation: gfade .18s ease-out both; }
 @keyframes gmin { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes gfade { from { opacity: 0; } to { opacity: .75; } }
-/* 詳細：地図に重ねる半透明のカード（地点と反対の側） */
-.gdetail { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3; display: none; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; font-size: 0.9rem; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 88%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 4px 18px rgba(0, 0, 0, .22); }
-.gdetail.open { display: block; animation: gfade2 .18s ease-out; }
-/* 1.8.1：見出しは sticky なので、透けると本文と重なる。カードと同じ半透明の色＋ぼかしを付け、カードの端まで広げる */
-.gdetail .gphead { z-index: 4; margin: 0 -12px 4px; padding: 8px 12px 6px; background: color-mix(in srgb, var(--card) 94%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.gdetail h3 { font-size: 0.85rem; color: var(--muted); margin: 10px 0 2px; }
-.gdetail .btn.small { min-height: 44px; }
-@keyframes gfade2 { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.gdetail.top, .gbcard.top { box-shadow: 0 4px 18px rgba(0, 0, 0, .22); }
 @media (prefers-reduced-motion: reduce) {
-  .gmenu.enter .gmi, .gmenu.benter .gmi.sub, .gmenu.enter .gmlines, .gmenu.benter .gmlines line.b, .gdetail.open { animation: none; }
+  .gmenu.enter .gmi, .gmenu.benter .gmi.sub, .gmenu.enter .gmlines, .gmenu.benter .gmlines line.b { animation: none; }
 }
 
 /* ---- 1.5.2 したことの表示：上の帯のすぐ下（中央）の短い帯・コインの減り・地図の上の印 ---- */
@@ -1042,6 +1062,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 
 /* ---- 1.5.3 小さなグラフ（高さ 40px。押すと需給） ---- */
 .gmini { flex: none; display: flex; align-items: stretch; gap: 6px; width: auto; margin: 5px 8px 0; padding: 0 0 0 4px; height: 56px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; text-align: left; }
+.gsheet-on .gmini { display: none; }
 .gmplot { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .gmsvg { display: block; width: 100%; height: 40px; }
 /* 1.6.1 色見本（1行。色は需給のパネルと同じ） */
@@ -1209,11 +1230,11 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 @keyframes gpopd { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .gdecor.gpopd { animation: none; } }
 
-/* 1.8.2 詳細の見出しの絵の帯（スクロールで流れ、名前と「閉じる」の行だけが上に残る） */
-.gdetail .gdband { display: block; width: calc(100% + 24px); margin: 0 -12px; height: 72px; padding: 0; border: 0; background: var(--sea); position: relative; overflow: hidden; cursor: zoom-in; border-radius: 14px 14px 0 0; }
-.gdetail .gdband img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; }
-.gdetail .gdband::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: linear-gradient(transparent, color-mix(in srgb, var(--card) 88%, transparent)); pointer-events: none; }
-.gdetail.hasband .gphead { padding-top: 4px; }
+/* 1.8.2・1.14.2 詳細の見出しの絵の帯（半分のときは低く 64px、ほぼ全体では高く 112px） */
+.gbsheet .gdband { display: block; width: calc(100% + 32px); margin: 0 -16px 4px; height: 64px; padding: 0; border: 0; background: var(--sea); position: relative; overflow: hidden; cursor: zoom-in; transition: height .22s ease; }
+.gbsheet.full .gdband { height: 112px; }
+.gbsheet .gdband img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; }
+.gbsheet .gdband::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
 /* 1.8.2 絵を大きく見る・絵のアルバム */
 .goverlay.gview .gviewin { width: 100%; max-width: 520px; background: var(--card); border-radius: 16px; padding: 12px; text-align: center; }
 .goverlay.gview img { display: block; width: 100%; height: auto; max-height: 64vh; object-fit: contain; border-radius: 10px; background: #000; }
