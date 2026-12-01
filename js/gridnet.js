@@ -1,0 +1,1406 @@
+// 動く系統の計算（1.14.5 で grid.js から分けた）：設備の状態・需要・使用制限・分割地点・系統の形（潮流）・いま何が起きているか
+// 画面や保存に依存しない。外からは grid.js（入口）を通して使う
+
+import {
+  convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
+  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
+} from './griddata.js';
+import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
+import { perfNow } from './gridbuild.js';
+
+// ---- 設備の状態 ----
+export const P = (p) => PLANTS[p.type];
+// 1.12.0 原子力の定期検査：選んだ季節（初期値 0＝春）の最初の 84 日間停止（修理費なし）
+export function nucInspecting(p, t) {
+  if (p?.type !== 'nuclear' || p.readyAt > t) return false;
+  const s = p.inspectSeason ?? 0;
+  if (seasonOf(t) !== s) return false;
+  const dayInSeason = Math.floor((t % (24 * SEASON_DAYS)) / 24);
+  return dayInSeason < NUC_INSPECT_DAYS;
+}
+export function nucInspectUntil(p, t) {
+  if (!nucInspecting(p, t)) return 0;
+  const seasonStart = Math.floor(t / (24 * SEASON_DAYS)) * 24 * SEASON_DAYS;
+  return seasonStart + 24 * NUC_INSPECT_DAYS;
+}
+export function setInspectSeason(G, plantId, season) {
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p || p.type !== 'nuclear') return { ok: false, why: '原子力発電所ではない' };
+  const s = Number(season);
+  if (!(s >= 0 && s <= 3 && Number.isInteger(s))) return { ok: false, why: '季節を選ぶ' };
+  if (nucInspecting(p, G.t)) return { ok: false, why: '定期検査の途中は時期を変えられない' };
+  p.inspectSeason = s;
+  return { ok: true, plant: p, season: s };
+}
+export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t);
+// 1.8.2：性能は perfNow（学習で決まる性能 ×（1 ＋ 研究開発の段 × 0.04）。1 を超えない）。G がなければ学習の分だけ
+export function plantEff(p, lc, G = null) {
+  const [lo, hi] = P(p).eff;
+  return p.proto ? lo : lo + (hi - lo) * perfNow(G, lc, P(p).perf);
+}
+export function pumpedEff(p, lc = null, G = null) {
+  if (!lc) return 0.7;
+  const [lo, hi] = PUMPED_EFF;
+  return p?.proto ? lo : lo + (hi - lo) * perfNow(G, lc, 'pumped');
+}
+export function flowFactor(G, t) {
+  const drought = evOn(G, 'drought', t);
+  return [1.3, 1.0, 0.9, 0.6][seasonOf(t)] * (drought ? (drought.eased ? 0.55 : 0.4) : 1);
+}
+// この1時間に出せる最大（水力は流量しだい。調整池式は池の水まで。揚水は池の水×往復効率）。1.10.0 周波数をそろえる工事の間は 8 割まで
+export function capNow(G, p, t, forCommit = false, lc = null) {
+  return capRaw(G, p, t, forCommit, lc) * (p.convUntil > t ? HZCONV.capK : 1);
+}
+function capRaw(G, p, t, forCommit, lc = null) {
+  if (!P(p).ac || P(p).coal) return p.kw;
+  if (p.type === 'pumped') {
+    const eff = pumpedEff(p, lc, G);
+    return Math.min(p.kw, (p.store || 0) * eff);
+  }
+  const f = flowFactor(G, t);
+  if (p.type === 'ror') return p.kw * Math.min(1, f);
+  if (p.type === 'dam') {
+    const inflow = p.kw * f * 0.4;
+    return Math.min(p.kw, (forCommit ? p.store / 10 : p.store) + inflow);
+  }
+  const inflow = p.kw * f * (POND_HOURS / 24);
+  return Math.min(p.kw, (forCommit ? p.store / 2 : p.store) + inflow);
+}
+export const evOn = (G, key, t = G.t) => G.events.find((e) => e.key === key && e.until > t) || null;
+export function fuelObj(G, fuel = 'coal') {
+  const fk = fuel || 'coal';
+  const F = FUELS[fk] || FUELS.coal;
+  if (G?.fuel?.[fk] && typeof G.fuel[fk] === 'object') return G.fuel[fk];
+  if (fk === 'coal' && typeof G?.fuel?.contract === 'number') return G.fuel;
+  return { base: F.base, contract: F.base, spot: F.base * 0.85 };
+}
+export function fuelPrice(G, t = G.t, siteId = null, fuel = 'coal') {
+  const fk = fuel || 'coal';
+  const f = fuelObj(G, fk);
+  return (G.fuelPlan === 'spot' ? f.spot : f.contract) * (siteId ? fuelHaul(G, siteId, fk).k : 1); // 円/kWh（熱）
+}
+// 1.14.1 回線ごとの停止（cDown: [{ id, until, cause }]）と旧 c1Until をまとめて数える
+export function downCircuits(l, t) {
+  if (!l) return [];
+  const list = (l.cDown || [])
+    .map((x) => (typeof x === 'number' ? { id: null, until: x, cause: 'anchor' } : x))
+    .filter((x) => x && x.until > t);
+  if (l.c1Until > t) list.push({ id: null, until: l.c1Until, cause: l.downCause || 'other' });
+  return list.sort((a, b) => a.until - b.until);
+}
+export function lineCircuits(l, t) {
+  if (l.downUntil > t) return 0;
+  return Math.max(0, l.n - downCircuits(l, t).length);
+}
+export function lineDownUntil(l, t) {
+  if (l.downUntil > t) return l.downUntil;
+  if (lineCircuits(l, t) > 0) return 0;
+  const ds = downCircuits(l, t);
+  return ds.length ? ds[0].until : 0;
+}
+const subsAt = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
+export function lineActive(G, l, t) {
+  if (l.hzTrip || l.readyAt > t || lineCircuits(l, t) <= 0) return false; // 1.8.0 周波数違いで切れている線は網に入れない
+  if (!LINES[l.kind].hv) return true;
+  // 送電線（11 kV 以上）は、町の側に動いている変電所がないとつながらない
+  return [l.a, l.b].every((id) => !nodeOf(G, id).town || subsAt(G, id, t).length > 0);
+}
+export function lineHazard(G, l, t, lc) {
+  const K = LINES[l.kind];
+  const m = { thunder: 1, coast: 1, snow: 1 };
+  for (const h of l.hazards) {
+    if (h === 'anchor' || !HAZARD[h]) continue;
+    if (h === 'snow' && seasonOf(t) !== 3) continue;
+    let k = HAZARD[h].k;
+    for (const [o, d] of Object.entries(LINE_OPTS)) if (d.hazard === h && optOn(l, o, t)) k = 1 + (k - 1) * d.k;
+    m[h] = 1 + (k - 1) * (l.fix?.[h] ?? 1) * (h === 'coast' && l.saltUntil > t ? 0.5 : 1);
+  }
+  if (evOn(G, 'typhoon', t) && l.hazards.includes('coast')) m.coast *= 3;
+  if (evOn(G, 'snowstorm', t) && l.hazards.includes('snow')) m.snow *= 3;
+  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (G.maint === 'defer' ? 2.5 : 1);
+  if (evOn(G, 'typhoon', t)) base *= 5;
+  if (l.overH > 0) base *= 3;
+  return { perDay: base * m.thunder * m.coast * m.snow, m };
+}
+
+// ---- 需要 ----
+// raw：使用制限をかけない、ふだんの需要（1.10.0 使用制限で減らした量を数えるとき）
+export function loadKw(G, ld, t, raw = false) {
+  const D = LOADS[ld.type];
+  const r = raw ? null : restrictOn(G);
+  const shape = r && RESTRICT_TYPES.includes(ld.type) ? restrictShape(r, ld.type) : D.shape;
+  const s = seasonOf(t);
+  let k = shape[t % 24] * (s === 3 ? D.winter : 1) * (D.season ? D.season[s] : 1);
+  if (evOn(G, 'heat', t)) k *= ld.type === 'cool' ? 1.4 : 1.15;
+  if (evOn(G, 'cold', t)) k *= 1.15;
+  const dr = evOn(G, 'drought', t);
+  if (dr?.eased) k *= 0.9;
+  return ld.kw * k;
+}
+// ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。
+// 効くのは工場・町の動力の需要だけ（電灯・住宅は変えない。史実の「電灯電力の使用時間の指定」は大口の側だけで表す）。
+// A 使用時間の指定：昼（8〜17 時）の 3 割を夜（22〜5 時）へ移す（1日の量と料金は同じ）／B 大口の使用量の制限：どの時間も 0.7 倍／
+// C 最大電力の指定：ふだんの山の 7 割で頭打ち。減らした・移した需要は停電に数えない（需要そのものが減る）。それでも足りなければ今の負荷遮断の規則
+export const RESTRICT_ERA = 5;
+export const RESTRICT = {
+  A: { name: '使用時間の指定', short: 'A 使用時間の指定', text: '工場・町の動力の昼（8〜17 時）の 3 割を夜（22〜5 時）へ移す。電鉄は朝夕の山を外せないため昼を少し減らすだけで効きが小さい' },
+  B: { name: '大口の使用量の制限', short: 'B 大口の使用量の制限', text: '工場・町の動力・電鉄の需要を、どの時間も 0.7 倍（1日の量が 3 割減る。その分の売電はない）' },
+  C: { name: '最大電力の指定', short: 'C 最大電力の指定', text: '工場・町の動力・電鉄の需要を、ふだんの山の 7 割で頭打ち（量は少し減る）' },
+};
+export const RESTRICT_TYPES = ['factory', 'shop', 'tram'];
+export const RESTRICT_K = 0.7;
+const R_DAY = (h) => h >= 8 && h <= 17, R_NIGHT = (h) => h >= 22 || h <= 5;
+const R_SHAPES = new Map();
+export function restrictShape(r, type) {
+  const key = `${r}|${type}`;
+  if (R_SHAPES.has(key)) return R_SHAPES.get(key);
+  const s0 = LOADS[type].shape;
+  let s;
+  if (r === 'A') {
+    if (type === 'tram') {
+      // 1.10.4 電鉄は朝夕の山を外せず深夜（運休）へも移せないため、昼（10〜15時）のみ 15% 削るだけで制限の効きが小さい
+      s = s0.map((v, h) => (h >= 10 && h <= 15 ? v * 0.85 : v));
+    } else {
+      const moved = s0.reduce((a, v, h) => a + (R_DAY(h) ? v * (1 - RESTRICT_K) : 0), 0);
+      const nN = s0.filter((_, h) => R_NIGHT(h)).length;
+      s = s0.map((v, h) => (R_DAY(h) ? v * RESTRICT_K : R_NIGHT(h) ? v + moved / nN : v));
+    }
+  } else if (r === 'B') s = s0.map((v) => v * RESTRICT_K);
+  else {
+    const cap = RESTRICT_K * Math.max(...s0);
+    s = s0.map((v) => Math.min(v, cap));
+  }
+  R_SHAPES.set(key, s);
+  return s;
+}
+// いま効いている使用制限（時代が戦後復興より前なら効かない。開発者モードで時代を戻したとき）
+export const restrictOn = (G) => (G && G.restrict && RESTRICT[G.restrict] && G.era >= RESTRICT_ERA ? G.restrict : null);
+export function setRestrict(G, r) {
+  if (r && !RESTRICT[r]) return { ok: false, why: '使用制限を選ぶ' };
+  if (r && G.era < RESTRICT_ERA) return { ok: false, why: '使用制限は戦後復興から' };
+  G.restrict = r || null;
+  if (r) G.restrictUsed = true;
+  if (r === 'A' && G.loads.some((l) => l.type === 'tram')) {
+    addReport(G, { title: '使用制限 A と電鉄', what: '使用時間の指定（A）にした。電鉄は朝夕の山を外せず運休の深夜へも移せないため、工場や町の動力にくらべて制限の効きが小さい。', units: RESTRICT_UNITS });
+  }
+  return { ok: true };
+}
+const loadTan = (ld) => tanOf(ld.cap && LOADS[ld.type].pfFixed ? LOADS[ld.type].pfFixed : LOADS[ld.type].pf);
+// 町ごとの予測の需要（kW）
+export function townForecast(G, t) {
+  const m = new Map();
+  for (const ld of G.loads) m.set(ld.town, (m.get(ld.town) || 0) + loadKw(G, ld, t));
+  return m;
+}
+
+// ---- 1.13.0 地点を2つの側に分けるしくみ（FC・両サイクル発電所のある地点は 50 Hz 側と 60 Hz 側の2節点） ----
+export const nodeIdOf = (v) => (typeof v === 'string' && v.includes('@') ? v.split('@')[0] : v);
+export const sideOfVNode = (v) => (typeof v === 'string' && v.endsWith('@50') ? 50 : typeof v === 'string' && v.endsWith('@60') ? 60 : null);
+export const isSplitSite = (G, id) => (G.fcs || []).some((f) => f.site === id) || (G.plants || []).some((p) => p.site === id && (p.dualHz || p.dualHzAt > 0));
+export const lineSideAt = (l, id) => (l.a === id ? l.sideA || null : l.b === id ? l.sideB || null : null);
+export function lineVEnd(G, l, end) {
+  const id = l[end];
+  if (!isSplitSite(G, id)) return id;
+  const s = end === 'a' ? l.sideA : l.sideB;
+  return s === 50 || s === 60 ? `${id}@${s}` : `${id}@u:${l.id}`;
+}
+export function plantVNode(G, p) {
+  if (!isSplitSite(G, p.site)) return p.site;
+  const s = p.dualHz ? p.dualSide || p.hz : p.hz;
+  return s === 50 || s === 60 ? `${p.site}@${s}` : p.site;
+}
+export function townVNode(G, id) {
+  if (!isSplitSite(G, id)) return id;
+  let s = G.townSide?.[id];
+  if (s !== 50 && s !== 60) {
+    const p = (G.plants || []).find((x) => x.site === id && P(x).ac && x.hz);
+    s = p ? (p.dualHz ? p.dualSide || p.hz : p.hz) : null;
+  }
+  if (s !== 50 && s !== 60) {
+    const l = (G.lines || []).find((x) => !LINES[x.kind].dc && !x.hzTrip && (x.a === id || x.b === id) && lineSideAt(x, id));
+    if (l) s = lineSideAt(l, id);
+  }
+  return `${id}@${s === 60 ? 60 : 50}`;
+}
+// ある線を除いたときの相手側端点の周波数（分割地点になったときに既設の線の側を自動で決める）
+function netHzExcluding(G, targetId, skipLineId) {
+  const adj = new Map();
+  for (const l of G.lines) {
+    if (l.id === skipLineId || LINES[l.kind].dc || l.hzTrip) continue;
+    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+    (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
+  }
+  const hzAt = new Map();
+  for (const p of G.plants) {
+    if (!P(p).ac) continue;
+    const h = p.dualHz ? p.dualSide || p.hz : p.hz;
+    if (!h) continue;
+    const vp = plantVNode(G, p);
+    if (!hzAt.has(vp)) hzAt.set(vp, h);
+  }
+  const starts = isSplitSite(G, targetId) ? [`${targetId}@50`, `${targetId}@60`] : [targetId];
+  for (const st of starts) {
+    if (hzAt.has(st)) return hzAt.get(st);
+    const seen = new Set([st]);
+    let ring = [st];
+    while (ring.length) {
+      const next = [];
+      for (const v of ring) for (const m of adj.get(v) || []) if (!seen.has(m)) seen.add(m), next.push(m);
+      const hit = next.filter((v) => hzAt.has(v)).map((v) => hzAt.get(v)).sort();
+      if (hit.length) return hit[0];
+      ring = next;
+    }
+  }
+  return null;
+}
+export function assignSplitSides(G, siteId) {
+  const fallback = (G.plants || []).find((p) => p.site === siteId && P(p).ac && p.hz)?.hz || null;
+  for (const l of G.lines || []) {
+    if (LINES[l.kind].dc) continue;
+    if (l.a === siteId && !l.sideA) {
+      const h = netHzExcluding(G, l.b, l.id) || fallback;
+      if (h === 50 || h === 60) l.sideA = h;
+    }
+    if (l.b === siteId && !l.sideB) {
+      const h = netHzExcluding(G, l.a, l.id) || fallback;
+      if (h === 50 || h === 60) l.sideB = h;
+    }
+  }
+  if (nodeOf(G, siteId)?.town && !G.townSide?.[siteId]) {
+    const l = (G.lines || []).find((x) => !LINES[x.kind].dc && (x.a === siteId || x.b === siteId) && lineSideAt(x, siteId));
+    const s = fallback || (l ? lineSideAt(l, siteId) : null) || 50;
+    (G.townSide ||= {})[siteId] = s;
+  }
+}
+// 地点の詳細から交流の線の接続側（50 Hz 側 / 60 Hz 側）を選ぶ・変える
+export function setLineSide(G, lineId, siteId, side) {
+  const l = G.lines.find((x) => x.id === lineId);
+  if (!l || LINES[l.kind].dc) return { ok: false, why: '交流の線ではない' };
+  if (side !== 50 && side !== 60) return { ok: false, why: '50 Hz 側か 60 Hz 側を選ぶ' };
+  if (!isSplitSite(G, siteId)) return { ok: false, why: 'この地点は2つの側に分かれていない' };
+  if (l.a !== siteId && l.b !== siteId) return { ok: false, why: 'この地点につながる線ではない' };
+  if (l.a === siteId) l.sideA = side;
+  else l.sideB = side;
+  return { ok: true, line: l, side };
+}
+
+// ---- 系統の形（つながり）。dc＝直流の網（200 V）、それ以外＝交流の網 ----
+export function networks(G, t, dc) {
+  const edges = G.lines.filter((l) => !!LINES[l.kind].dc === dc && lineActive(G, l, t));
+  const parent = new Map();
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x);
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r);
+    parent.set(x, r);
+    return r;
+  };
+  if (dc) {
+    for (const n of nodesOf(G)) find(n.id);
+    for (const e of edges) parent.set(find(e.a), find(e.b));
+    const nets = new Map();
+    for (const n of nodesOf(G)) {
+      const r = find(n.id);
+      if (!nets.has(r)) nets.set(r, { dc: true, nodes: [], vnodes: [], edges: [], plants: [] });
+      nets.get(r).nodes.push(n.id);
+      nets.get(r).vnodes.push(n.id);
+    }
+    for (const e of edges) nets.get(find(e.a)).edges.push(e);
+    const order = new Map(G.priority.map((id, i) => [id, i]));
+    for (const p of G.plants) if (!P(p).ac) nets.get(find(p.site)).plants.push(p);
+    for (const net of nets.values()) net.plants.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+    return [...nets.values()];
+  }
+  const allV = [];
+  const regV = (v) => {
+    if (!parent.has(v)) (parent.set(v, v), allV.push(v));
+  };
+  for (const n of nodesOf(G)) {
+    if (isSplitSite(G, n.id)) (regV(`${n.id}@50`), regV(`${n.id}@60`));
+    else regV(n.id);
+  }
+  for (const e of edges) {
+    const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+    regV(va);
+    regV(vb);
+    parent.set(find(va), find(vb));
+  }
+  const nets = new Map();
+  for (const v of allV) {
+    const r = find(v);
+    if (!nets.has(r)) nets.set(r, { dc: false, nodes: [], vnodes: [], edges: [], plants: [] });
+    const net = nets.get(r);
+    net.vnodes.push(v);
+    const pid = nodeIdOf(v);
+    const nd = nodeOf(G, pid);
+    if (nd?.town) {
+      if (townVNode(G, pid) === v && !net.nodes.includes(pid)) net.nodes.push(pid);
+    } else if (!net.nodes.includes(pid)) {
+      net.nodes.push(pid);
+    }
+  }
+  for (const e of edges) nets.get(find(lineVEnd(G, e, 'a'))).edges.push(e);
+  const order = new Map(G.priority.map((id, i) => [id, i]));
+  for (const p of G.plants) {
+    if (!P(p).ac) continue;
+    const vp = plantVNode(G, p);
+    regV(vp);
+    const r = find(vp);
+    if (!nets.has(r)) nets.set(r, { dc: false, nodes: [p.site], vnodes: [vp], edges: [], plants: [] });
+    nets.get(r).plants.push(p);
+  }
+  for (const net of nets.values()) net.plants.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+  return [...nets.values()];
+}
+
+// 木の形の網の潮流：inj（vnode → { p, q }。消費が正、発電が負）から、線ごとの流れを求める
+function treeFlows(net, inj, G = null) {
+  const vs = net.vnodes || net.nodes;
+  const adj = new Map(vs.map((v) => [v, []]));
+  for (const e of net.edges) {
+    const va = !net.dc && G ? lineVEnd(G, e, 'a') : e.a;
+    const vb = !net.dc && G ? lineVEnd(G, e, 'b') : e.b;
+    if (!adj.has(va)) adj.set(va, []);
+    if (!adj.has(vb)) adj.set(vb, []);
+    adj.get(va).push([vb, e]);
+    adj.get(vb).push([va, e]);
+  }
+  const flows = new Map();
+  const seen = new Set();
+  const walk = (n, from) => {
+    seen.add(n);
+    const s = { p: inj.get(n)?.p || 0, q: inj.get(n)?.q || 0 };
+    for (const [m, e] of adj.get(n) || []) {
+      if (e === from || seen.has(m)) continue;
+      const c = walk(m, e);
+      c.child = m; // 流れは親 → 子（c.p は子の側の消費の合計）
+      flows.set(e.id, c);
+      s.p += c.p;
+      s.q += c.q;
+    }
+    return s;
+  };
+  for (const n of vs) if (!seen.has(n)) walk(n, null);
+  return flows;
+}
+// 線の損失（kW）：交流は (P²+Q²)R/V²、直流は I²R（R は往復）。P・Q は kW・kvar、V は kV（1.11.0 runKv：500 kV 設計を 275 kV で使うとき）
+export function lineLoss(kind, km, n, p, q = 0, runKv = null) {
+  const K = LINES[kind];
+  const kv = runKv || K.kv;
+  return ((p * p + q * q) * ((K.r * km) / n)) / (kv * kv) / 1000;
+}
+// 発電所の構内の線（町はずれ 0.3 km）。直流だけ損失を数える（回線は 50 kW ごとに1つ）
+const feederLoss = (p, out) => (P(p).ac ? 0 : lineLoss('dc200', 0.3, Math.ceil(p.kw / LINES.dc200.cap), out));
+
+// 給電：運転中の発電機に、優先順位の順に割り振る。最低出力を先に確保し、余りは捨てる（waste）
+function dispatch(units, need) {
+  const out = new Map();
+  let rest = need;
+  for (const u of units) {
+    const m = Math.min(u.min, u.cap);
+    out.set(u.p.id, m);
+    rest -= m;
+  }
+  const waste = Math.max(0, -rest);
+  for (const u of units) {
+    if (rest <= 0) break;
+    const add = Math.min(u.cap - out.get(u.p.id), rest);
+    out.set(u.p.id, out.get(u.p.id) + add);
+    rest -= add;
+  }
+  return { out, waste, short: Math.max(0, rest) };
+}
+
+// 周波数の計算（設計 7章）。ガバナ（調定率 5%）は各発電機の余裕までしか効かない。足りない分は負荷の自己制御（2%/Hz）で受ける
+export const DROOP = 0.05;
+export const KL = 0.02;
+// dP（kW。不足が正）に対する周波数の下がり幅 x（Hz）と、各発電機の増加分
+export function freqDrop(units, dP, load, f0) {
+  if (dP <= 0) return { x: 0, up: units.map(() => 0) };
+  const kl = Math.max(KL * load, 1e-9);
+  const resp = (x) => units.reduce((a, u) => a + Math.min(u.head, (u.kw * x) / (DROOP * f0)), 0) + kl * x;
+  let lo = 0, hi = 0.01;
+  while (resp(hi) < dP && hi < 1000) hi *= 2;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (resp(mid) < dP) lo = mid;
+    else hi = mid;
+  }
+  return { x: hi, up: units.map((u) => Math.min(u.head, (u.kw * hi) / (DROOP * f0))) };
+}
+// 系統定数 K（kW/Hz）＝余裕のある発電機の K_G ＋ 負荷の K_L
+export function systemK(units, load, f0) {
+  return units.filter((u) => u.head > 0).reduce((a, u) => a + u.kw / (DROOP * f0), 0) + KL * load;
+}
+export const FREQ = { ok: 0.2, quality: 0.5, shed1: 0.8, shed2: 1.2, black: 2.0, over: 1.0 };
+// 不足 dP のときの結果：負荷遮断の段（0・1・2）と全域停電
+export function freqOutcome(units, dP, load, f0) {
+  let shed = 0;
+  let r = freqDrop(units, dP, load, f0);
+  const x0 = r.x; // 負荷遮断の前の下がり幅
+  if (r.x > FREQ.shed1) {
+    shed = 0.1; // 第1段：需要の 10% を切り離す
+    r = freqDrop(units, dP - load * 0.1, load * 0.9, f0);
+    if (r.x > FREQ.shed2) {
+      shed = 0.3; // 第2段：さらに 20%
+      r = freqDrop(units, dP - load * 0.3, load * 0.7, f0);
+    }
+  }
+  return { x: r.x, x0, up: r.up, shed, black: r.x > FREQ.black };
+}
+
+// 1つの網の1時間分。dem：node → { f（予測）, a（実際）, q（実際の無効電力） }。o.dry：状態を変えない（見込みの計算）
+// 1.13.0 FC 用オプション：fcReserveHelp（予備力目標の節減上限 kW）、fcPlanDelta（予測の送受 kW）、fcHelpOut（応援送出 kW）、fcIn/fcOut（実際の受電・送出 kW）、fcInj（vnode → p kW）、alreadyCommitted、onlineOverride
+function commitNet(G, lc, t, net, fc, o) {
+  const ready = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
+  const orderedReady = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
+  const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
+  const planDelta = o.fcPlanDelta || 0;
+  const helpRes = o.fcReserveHelp || 0;
+  const needBare = (k) => Math.max(0, fc(net, t + k) + planDelta) * (1 + G.lossRatio);
+  const need = (k) => {
+    const bare = needBare(k);
+    const resPart = bare * reserve;
+    const cut = Math.min(resPart * 0.5, helpRes);
+    return bare + resPart - cut;
+  };
+  const reserveCut = Math.min(needBare(0) * reserve * 0.5, helpRes);
+  const committed = [];
+  const accAt = (k) => committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0);
+  const online = [];
+  const commit = new Map();
+  for (const p of orderedReady) {
+    const D = P(p);
+    const cap = capNow(G, p, t, true, lc);
+    let want = false, keep = false, wantShort = false, keepShort = false;
+    for (let k = 0; k <= D.start + 4; k++) {
+      if (need(k) <= accAt(k) + 1e-9) continue;
+      keep = true;
+      const bare = needBare(k) > accAt(k) + 1e-9;
+      if (bare) keepShort = true;
+      if (k >= D.start && k <= D.start + 1) {
+        want = true;
+        if (bare) wantShort = true;
+      }
+    }
+    commit.set(p.id, { want, keep, wantShort, keepShort });
+    let on = p.on, onAt = p.onAt;
+    if (o.assume) on = true;
+    else if (on && !keep) on = false;
+    else if (!on && onAt == null && want) {
+      if (D.start === 0) on = true;
+      else onAt = t + D.start;
+    } else if (!on && onAt != null && !keep) onAt = null;
+    if (!on && onAt != null && onAt <= t) (on = true), (onAt = null);
+    if (!o.dry) (p.on = on), (p.onAt = on ? null : onAt);
+    if (on || onAt != null) committed.push({ cap, at: on ? t : onAt });
+    if (on) online.push(p);
+  }
+  for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null);
+  const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
+  return { ready, orderedReady, online, commit, readyCap, reserveCut };
+}
+
+function runNet(G, lc, t, net, dem, fc, o) {
+  const res = { out: new Map(), served: new Map(), flows: new Map(), loss: 0, waste: 0, x: 0, over: false, shed: 0, black: false, noGen: false, tripped: [], cap: 0, load: 0, f: 0, commit: new Map(), readyCap: 0, reserveCut: 0, fcIn: o.fcIn || 0, fcOut: o.fcOut || 0, fcSaved: false };
+  // 1.6.0：周波数は網ごと（発電機の周波数。古い島は島の周波数）
+  const f0 = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+  res.hz = net.dc ? 0 : f0;
+  const towns = net.nodes.filter((n) => dem.has(n));
+  const A = towns.reduce((s, n) => s + dem.get(n).a, 0);
+  const F = towns.reduce((s, n) => s + dem.get(n).f, 0);
+  res.load = A;
+  res.f = F;
+  const blackout = !net.dc && (towns.some((n) => (G.black[n] || 0) > t) || net.plants.some((p) => p.hold > t));
+  const cm = o.alreadyCommitted ? o.committed : commitNet(G, lc, t, net, fc, o);
+  const ready = cm.ready;
+  const online = o.onlineOverride || cm.online;
+  res.commit = cm.commit;
+  res.readyCap = cm.readyCap; // 1.7.4 網ごとの予備力（使える発電機の合計）
+  res.reserveCut = cm.reserveCut || 0;
+  const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
+  const fcOut = o.fcOut || 0;
+  const fcIn = o.fcIn || 0;
+  if (A <= 0 && F <= 0 && !(fcOut > 1e-6) && !(fcIn > 1e-6)) return res;
+  if (blackout) {
+    res.black = true;
+    for (const n of towns) res.served.set(n, 0);
+    return res;
+  }
+
+  // 予定の給電（予測の需要＋損失の見込み）。損失は一度流れを解いて見積もる
+  const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
+  const units = online.map(mk);
+  res.cap = units.reduce((s, u) => s + u.cap, 0);
+  const flowsFor = (out, served, pumpMap = null) => {
+    const inj = new Map();
+    const add = (n, p, q) => {
+      const v = inj.get(n) || { p: 0, q: 0 };
+      v.p += p;
+      v.q += q;
+      inj.set(n, v);
+    };
+    let Q = 0, Pg = 0;
+    const tKey = (n) => (net.dc ? n : townVNode(G, n));
+    const pKey = (p) => (net.dc ? p.site : plantVNode(G, p));
+    for (const n of towns) {
+      const d = dem.get(n), r = served(n);
+      add(tKey(n), d.a * r, d.q * r);
+      Q += d.q * r;
+    }
+    if (o.fcInj) {
+      for (const [vn, p] of o.fcInj) if (Math.abs(p) > 1e-9) add(vn, p, 0);
+    }
+    if (pumpMap) {
+      for (const p of ready) {
+        const pw = pumpMap.get(p.id) || 0;
+        if (pw > 0) add(pKey(p), pw, 0);
+      }
+    }
+    for (const u of units) Pg += out.get(u.p.id) || 0;
+    let fl = 0;
+    for (const u of units) {
+      const g = out.get(u.p.id) || 0;
+      fl += feederLoss(u.p, g);
+      add(pKey(u.p), -g + feederLoss(u.p, g), Pg > 0 ? (-Q * g) / Pg : 0);
+    }
+    const flows = treeFlows(net, inj, G);
+    let lLoss = fl;
+    for (const e of net.edges) {
+      const f = flows.get(e.id) || { p: 0, q: 0 };
+      const n = lineCircuits(e, t);
+      f.loss = lineLoss(e.kind, e.km, n, f.p, net.dc ? 0 : f.q, e.runKv);
+      const cap1 = net.dc ? lineCap(e) : lineCapAt(e, f0 || 50, t);
+      const S = Math.hypot(f.p, net.dc ? 0 : f.q);
+      f.util = cap1 * n > 1e-9 ? S / (cap1 * n) : S > 1e-6 ? 99 : 0;
+      lLoss += f.loss;
+    }
+    // 変電所：鉄損はいつも、銅損は負荷率の2乗。町に出入りする送電線（11 kV 以上）の流れの合計が変圧器を通る
+    const subs = new Map();
+    let subLoss = 0;
+    if (!net.dc) {
+      for (const n of towns) {
+        const ss = subsAt(G, n, t);
+        if (!ss.length) continue;
+        const vn = tKey(n);
+        let sp = 0, sq = 0;
+        for (const e of net.edges) {
+          if (!LINES[e.kind].hv) continue;
+          const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+          if (va !== vn && vb !== vn) continue;
+          const f = flows.get(e.id);
+          const sign = f.child === vn ? 1 : -1; // この町に入ってくる向きを正にする
+          sp += sign * f.p;
+          sq += sign * f.q;
+        }
+        const capK = ss.reduce((a, s) => a + s.mva, 0) * 1000;
+        const S = Math.hypot(sp, sq);
+        const lossK = ss.reduce((a, s) => a + (s.lossK || 1) * s.mva, 0) / (capK / 1000);
+        const l = (TR.iron * capK + TR.copper * capK * (S / capK) ** 2) * lossK;
+        subLoss += l;
+        subs.set(n, { util: S / capK, loss: l });
+      }
+    }
+    return { flows, loss: lLoss + subLoss, lineLoss: lLoss, subLoss, subs };
+  };
+  const F_eff = Math.max(0, F + (o.fcPlanDelta || 0) + (o.fcHelpOut || 0));
+  const A_eff = Math.max(0, A + fcOut - fcIn);
+  let plan = dispatch(units, F_eff);
+  const scale = F_eff > 0 ? A_eff / F_eff : 1;
+  const all1 = () => 1;
+  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), all1).loss;
+  plan = dispatch(units, F_eff + est / Math.max(scale * scale, 1e-9));
+
+  // 実際：この時間に止まった発電機（o.trip）を外し、実際の需要との差をガバナが受ける
+  const alive = units.filter((u) => !o.trip?.has(u.p.id));
+  res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
+  const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
+  const R = A + fcOut - fcIn + est;
+  const dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
+  const out = new Map(alive.map((u) => [u.p.id, plan.out.get(u.p.id)]));
+  let ratio = 1;
+  if (!alive.length) {
+    if (fcIn > 1e-6 && A > 0) {
+      ratio = Math.min(1, fcIn / Math.max(A + est, 1e-9));
+      res.noGen = ratio < 0.999;
+    } else {
+      // 動いている発電機がない（起動を待っている・つながっていない）：全域停電ではなく、ただ届かない
+      res.noGen = true;
+      ratio = 0;
+    }
+  } else if (net.dc) {
+    // 直流：周波数はない。足りない分は電圧の低下（電灯が暗くなる）で表す
+    const capSum = alive.reduce((s, u) => s + u.cap, 0);
+    const short = Math.max(0, R - capSum);
+    const give = dispatch(alive, Math.min(R, capSum));
+    for (const u of alive) out.set(u.p.id, give.out.get(u.p.id));
+    res.waste = give.waste;
+    res.dim = A > 0 ? short / A : 0;
+    ratio = Math.max(0, 1 - res.dim); // 足りない分は交流の網が受け持つ。どこからも来なければ、電圧の低下になる（solve）
+  } else if (dP > 0) {
+    for (const u of alive) u.head = Math.max(0, u.cap - out.get(u.p.id));
+    const fo = freqOutcome(alive, dP, Math.max(A, A_eff), f0);
+    res.x = -fo.x;
+    res.x0 = fo.x0;
+    res.shed = fo.shed;
+    res.K = systemK(alive, A, f0);
+    if (fo.black) {
+      res.black = true;
+      ratio = 0;
+      if (!o.dry) {
+        // 発電機が保護で外れる → 全域停電。ブラックスタートできる電源があれば6時間、なければ3日で復旧
+        const bs = net.plants.some((p) => P(p).bs && plantReady(p, t));
+        const until = t + (bs ? 6 : 72);
+        for (const p of net.plants) (p.on = false), (p.onAt = until), (p.hold = until);
+        for (const n of towns) G.black[n] = until;
+        res.bs = bs;
+      }
+    } else {
+      ratio = 1 - fo.shed;
+      alive.forEach((u, i) => out.set(u.p.id, out.get(u.p.id) + fo.up[i]));
+    }
+  } else {
+    // 余り：出力を下げる（優先順位の低い順。1.12.0 原子力はいちばん最後に下げる）。下げきれない分は蒸気を逃がす・水を流す
+    let sur = -dP;
+    const room = alive.reduce((s, u) => s + (out.get(u.p.id) - Math.min(u.min, u.cap)), 0);
+    const K = alive.reduce((a, u) => a + u.kw / (DROOP * f0), 0) + KL * A;
+    res.x = Math.min(sur, room) / Math.max(K, 1e-9);
+    res.K = K;
+    const downOrder = [...alive.filter((u) => u.p.type !== 'nuclear').reverse(), ...alive.filter((u) => u.p.type === 'nuclear').reverse()];
+    for (const u of downOrder) {
+      const d = Math.min(sur, out.get(u.p.id) - Math.min(u.min, u.cap));
+      out.set(u.p.id, out.get(u.p.id) - d);
+      sur -= d;
+    }
+    const dump = alive.reduce((s, u) => s + (P(u.p).coal ? (u.p.type === 'nuclear' ? u.cap : 0.1 * u.kw) : u.cap), 0) + plan.waste;
+    res.waste = Math.min(sur, dump);
+    if (sur > dump + 1e-6 && (sur - dump) / Math.max(KL * A, 1e-9) > FREQ.over) {
+      res.over = true;
+      res.x = FREQ.over;
+      const last = alive[alive.length - 1];
+      if (!o.dry) (last.p.on = false), (last.p.onAt = null);
+      res.tripped.push(last.p.id);
+    }
+  }
+  // 1.12.0 揚水のくみ上げ：発電していない揚水に、①余剰（捨てる分）を最優先でくみ上げ、②夜（22〜6時）は系統の余力（予備力を除いた分）でくみ上げる。売電はしない
+  res.pump = new Map();
+  res.pumpTotal = 0;
+  if (!net.dc && !res.black && alive.length) {
+    const pumpers = ready.filter((p) => p.type === 'pumped' && (out.get(p.id) || 0) <= 1e-6 && (p.store || 0) < p.kw * PUMPED_HOURS - 1e-6);
+    if (pumpers.length) {
+      const h = ((t % 24) + 24) % 24;
+      const isNight = h >= 22 || h <= 6;
+      const suppliers = alive.filter((u) => u.p.type !== 'pumped');
+      let nightAvail = 0;
+      if (isNight && res.shed === 0) {
+        const headSum = suppliers.reduce((a, u) => a + Math.max(0, u.cap - (out.get(u.p.id) || 0)), 0);
+        nightAvail = Math.max(0, headSum - A * reserve);
+      }
+      for (const p of pumpers) {
+        let room = Math.min(p.kw, p.kw * PUMPED_HOURS - (p.store || 0));
+        let got = 0;
+        if (res.waste > 1e-6 && room > 1e-6) {
+          const wTake = Math.min(room, res.waste);
+          res.waste -= wTake;
+          room -= wTake;
+          got += wTake;
+        }
+        if (isNight && nightAvail > 1e-6 && room > 1e-6) {
+          let want = Math.min(room, nightAvail);
+          for (const u of suppliers) {
+            if (want <= 1e-6) break;
+            const head = Math.max(0, u.cap - (out.get(u.p.id) || 0));
+            const add = Math.min(head, want);
+            if (add > 0) {
+              out.set(u.p.id, (out.get(u.p.id) || 0) + add);
+              want -= add;
+              nightAvail -= add;
+              got += add;
+            }
+          }
+        }
+        if (got > 1e-6) {
+          res.pump.set(p.id, got);
+          res.pumpTotal += got;
+        }
+      }
+    }
+  }
+  for (const n of towns) res.served.set(n, ratio);
+  const fin = flowsFor(out, (n) => res.served.get(n), res.pump);
+  res.flows = fin.flows;
+  res.subs = fin.subs;
+  res.loss = fin.loss;
+  res.lineLoss = fin.lineLoss;
+  res.subLoss = fin.subLoss;
+  res.out = out;
+  // 1.10.2 最低出力で捨てた分を、最低出力で運転している発電機に按分（5.2 の発電所ごとの表示）
+  res.plantWaste = new Map();
+  if (res.waste > 1e-6) {
+    const mins = alive.filter((u) => u.min > 0 && (out.get(u.p.id) || 0) <= u.min + 1e-6);
+    const sumMin = mins.reduce((a, u) => a + u.min, 0);
+    if (sumMin > 0) for (const u of mins) res.plantWaste.set(u.p.id, res.waste * (u.min / sumMin));
+  }
+  return res;
+}
+
+// 1時間分を解く（直流の網 → 残りを交流の網）。o.dry：状態を変えない。o.assume：使える発電機はすべて運転中とみなす
+// 1.10.4 電鉄（tram）：交流の網から電鉄用の変換所（G.convs）を通してのみ届く。変換所の容量までしか届かず、損失（電鉄 kW ÷ 効率 − 電鉄 kW）を交流側の需要に足す
+function convAvgEff(G, town, t, lc) {
+  const cs = convsAt(G, town, t);
+  if (!cs.length) return { cap: 0, eff: 0.9 };
+  const cap = cs.reduce((a, c) => a + c.kw, 0);
+  const w = cs.reduce((a, c) => a + c.kw * convEff(c, lc, G), 0);
+  return { cap, eff: cap > 0 ? w / cap : 0.9 };
+}
+export function solve(G, lc, t, o = {}) {
+  const fcCache = new Map();
+  const fcTownSplit = (tt) => {
+    if (!fcCache.has(tt)) {
+      const gen = new Map(), tram = new Map();
+      for (const ld of G.loads) {
+        const v = loadKw(G, ld, tt);
+        if (ld.type === 'tram') tram.set(ld.town, (tram.get(ld.town) || 0) + v);
+        else gen.set(ld.town, (gen.get(ld.town) || 0) + v);
+      }
+      fcCache.set(tt, { gen, tram });
+    }
+    return fcCache.get(tt);
+  };
+  const sigma = o.noNoise ? 0 : 0.03 * (1 - 0.5 * perfNow(G, lc, 'freq'));
+  const dem = new Map(); // 町全体の需要（表示・合計用）
+  const demGen = new Map(); // 一般需要（直流・交流どちらでも届く）
+  const tramInfo = new Map(); // 電鉄需要と変換所 { f, a, cap, eff, ok, acA, acF, why }
+  const f0 = fcTownSplit(t);
+  for (const n of nodesOf(G)) {
+    if (!n.town) continue;
+    const fg = f0.gen.get(n.id) || 0;
+    const ft = f0.tram.get(n.id) || 0;
+    if (!(fg > 0 || ft > 0)) continue;
+    const noise = 1 + sigma * (sigma ? gauss(G) : 0);
+    const ag = Math.max(0, fg * noise);
+    const at = Math.max(0, ft * noise);
+    if (!(fg + ft > 0 || ag + at > 0)) continue;
+    const qg = G.loads.filter((ld) => ld.town === n.id && ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0);
+    dem.set(n.id, { f: fg + ft, a: ag + at, q: qg, genA: ag, tramA: at });
+    if (fg > 0 || ag > 0) demGen.set(n.id, { f: fg, a: ag, q: qg });
+    if (ft > 0 || at > 0) {
+      const down = (G.tramDown?.[n.id] || 0) > t;
+      const { cap, eff } = convAvgEff(G, n.id, t, lc);
+      const ok = down ? 0 : Math.min(at, cap);
+      const okF = down ? 0 : Math.min(ft, cap);
+      const why = down ? { k: 'tramDown', h: G.tramDown[n.id] - t } : cap <= 1e-6 ? { k: 'noConv' } : at > cap + 1e-6 ? { k: 'convCap', need: at - cap } : null;
+      tramInfo.set(n.id, { f: ft, a: at, cap, eff, ok, acA: ok > 0 ? ok / eff : 0, acF: okF > 0 ? okF / eff : 0, why });
+    }
+  }
+  const dcNets = networks(G, t, true);
+  const acNets = networks(G, t, false);
+  const sumTownsDc = (net, tt) => net.nodes.reduce((s, n) => s + (fcTownSplit(tt).gen.get(n) || 0), 0);
+  // 直流の発電所は、つないだ町の一般需要だけをまかなう（電鉄には送れない）。交流の網は、一般の残り＋電鉄（変換所の損失込み）を受け持つ
+  const dcCap = (net, tt) => net.plants.filter((p) => plantReady(p, tt)).reduce((s, p) => s + p.kw, 0);
+  const dcOf = new Map();
+  for (const net of dcNets) for (const n of net.nodes) dcOf.set(n, net);
+  const acOf = new Map();
+  for (const net of acNets) for (const n of net.nodes) acOf.set(n, net);
+  const acCan = (n) => !!acOf.get(n)?.plants.some((p) => plantReady(p, t));
+  // 直流の電気は、交流が来ていない町に先に回す。戻り値：町 → 直流でまかなえる一般需要の割合
+  const share = (net, total, val) => {
+    const m = new Map();
+    let left = total;
+    for (const group of [net.nodes.filter((n) => val(n) > 0 && !acCan(n)), net.nodes.filter((n) => val(n) > 0 && acCan(n))]) {
+      const sum = group.reduce((x, n) => x + val(n), 0);
+      const k = sum > 0 ? Math.min(1, left / sum) : 0;
+      for (const n of group) m.set(n, k);
+      left -= sum * k;
+    }
+    return m;
+  };
+  const fcShare = new Map();
+  const NONE = new Map();
+  const dcShareAt = (d, tt) => {
+    if (!d.plants.length) return NONE;
+    const key = `${d.nodes[0]}|${tt}`;
+    if (!fcShare.has(key)) fcShare.set(key, share(d, dcCap(d, t) * 0.95, (n) => fcTownSplit(tt).gen.get(n) || 0));
+    return fcShare.get(key);
+  };
+  const acFc = (net, tt) => {
+    const sp = fcTownSplit(tt);
+    let x = 0;
+    for (const n of net.nodes) {
+      const vg = sp.gen.get(n) || 0;
+      if (vg) x += vg * (1 - (dcShareAt(dcOf.get(n), tt).get(n) || 0));
+      const vt = sp.tram.get(n) || 0;
+      if (vt && !((G.tramDown?.[n] || 0) > tt)) {
+        const { cap, eff } = convAvgEff(G, n, tt, lc);
+        if (cap > 0) x += Math.min(vt, cap) / eff;
+      }
+    }
+    return x;
+  };
+  const results = [];
+  const genServed = new Map(); // 町 → 一般需要に届いた割合
+  const tramServed = new Map(); // 町 → 電鉄需要に届いた割合
+  const served = new Map(); // 町 → 全体の届いた割合
+  const rest = new Map();
+  const src = new Map(); // 1.7.4 町 → { dc, ac }（直流・交流から届いた kW）
+  const srcAdd = (n, k, v) => {
+    const x = src.get(n) || { dc: 0, ac: 0 };
+    x[k] += v;
+    src.set(n, x);
+  };
+  for (const net of dcNets) {
+    if (!net.plants.length) continue;
+    const r = runNet(G, lc, t, net, demGen, sumTownsDc, o);
+    r.net = net;
+    results.push(r);
+    const got = [...r.served].reduce((x, [n, ratio]) => x + (demGen.get(n)?.a || 0) * ratio, 0);
+    r.served = share(net, got, (n) => demGen.get(n)?.a || 0);
+    for (const [n, ratio] of r.served) genServed.set(n, ratio), srcAdd(n, 'dc', (demGen.get(n)?.a || 0) * ratio);
+  }
+  for (const [n, d] of dem) {
+    const dg = demGen.get(n);
+    const k = dg ? 1 - (genServed.get(n) || 0) : 0;
+    const fk = dg ? 1 - (dcShareAt(dcOf.get(n), t).get(n) || 0) : 0;
+    const ti = tramInfo.get(n);
+    const acNeedA = (dg ? dg.a * k : 0) + (ti ? ti.acA : 0);
+    const acNeedF = (dg ? dg.f * fk : 0) + (ti ? ti.acF : 0);
+    if (acNeedA > 1e-9 || acNeedF > 1e-9) rest.set(n, { f: acNeedF, a: acNeedA, q: dg ? dg.q * k : 0, genRemA: dg ? dg.a * k : 0, tramAcA: ti ? ti.acA : 0 });
+  }
+  const convs = new Map(); // 町 → 変換所の使用率
+  const tramWhy = new Map(); // 町 → 電鉄が届いていない原因
+  let convLoss = 0;
+  let fcLoss = 0;
+  let hvdcLossSum = 0;
+  const fcRes = new Map(); // site → { cap, eff, status, dir, planKw, helpKw, totalKw, loss, hz50, hz60, util }
+  const hvdcRes = new Map(); // id → { id, a, b, cap, km, cableKm, eff, status, dir, planKw, helpKw, totalKw, loss, convLoss, lineLoss, hzA, hzB, vA, vB, util }
+  const fcSites = [...new Set((G.fcs || []).map((f) => f.site))];
+  const hvdcsAll = G.hvdcs || [];
+  const acResults = [];
+  if (!fcSites.length && !hvdcsAll.length) {
+    for (const net of acNets) {
+      if (!net.plants.length) continue;
+      const r = runNet(G, lc, t, net, rest, acFc, o);
+      r.net = net;
+      acResults.push(r);
+    }
+  } else {
+    const vToNet = new Map();
+    for (const net of acNets) for (const v of net.vnodes || net.nodes) vToNet.set(v, net);
+    const netFreqOf = (net) => (net?.plants?.length ? net.plants.find((p) => p.hz)?.hz || G.hz || 50 : null);
+    const isNetBlack = (net) => !!net && (net.nodes.some((n) => (G.black[n] || 0) > t) || net.plants.some((p) => p.hold > t));
+    const netLoadA = (net) => net.nodes.reduce((s, n) => s + (rest.get(n)?.a || 0), 0);
+    const netLoadF = (net) => net.nodes.reduce((s, n) => s + (rest.get(n)?.f || 0), 0);
+    const netReadyCap = (net) => net.plants.filter((p) => plantReady(p, t) && p.hold <= t).reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
+    const hvdcEndVNode = (siteId) => {
+      if (!isSplitSite(G, siteId)) return siteId;
+      if (nodeOf(G, siteId)?.town) {
+        const tv = townVNode(G, siteId);
+        if (vToNet.get(tv)?.plants?.length) return tv;
+      }
+      const v50 = `${siteId}@50`, v60 = `${siteId}@60`;
+      if (vToNet.get(v50)?.plants?.length) return v50;
+      if (vToNet.get(v60)?.plants?.length) return v60;
+      return nodeOf(G, siteId)?.town ? townVNode(G, siteId) : v50;
+    };
+
+    // 1) 各 FC・直流送電の状態を判定
+    const links = [];
+    for (const site of fcSites) {
+      const allSite = (G.fcs || []).filter((f) => f.site === site);
+      const act = fcsAt(G, site, t);
+      const cap = act.reduce((a, f) => a + f.kw, 0);
+      const eff = cap > 0 ? act.reduce((a, f) => a + f.kw * fcEff(f), 0) / cap : 0.97;
+      const n50 = vToNet.get(`${site}@50`) || null;
+      const n60 = vToNet.get(`${site}@60`) || null;
+      const hz50 = netFreqOf(n50), hz60 = netFreqOf(n60);
+      let status = 'ok';
+      if (cap <= 0) status = allSite.some((f) => f.readyAt <= t) ? 'down' : 'build';
+      else if (!n50 || !n60 || !hz50 || !hz60 || n50 === n60) status = 'oneSide';
+      else if (hz50 === hz60) status = 'sameHz';
+      else if (isNetBlack(n50) || isNetBlack(n60)) status = 'blackout';
+      const rec = { site, cap, eff, status, dir: null, planKw: 0, helpKw: 0, totalKw: 0, loss: 0, hz50, hz60, util: 0 };
+      fcRes.set(site, rec);
+      if (status === 'ok') {
+        const net50 = hz50 === 50 ? n50 : n60;
+        const net60 = hz50 === 50 ? n60 : n50;
+        const v50 = hz50 === 50 ? `${site}@50` : `${site}@60`;
+        const v60 = hz50 === 50 ? `${site}@60` : `${site}@50`;
+        const ctrl = G.fcCtrl?.[site] || { dir: '50to60', kw: 0 };
+        links.push({
+          kind: 'fc', id: site, rec,
+          netA: net50, netB: net60, vA: v50, vB: v60,
+          dirAB: '50to60', dirBA: '60to50',
+          cap,
+          planDir: ctrl.dir === '60to50' ? '60to50' : '50to60',
+          planWant: Math.min(cap, Math.max(0, ctrl.kw || 0)),
+          lossOf: (kw) => kw * (1 - rec.eff),
+          maxRecv: (avail) => Math.min(cap, avail / (2 - rec.eff)),
+          lossRate: 1 - rec.eff,
+          name: `${nodeOf(G, site)?.name || site}の FC`,
+        });
+      }
+    }
+    for (const h of hvdcsAll) {
+      const vA = hvdcEndVNode(h.a), vB = hvdcEndVNode(h.b);
+      const netA = vToNet.get(vA) || null, netB = vToNet.get(vB) || null;
+      const hzA = netFreqOf(netA), hzB = netFreqOf(netB);
+      let status = 'ok';
+      if (h.readyAt > t) status = 'build';
+      else if (h.downUntil > t) status = 'down';
+      else if (!netA || !netB || !hzA || !hzB) status = 'oneSide';
+      else if (netA === netB) status = 'sameNet';
+      else if (isNetBlack(netA) || isNetBlack(netB)) status = 'blackout';
+      const rec = { id: h.id, a: h.a, b: h.b, cap: h.kw, km: h.km, cableKm: h.cableKm || 0, eff: HVDC.eff * HVDC.eff, status, dir: null, planKw: 0, helpKw: 0, totalKw: 0, loss: 0, convLoss: 0, lineLoss: 0, hzA, hzB, vA, vB, util: 0 };
+      hvdcRes.set(h.id, rec);
+      if (status === 'ok') {
+        const ctrl = G.hvdcCtrl?.[h.id] || { dir: 'a2b', kw: 0 };
+        links.push({
+          kind: 'hvdc', id: h.id, h, rec,
+          netA, netB, vA, vB,
+          dirAB: 'a2b', dirBA: 'b2a',
+          cap: h.kw,
+          planDir: ctrl.dir === 'b2a' ? 'b2a' : 'a2b',
+          planWant: Math.min(h.kw, Math.max(0, ctrl.kw || 0)),
+          lossOf: (kw) => hvdcLoss(h, kw).total,
+          maxRecv: (avail) => Math.min(h.kw, hvdcMaxRecv(h, avail)),
+          lossRate: hvdcLoss(h, h.kw).total / h.kw,
+          name: hvdcName(G, h),
+        });
+      }
+    }
+
+    // 2) 予備力の目標節減（相手の網の余りと FC・直流の残り容量の小さいほう、合算で最大目標の半分まで）
+    const resHelpByNet = new Map();
+    const pairRem = new Map();
+    const baseSurplusOf = (net) => Math.max(0, netReadyCap(net) - netLoadA(net) * (1 + G.lossRatio));
+    for (const lk of links) {
+      const remForB = lk.planDir === lk.dirAB ? Math.max(0, lk.cap - lk.planWant) : lk.cap;
+      const remForA = lk.planDir === lk.dirBA ? Math.max(0, lk.cap - lk.planWant) : lk.cap;
+      const addPair = (recv, send, rem) => {
+        if (!pairRem.has(recv)) pairRem.set(recv, new Map());
+        const m = pairRem.get(recv);
+        m.set(send, (m.get(send) || 0) + rem);
+      };
+      addPair(lk.netB, lk.netA, remForB);
+      addPair(lk.netA, lk.netB, remForA);
+    }
+    for (const [recv, byOther] of pairRem) {
+      let sum = 0;
+      for (const [send, rem] of byOther) sum += Math.min(rem, baseSurplusOf(send));
+      resHelpByNet.set(recv, sum);
+    }
+
+    // 3) 計画送電の仮予測を足して、各網の起動・停止（commitNet）を確定
+    const planPredDelta = new Map();
+    for (const lk of links) {
+      if (!(lk.planWant > 1e-6)) continue;
+      const sendNet = lk.planDir === lk.dirAB ? lk.netA : lk.netB;
+      const recvNet = lk.planDir === lk.dirAB ? lk.netB : lk.netA;
+      const actP = Math.min(lk.planWant, lk.maxRecv(baseSurplusOf(sendNet)));
+      planPredDelta.set(sendNet, (planPredDelta.get(sendNet) || 0) + actP + lk.lossOf(actP));
+      planPredDelta.set(recvNet, (planPredDelta.get(recvNet) || 0) - actP);
+    }
+    const netState = new Map();
+    for (const net of acNets) {
+      if (!net.plants.length) continue;
+      const cm = commitNet(G, lc, t, net, acFc, { ...o, fcReserveHelp: resHelpByNet.get(net) || 0, fcPlanDelta: planPredDelta.get(net) || 0 });
+      const A = netLoadA(net);
+      const F = netLoadF(net);
+      const estApprox = A * G.lossRatio;
+      const readyAlive = cm.ready.filter((p) => !o.trip?.has(p.id));
+      const readyAliveCap = readyAlive.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
+      const onlineAlive = cm.online.filter((p) => !o.trip?.has(p.id));
+      const onlineAliveCap = onlineAlive.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
+      netState.set(net, {
+        cm, A, F, estApprox, readyAlive, readyAliveCap, onlineAlive, onlineAliveCap,
+        blackout: isNetBlack(net),
+        hz: netFreqOf(net),
+        planIn: 0, planOut: 0, helpIn: 0, helpOut: 0,
+        fcInj: new Map(), extraOnline: new Set(), wouldBad: false, fcHelpers: [],
+      });
+    }
+
+    // 4) つまみ（計画送電）の確定：送る側が足りなくなるときは減らす
+    for (const lk of links) {
+      if (!(lk.planWant > 1e-6)) continue;
+      const sendNet = lk.planDir === lk.dirAB ? lk.netA : lk.netB;
+      const recvNet = lk.planDir === lk.dirAB ? lk.netB : lk.netA;
+      const ss = netState.get(sendNet), rs = netState.get(recvNet);
+      if (!ss || !rs || ss.blackout || rs.blackout) continue;
+      const avail = Math.max(0, ss.onlineAliveCap - (ss.A + ss.estApprox + ss.planOut));
+      const sendKw = Math.min(lk.planWant, lk.maxRecv(avail));
+      if (sendKw > 1e-6) {
+        lk.rec.planKw = sendKw;
+        lk.rec.dir = lk.planDir;
+        ss.planOut += sendKw + lk.lossOf(sendKw);
+        rs.planIn += sendKw;
+      }
+    }
+
+    // 5) 自動の応援：負荷遮断・全域停電が起きそうな網へ、相手網の余りから損失の小さい設備を先に応援
+    const needHelpOf = (net, ns) => {
+      if (ns.blackout || !(ns.A > 1e-6)) return 0;
+      const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
+      const units = ns.cm.online.map(mk);
+      const F_eff = Math.max(0, ns.F + ns.planOut - ns.planIn);
+      const plan = dispatch(units, F_eff + ns.estApprox);
+      const alive = units.filter((u) => !o.trip?.has(u.p.id));
+      if (!alive.length) return ns.A + ns.estApprox - ns.planIn;
+      const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
+      const R = ns.A + ns.planOut - ns.planIn + ns.estApprox;
+      const dP = R - sumOut;
+      if (dP <= 1e-6) return 0;
+      for (const u of alive) u.head = Math.max(0, u.cap - plan.out.get(u.p.id));
+      const fo = freqOutcome(alive, dP, ns.A, ns.hz || 50);
+      if (!(fo.shed > 0 || fo.black)) return 0;
+      const f0 = ns.hz || 50;
+      const maxOkDp = alive.reduce((a, u) => a + Math.min(u.head, (u.kw * FREQ.shed1) / (DROOP * f0)), 0) + KL * ns.A * FREQ.shed1;
+      const needByFreq = Math.max(0, dP - maxOkDp * 0.95);
+      const needByCap = Math.max(0, R - ns.onlineAliveCap);
+      return Math.max(needByFreq, needByCap, 1e-3);
+    };
+    const senderSurplusOf = (ns) => Math.max(0, ns.readyAliveCap - (ns.A + ns.estApprox + ns.planOut + ns.helpOut - ns.planIn));
+    const helpLinks = [...links].sort((x, y) => x.lossRate - y.lossRate);
+    for (const [net, ns] of netState) {
+      let need = needHelpOf(net, ns);
+      if (!(need > 1e-6)) continue;
+      ns.wouldBad = true;
+      for (const lk of helpLinks) {
+        if (!(need > 1e-6)) break;
+        const isA = lk.netA === net, isB = lk.netB === net;
+        if (!isA && !isB) continue;
+        const otherNet = isA ? lk.netB : lk.netA;
+        const os = netState.get(otherNet);
+        if (!os || os.blackout) continue;
+        const helpDir = isA ? lk.dirBA : lk.dirAB;
+        const usedSame = lk.rec.dir === helpDir ? lk.rec.planKw + lk.rec.helpKw : 0;
+        const usedOpp = lk.rec.dir && lk.rec.dir !== helpDir ? lk.rec.planKw + lk.rec.helpKw : 0;
+        if (usedOpp > 1e-6) continue; // 逆向きに送っているなら先に計画側で減っているはず
+        const remCap = Math.max(0, lk.cap - usedSame);
+        const oSur = senderSurplusOf(os);
+        const maxAdd = usedSame > 0 ? Math.max(0, lk.maxRecv(oSur + usedSame + lk.lossOf(usedSame)) - usedSame) : lk.maxRecv(oSur);
+        const h = Math.min(need, remCap, maxAdd);
+        if (!(h > 1e-6)) continue;
+        const prevSend = usedSame > 0 ? usedSame + lk.lossOf(usedSame) : 0;
+        const nextTotal = usedSame + h;
+        const nextSend = nextTotal + lk.lossOf(nextTotal);
+        lk.rec.helpKw += h;
+        lk.rec.dir = helpDir;
+        os.helpOut += nextSend - prevSend;
+        ns.helpIn += h;
+        ns.fcHelpers.push({ kind: lk.kind, site: lk.kind === 'fc' ? lk.id : null, id: lk.id, name: lk.name, kw: h });
+        need -= h;
+        // 相手網のオンライン容量だけでは応援分を出せない場合、待機中の ready 発電機も応援に動員する
+        if (os.onlineAliveCap < os.A + os.estApprox + os.planOut + os.helpOut - os.planIn) {
+          for (const p of os.readyAlive) if (!os.cm.online.includes(p)) os.extraOnline.add(p);
+        }
+      }
+    }
+
+    // 6) FC・直流送電の注入確定と最終 runNet
+    for (const lk of links) {
+      const rec = lk.rec;
+      rec.totalKw = rec.planKw + rec.helpKw;
+      if (lk.kind === 'hvdc') {
+        const lv = hvdcLoss(lk.h, rec.totalKw);
+        rec.convLoss = lv.convLoss;
+        rec.lineLoss = lv.lineLoss;
+        rec.loss = lv.total;
+        rec.eff = lv.eff;
+      } else {
+        rec.loss = lk.lossOf(rec.totalKw);
+      }
+      rec.util = rec.cap > 0 ? rec.totalKw / rec.cap : 0;
+      if (rec.totalKw > 1e-6) {
+        if (lk.kind === 'hvdc') hvdcLossSum += rec.loss;
+        else fcLoss += rec.loss;
+        const sendNet = rec.dir === lk.dirAB ? lk.netA : lk.netB;
+        const recvNet = rec.dir === lk.dirAB ? lk.netB : lk.netA;
+        const sendV = rec.dir === lk.dirAB ? lk.vA : lk.vB;
+        const recvV = rec.dir === lk.dirAB ? lk.vB : lk.vA;
+        const ss = netState.get(sendNet), rs = netState.get(recvNet);
+        if (ss) ss.fcInj.set(sendV, (ss.fcInj.get(sendV) || 0) + rec.totalKw + rec.loss);
+        if (rs) rs.fcInj.set(recvV, (rs.fcInj.get(recvV) || 0) - rec.totalKw);
+      }
+    }
+    for (const net of acNets) {
+      if (!net.plants.length) continue;
+      const ns = netState.get(net);
+      const onlineOverride = ns.extraOnline.size ? [...ns.cm.online, ...ns.extraOnline] : ns.cm.online;
+      const r = runNet(G, lc, t, net, rest, acFc, {
+        ...o,
+        alreadyCommitted: true,
+        committed: ns.cm,
+        onlineOverride,
+        fcPlanDelta: ns.planOut - ns.planIn,
+        fcHelpOut: ns.helpOut,
+        fcIn: ns.planIn + ns.helpIn,
+        fcOut: ns.planOut + ns.helpOut,
+        fcInj: ns.fcInj,
+      });
+      r.net = net;
+      r.fcSaved = ns.wouldBad && ns.helpIn > 1e-3 && r.shed === 0 && !r.black && !r.noGen;
+      r.fcHelpers = ns.fcHelpers;
+      r.fcFlows = { inPlan: ns.planIn, inHelp: ns.helpIn, outPlan: ns.planOut, outHelp: ns.helpOut };
+      acResults.push(r);
+    }
+  }
+  for (const r of acResults) {
+    results.push(r);
+    for (const [n, ratio] of r.served) {
+      const rn = rest.get(n);
+      if (!rn) continue;
+      const dg = demGen.get(n);
+      if (dg && dg.a > 0 && rn.genRemA > 0) {
+        genServed.set(n, (genServed.get(n) || 0) + (rn.genRemA * ratio) / dg.a);
+        srcAdd(n, 'ac', rn.genRemA * ratio);
+      }
+      const ti = tramInfo.get(n);
+      if (ti && ti.a > 0 && ti.ok > 0) {
+        const deliv = ti.ok * ratio;
+        tramServed.set(n, deliv / ti.a);
+        srcAdd(n, 'ac', deliv);
+        convLoss += ti.acA * ratio - deliv;
+        if (ti.cap > 0) convs.set(n, deliv / ti.cap);
+      }
+    }
+  }
+  for (const [n, ti] of tramInfo) {
+    if (ti.why) tramWhy.set(n, ti.why);
+    if (!convs.has(n) && ti.cap > 0) convs.set(n, 0);
+  }
+  // 直流だけの町で少し足りないとき（一般需要のみ）：1 割までは電圧の低下（電灯が暗くなる）で済む
+  const dim = new Set();
+  for (const [n, d] of dem) {
+    const dg = demGen.get(n);
+    let gr = dg ? Math.min(1, genServed.get(n) || 0) : 1;
+    if (dg && dcOf.get(n)?.plants.length && gr < 1 - 1e-9 && gr >= 0.9) {
+      if (gr < 0.97) dim.add(n);
+      gr = 1;
+      genServed.set(n, 1);
+    }
+    const ti = tramInfo.get(n);
+    const tr = ti ? Math.min(1, tramServed.get(n) || 0) : 1;
+    const totGot = (dg ? dg.a * gr : 0) + (ti ? ti.a * tr : 0);
+    served.set(n, d.a > 0 ? Math.min(1, totGot / d.a) : 1);
+  }
+  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum };
+}
+
+// ---- 1.7.4 いま何が起きているか：届いていない原因・発電所が全開でない理由・網ごとの予備 ----
+// step で G.last に残す（why：町 → 原因、pw：発電所 → 理由、nets：網ごとのまとめ）。文は whyText・plantWhyText
+// 線でつながった地点と線（工事中・止まっている線も含む。dc：直流の線だけ／交流の線だけ）
+function compOf(G, id, dc) {
+  const adj = new Map();
+  for (const l of G.lines) {
+    if (!!LINES[l.kind].dc !== dc) continue;
+    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l);
+    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l);
+  }
+  const seen = new Set([id]);
+  const lines = new Set();
+  const stack = [id];
+  while (stack.length) {
+    for (const l of adj.get(stack.pop()) || []) {
+      lines.add(l);
+      for (const v of [l.a, l.b]) if (!seen.has(v)) seen.add(v), stack.push(v);
+    }
+  }
+  return { nodes: seen, lines: [...lines] };
+}
+// 発電所1つの今の状態の理由（r：その発電所の網の結果）
+function plantWhy(G, p, r, t) {
+  if (p.readyAt > t) return { k: 'build', h: p.readyAt - t };
+  if (p.downUntil > t) return { k: 'down', h: p.downUntil - t };
+  if (p.idle) return { k: 'idle' };
+  if (p.switchUntil > t) return { k: 'switching', h: p.switchUntil - t };
+  if (p.hold > t) return { k: 'black', h: p.hold - t };
+  const c = r?.commit.get(p.id);
+  if (p.onAt != null) return { k: 'start', h: Math.max(1, p.onAt - t), res: !!c && !c.wantShort };
+  if (!p.on) return { k: r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999))) ? 'late' : 'enough', h: P(p).start };
+  const out = r?.out.get(p.id) || 0;
+  const cap = capNow(G, p, t);
+  if (!r || r.load <= 0) return { k: 'noLoad' };
+  if (p.convUntil > t && out >= cap - 1e-6) return { k: 'conv', cap }; // 1.10.0 周波数をそろえる工事の間は 8 割まで
+  if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
+  if (out >= cap - 1e-6) return { k: 'water', cap };
+  const min = Math.min(P(p).min * p.kw, cap);
+  if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
+  if (c && !c.keepShort && out <= min + 1e-6) return { k: 'reserve' };
+  return { k: 'demand' };
+}
+// 発電機が動いていない網の原因（いちばん近いうちに戻るもの）
+function netPlantsWhy(G, plants, r, t) {
+  const ws = plants.map((p) => plantWhy(G, p, r, t));
+  for (const k of ['start', 'late', 'build', 'down', 'black', 'idle']) {
+    const hit = ws.filter((w) => w.k === k);
+    if (hit.length) return { k: k === 'black' ? 'blackP' : k, h: Math.min(...hit.map((w) => w.h ?? 0)) };
+  }
+  return { k: 'late', h: 0 };
+}
+// 発電所につながった網に入っていない町の原因：線がない／つながった網に発電所がない（直流と交流の違い）／途中の線が工事中・止まっている・変電所がない
+function linkWhy(G, n, t, only = null) {
+  const has = G.lines.filter((l) => l.a === n || l.b === n);
+  if (!has.length) return { k: 'noLine' };
+  const out = [];
+  for (const dc of [false, true]) {
+    if (only != null && dc !== only) continue;
+    if (!has.some((l) => !!LINES[l.kind].dc === dc)) continue;
+    const c = compOf(G, n, dc);
+    const gens = G.plants.filter((p) => !!P(p).ac !== dc && c.nodes.has(p.site));
+    if (!gens.length) {
+      // その網に、種類の違う発電所（直流の網なら交流の発電所）があれば、送れない理由も添える
+      const other = G.plants.some((p) => !!P(p).ac === dc && c.nodes.has(p.site));
+      out.push({ k: dc ? 'noDcGen' : 'noAcGen', other });
+      continue;
+    }
+    const lack = (id) => nodeOf(G, id).town && !subsAt(G, id, t).length;
+    const subLess = c.lines.find((l) => LINES[l.kind].hv && l.readyAt <= t && [l.a, l.b].some(lack));
+    if (subLess) {
+      out.push({ k: 'noSub', town: [subLess.a, subLess.b].find(lack) });
+      continue;
+    }
+    const hzT = c.lines.find((l) => l.hzTrip); // 1.8.0 周波数違いで切れている線
+    if (hzT) {
+      out.push({ k: 'lineHz', line: hzT.id });
+      continue;
+    }
+    const down = c.lines.find((l) => l.readyAt <= t && lineCircuits(l, t) <= 0);
+    if (down) {
+      out.push({ k: 'lineDown', line: down.id, h: Math.max(0, lineDownUntil(down, t) - t) });
+      continue;
+    }
+    const work = c.lines.filter((l) => l.readyAt > t);
+    if (work.length) out.push({ k: 'lineWork', line: work[0].id, h: Math.min(...work.map((l) => l.readyAt - t)) });
+  }
+  // 交流の網に発電所がない、より先に、直す手がかりのある原因（変電所・線）を出す
+  return out.find((w) => w.k !== 'noAcGen' && w.k !== 'noDcGen') || out[0] || { k: 'noLine' };
+}
+// 届いていない町の原因（step の solve の結果から）。byNode：地点 → [網の結果]
+export function townWhy(G, sol, byNode, n, t) {
+  if ((G.black[n] || 0) > t) return { k: 'black', h: G.black[n] - t };
+  const rs = byNode.get(n) || [];
+  const ac = rs.find((r) => !r.net.dc), dc = rs.find((r) => r.net.dc);
+  if (ac?.black) return { k: 'black', h: Math.max(0, (G.black[n] || t) - t) };
+  if (ac?.shed > 0) return { k: 'shed', v: ac.shed };
+  const d = sol.dem.get(n);
+  // 1.10.4 一般需要は足りているが電鉄が届いていない原因（変換所なし・容量不足・架線事故停止）
+  const tw = sol.tramWhy?.get(n);
+  if (tw && (!d?.genA || (sol.genServed?.get(n) || 0) >= 0.999)) return tw;
+  const left = d ? d.a * (1 - Math.min(1, sol.served.get(n) || 0)) : 0;
+  if (dc && !dc.noGen && (dc.dim || 0) > 0 && !(ac && !ac.noGen)) return { k: 'dcShort', kw: left };
+  const r = (ac?.noGen && ac) || (dc?.noGen && dc);
+  // 交流の網に入れていない町で、交流の線があれば、その理由も添える（also。例：直流の火力は休止中で、送電線の先には変電所がない）
+  const also = !ac && G.lines.some((l) => !LINES[l.kind].dc && (l.a === n || l.b === n)) ? linkWhy(G, n, t, false) : null;
+  const w = r ? netPlantsWhy(G, r.net.plants, r, t) : !ac && !dc ? linkWhy(G, n, t) : !ac ? { k: 'dcShort', kw: left } : { k: 'short', kw: left };
+  if (tw && tw.k !== w.k) w.also = tw;
+  else if (also && also.k !== w.k && w.k !== 'noAcGen') w.also = also;
+  return w;
+}
+// step のあとに G.last に残す分を作る
+export function explainStep(G, sol, t) {
+  const byNode = new Map();
+  for (const r of sol.results) for (const n of r.net.nodes) (byNode.get(n) || byNode.set(n, []).get(n)).push(r);
+  const why = {};
+  for (const [n, d] of sol.dem) {
+    if (!(d.a > 1e-6)) continue;
+    const ratio = Math.min(1, sol.served.get(n) || 0);
+    if (ratio < 0.999) why[n] = townWhy(G, sol, byNode, n, t);
+    else if (sol.dim.has(n)) why[n] = { k: 'dim' };
+  }
+  const pw = {};
+  for (const p of G.plants) {
+    const r = (byNode.get(p.site) || []).find((x) => x.net.plants.includes(p));
+    const w = plantWhy(G, p, r, t);
+    if (r && (w.k === 'demand' || w.k === 'full')) w.towns = r.net.nodes.filter((n) => (sol.dem.get(n)?.a || 0) > 1e-6).sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a);
+    pw[p.id] = w;
+  }
+  // 網ごと：需要・届いた量・使える発電機（予備）。発電所のある網と、発電所につながっていない町（まとめて1つ）
+  // 1.14.3：届いていない町がある網は、未達量が多い順に上位3町 id と原因違い数（otherWhy）を残す
+  const missOf = (n) => {
+    const d = sol.dem.get(n)?.a || 0;
+    const ratio = Math.min(1, sol.served.get(n) || 0);
+    return d > 1e-6 && ratio < 0.999 ? d * (1 - ratio) : 0;
+  };
+  const missInfo = (list) => {
+    const ms = list.filter((n) => why[n] && why[n].k !== 'dim' && missOf(n) > 0).sort((a, b) => missOf(b) - missOf(a));
+    if (!ms.length) return {};
+    const topTxt = whyText(G, why[ms[0]]);
+    const otherWhy = ms.slice(1).filter((n) => whyText(G, why[n]) !== topTxt).length;
+    return { miss: ms.slice(0, 3), ...(otherWhy ? { otherWhy } : {}) };
+  };
+  const nets = [];
+  for (const r of sol.results) {
+    const towns = r.net.nodes.filter((n) => (sol.dem.get(n)?.a || 0) > 1e-6);
+    if (!towns.length && !r.readyCap) continue;
+    const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
+    const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
+    const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}) });
+  }
+  const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
+  if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });
+  return { why, pw, nets };
+}
+// 原因の文（1行）
+export const hoursShort = (h) => (h >= 48 ? `${Math.ceil(h / 24)}日` : `${Math.max(1, Math.ceil(h))}時間`);
+export function whyText(G, w) {
+  if (!w) return '';
+  if (w.also) return `${whyText(G, { ...w, also: null })}。また、${whyText(G, w.also)}`;
+  const nm = (id) => nodeOf(G, id)?.name || '';
+  const ln = (id) => {
+    const l = G.lines.find((x) => x.id === id);
+    return l ? lineName(G, l) : '線';
+  };
+  const hh = hoursShort;
+  switch (w.k) {
+    case 'black': return `全域停電（復旧まで あと${hh(w.h)}）`;
+    case 'blackP': return `発電所が全域停電からの復旧待ち（あと${hh(w.h)}）`;
+    case 'shed': return `負荷遮断：周波数が下がりすぎないよう、需要の ${Math.round(w.v * 100)}% を切り離した（発電所の出力・予備力が足りない）`;
+    case 'start': return `発電所が起動中（あと${hh(w.h)}）`;
+    case 'late': return `発電所が待機中（起動に${hh(w.h)}かかり、起動が終わる時刻には足りる見込みなので起動していない）`;
+    case 'build': return `発電所が工事中（あと${hh(w.h)}）`;
+    case 'down': return `発電所が事故・故障で止まっている（修理 あと${hh(w.h)}）`;
+    case 'idle': return '発電所を休止している（運転のパネルで休止をやめる）';
+    case 'dcShort': return `直流の発電所の出力が足りない（あと ${fmtKw(w.kw)}）。交流からも届いていない`;
+    case 'short': return `発電所の出力が足りない（あと ${fmtKw(w.kw)}）`;
+    case 'noLine': return '発電所につながっていない（線がない）';
+    case 'noAcGen': return `つながった交流の網に発電所がない${w.other ? '（直流の火力は交流の線に送れない）' : ''}`;
+    case 'noDcGen': return `つながった直流の網に発電所がない${w.other ? '（交流の発電所は直流の線に送れない）' : ''}`;
+    case 'noSub': return `${nm(w.town)}に変電所がない（11 kV 以上の送電線は、町の側に変電所が要る）`;
+    case 'lineDown': return `途中の線が止まっている：${ln(w.line)}（事故・過負荷${w.h ? `。あと${hh(w.h)}` : ''}）`;
+    case 'lineWork': return `途中の線が工事中：${ln(w.line)}（あと${hh(w.h)}）`;
+    case 'lineHz': return `途中の線が切れている（周波数違い）：${ln(w.line)}（50 Hz と 60 Hz の網を交流の線でつなぐと、脱調して保護装置で切れる）`;
+    case 'dim': return '直流の電圧が下がっている（電灯が暗い。品質の低下で料金が少し減る）';
+    case 'noConv': return '電鉄用の変換所がない（交流を直流 600 V に変える設備が要る）';
+    case 'convCap': return `電鉄用の変換所の容量が足りない（あと ${fmtKw(w.need)}）`;
+    case 'tramDown': return `架線の事故で電鉄が止まっている（あと${hh(w.h)}）`;
+    default: return '';
+  }
+}
+// 発電所の出力の理由（1行）
+export function plantWhyText(G, p, w) {
+  if (!w) return '';
+  const hh = hoursShort;
+  const towns = (w.towns || []).map((id) => nodeOf(G, id)?.name).filter(Boolean);
+  const to = towns.length ? `${towns.slice(0, 3).join('・')}${towns.length > 3 ? ` ほか${towns.length - 3}か所` : ''}に送っている` : '';
+  switch (w.k) {
+    case 'build': return `工事中（あと${hh(w.h)}）`;
+    case 'down': return `事故・故障で止まっている（修理 あと${hh(w.h)}）`;
+    case 'idle': return '休止している';
+    case 'switching': return `両サイクルの切り替え中（出力 0・あと${hh(w.h)}）`;
+    case 'black': return `全域停電からの復旧待ち（あと${hh(w.h)}）`;
+    case 'start': return `起動中：あと${hh(w.h)}${w.res ? '（予備力の目標のために起動）' : '（このままでは足りなくなるので起動）'}`;
+    case 'late': return `待機：起動に${hh(w.h)}かかる。起動しても間に合う時刻には足りている見込み`;
+    case 'enough': return '待機：ほかの発電所で足りている（または需要がない）';
+    case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
+    case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;
+    case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
+    case 'noLoad': return 'いまは需要がない時間';
+    case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
+    case 'reserve': return '予備力の目標のために、最低出力で運転中';
+    case 'demand': return `つながった町の需要と損失の分だけ出している${to ? `（${to}）` : ''}`;
+    default: return '';
+  }
+}

@@ -1,0 +1,444 @@
+// 動く系統の計算（1.14.5 で grid.js から分けた）：1刻み（ゲームの1時間）進める
+// 画面や保存に依存しない。外からは grid.js（入口）を通して使う
+
+import * as J from './gridjapan.js';
+import {
+  CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, HOUR_MS, hvdcName, isJapan, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  NUC_INSPECT_DAYS, openEra, POND_HOURS, PUMPED_HOURS, seasonOf, SEASONS, yearOf,
+} from './griddata.js';
+import {
+  evOn, explainStep, flowFactor, FREQ, fuelPrice, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
+  restrictOn, solve,
+} from './gridnet.js';
+import {
+  addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, missionHour, missionsOn, newMissions,
+  note, oosDisturb, raise,
+} from './gridevents.js';
+import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
+
+// ---- 1刻み（ゲームの1時間）進める ----
+export function step(G, lc) {
+  const t = G.t;
+  if (t % 24 === 0) daily(G, lc);
+  researchHour(G); // 1.8.2 研究開発の完成
+  hzConvHour(G); // 1.10.0 周波数をそろえる工事の完成（hzCheck より前に）
+  // 運転開始（建設が終わった）：交流の発電機は並列投入、変圧器の2台目は並行運転
+  for (const p of G.plants) {
+    if (p.done || p.readyAt > t) continue;
+    p.done = true;
+    note(G, `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）が運転を始めた`);
+    if (P(p).ac) raise(G, lc, 'parallelIn', { plant: p.id, what: `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）を、系統に並列投入する。`, cool: 1 });
+  }
+  // 1.12.0 原子力の定期検査：選んだ季節の最初の 84 日間停止（修理費なし）
+  for (const p of G.plants) {
+    if (p.type !== 'nuclear' || p.readyAt > t) continue;
+    if (nucInspecting(p, t) && p.inspectYr !== yearOf(t)) {
+      p.inspectYr = yearOf(t);
+      p.on = false;
+      p.onAt = null;
+      const sn = SEASONS[p.inspectSeason ?? 0];
+      note(G, `${nodeOf(G, p.site).name}の原子力が定期検査に入った（${NUC_INSPECT_DAYS}日間）`);
+      addReport(G, {
+        title: '原子力発電所の定期検査',
+        what: `${nodeOf(G, p.site).name}の原子力発電所（${fmtKw(p.kw)}）が${sn}の定期検査に入った（${NUC_INSPECT_DAYS}日間停止、修理費はかからない）。検査の時期は発電所の詳細から変えられる。`,
+        units: ['generation-U09', 'denken3-denryoku-U03'],
+      });
+    }
+  }
+  for (const s of G.subs) {
+    if (s.done || s.readyAt > t) continue;
+    s.done = true;
+    if (G.subs.filter((x) => x.town === s.town && x.done).length >= 2) raise(G, lc, 'trParallel', { sub: s.id, what: `${nodeOf(G, s.town).name}の変電所で、2台目の変圧器の並行運転を始める。`, cool: 1 });
+  }
+  for (const c of G.convs || []) if (!c.done && c.readyAt <= t) (c.done = true), note(G, `${nodeOf(G, c.town).name}の${CONVS[c.type].short}（${fmtKw(c.kw)}）が使えるようになった`);
+  for (const f of G.fcs || []) if (!f.done && f.readyAt <= t) (f.done = true), note(G, `${nodeOf(G, f.site).name}の${FCS[f.type].short}（${fmtKw(f.kw)}）が使えるようになった`);
+  for (const h of G.hvdcs || []) if (!h.done && h.readyAt <= t) (h.done = true), note(G, `${hvdcName(G, h)}（${fmtKw(h.kw)}）が開通した`);
+  for (const l of G.lines) if (!l.done && l.readyAt <= t) (l.done = true), note(G, `${lineName(G, l)}が開通した`);
+  finishCircuits(G, t);
+  finishUpgradeLines(G, t);
+  finishDualHz(G, t);
+
+  hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
+  const trip = failures(G, lc, G.last);
+  const sol = solve(G, lc, t, { trip });
+  oosDisturb(G, sol);
+  const tripNet = new Map();
+  for (const r of sol.results) for (const id of r.tripped) tripNet.set(id, r);
+  for (const p of G.plants) {
+    if (!trip.has(p.id)) continue;
+    p.on = false;
+    p.onAt = null;
+    p.downUntil = t + p._fail.dur;
+    delete p.downWhy;
+    // 発電機の故障の事故（予備力が足りたかどうかで問題が変わる）
+    const r = tripNet.get(p.id);
+    const short = !!r && (r.shed > 0 || r.black);
+    const what = `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）が故障で止まった。${short ? '予備力が足りず、周波数が大きく下がった。' : ''}`;
+    const inc = P(p).ac && raise(G, lc, short ? 'genShort' : 'genTrip', { plant: p.id, dur: p._fail.dur, cost: p._fail.cost, what, cool: 6 });
+    if (!inc) addReport(G, { title: `${P(p).short}の故障`, what: `${what}修理に ${p._fail.dur}時間。`, why: '設備の故障', units: P(p).ac ? INCIDENTS.genTrip.units : INCIDENTS.dcDrop.units });
+    note(G, `${nodeOf(G, p.site).name}の${P(p).short}が故障`);
+    delete p._fail;
+  }
+
+  // お金と記録
+  const quality = new Map();
+  let fuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
+  const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
+  const gen = { dc: 0, coal: 0, hydro: 0 };
+  const ec = (G.econCur ||= newEconDay());
+  const econK = 1 - 0.05 * perfNow(G, lc, 'econ');
+  for (const r of sol.results) {
+    const net = r.net;
+    const bad = !net.dc && Math.abs(r.x) > FREQ.ok;
+    for (const n of net.nodes) if (bad) quality.set(n, 0.95);
+    if (bad && r.load > 0) anyBad = true;
+    if (r.shed > 0) anyShed = true;
+    if (r.black) anyBlack = true;
+    // 上の帯の周波数：いちばん乱れている網（同じなら需要の大きい網）。網ごとに 50 Hz／60 Hz が違うことがある（1.6.0）
+    if (!net.dc && net.plants.length) {
+      const ax = Math.abs(r.x), aw = Math.abs(worst);
+      if (ax > aw + 1e-12 || (ax >= aw - 1e-12 && r.load > hzLoad)) (worst = r.x), (last.hz = r.hz), (hzLoad = r.load);
+    }
+    if (!net.dc && r.K) last.K = Math.max(last.K, r.K);
+    for (const p of net.plants) {
+      const o = r.out.get(p.id) || 0;
+      last.plants[p.id] = o;
+      const pf = P(p).coal ? (o / plantEff(p, lc, G)) * fuelPrice(G, t, p.site, P(p).fuel || 'coal') * econK : 0; // 捨てた分（最低出力のための余り）も燃料は使う（1.10.1 運び代の倍率・1.11.0 燃料ごと）
+      fuel += pf;
+      const pw = r.plantWaste?.get(p.id) || 0;
+      if (o > 0 || pf > 0 || pw > 0) {
+        const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
+        ep.gen += o;
+        ep.fuel += pf;
+        ep.waste += pw;
+      }
+      gen[!P(p).ac ? 'dc' : P(p).coal ? 'coal' : 'hydro'] += o;
+      if (p.dualHz && o > 1e-6) {
+        const sd = p.dualSide || p.hz;
+        if (sd === 50 || sd === 60) {
+          const dh = ((G.yr.dualH ||= {})[p.id] ||= { 50: 0, 60: 0 });
+          dh[sd] = (dh[sd] || 0) + 1;
+        }
+      }
+      const yg = (G.yr.gen ||= { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 });
+      if (P(p).coal) {
+        const fk = P(p).fuel || 'coal';
+        yg[fk] = (yg[fk] || 0) + o;
+      } else {
+        yg.hydro = (yg.hydro || 0) + o;
+        if (p.type === 'pumped') yg.pumped = (yg.pumped || 0) + o;
+      }
+      if (p.type === 'pond') p.store = Math.max(0, Math.min(p.kw * POND_HOURS, p.store + p.kw * flowFactor(G, t) * (POND_HOURS / 24) - o));
+      else if (p.type === 'dam') p.store = Math.max(0, Math.min(p.kw * DAM_HOURS, p.store + p.kw * flowFactor(G, t) * 0.4 - o));
+      else if (p.type === 'pumped') {
+        const pumpIn = r.pump?.get(p.id) || 0;
+        const eff = pumpedEff(p, lc, G);
+        if (o > 0) {
+          p.store = Math.max(0, (p.store || 0) - o / eff);
+          last.pumpedGen += o;
+          ec.pumpedGen = (ec.pumpedGen || 0) + o;
+        }
+        if (pumpIn > 0) {
+          p.store = Math.min(p.kw * PUMPED_HOURS, (p.store || 0) + pumpIn);
+          last.pump += pumpIn;
+          last.pumpBy[p.id] = pumpIn;
+          ec.pump = (ec.pump || 0) + pumpIn;
+        }
+      }
+    }
+    loss += r.loss;
+    lineLossSum += r.lineLoss ?? r.loss;
+    subLossSum += r.subLoss ?? 0;
+    wasteSum += r.waste || 0;
+    last.cap += r.cap;
+    for (const e of net.edges) {
+      const f = r.flows.get(e.id);
+      if (!f) continue;
+      // 向き（1.5.1）：treeFlows の流れは親 → 子。f.p が正なら子の側へ、負なら子の側から流れ出す。to＝電気が流れ込む側の地点
+      const childId = nodeIdOf(f.child);
+      last.lines[e.id] = { util: f.util, loss: f.loss, p: Math.abs(f.p), to: f.p >= 0 ? childId : childId === e.a ? e.b : e.a };
+      // 送れる量の 120% を超えると温度が上がる。2時間続くと保護で切れる
+      if (f.util > 1.2) {
+        if (!e.overH && e.graceUntil <= t) raise(G, lc, 'lineOver', { line: e.id, what: `${lineName(G, e)}の使用率が ${Math.round(f.util * 100)}% になった。`, cool: 48 });
+        e.overH = (e.overH || 0) + 1;
+        if (e.overH >= 2 && !((e.graceUntil || 0) > t)) {
+          e.downUntil = t + 12;
+          e.downCause = 'over';
+          e.overH = 0;
+          addReport(G, { title: `${lineName(G, e)}が過負荷で切れた`, what: `送れる量の 120% を超えたまま2時間たち、保護装置が働いた。半日止まる。`, why: '過負荷', units: INCIDENTS.lineOver.units });
+          note(G, `${lineName(G, e)}が過負荷で切れた`);
+        }
+      } else e.overH = 0;
+      // 直流の配電線の末端で電圧が大きく下がった
+      if (net.dc && f.p > 0 && f.loss / f.p > 0.1) raise(G, lc, 'dcDrop', { town: nodeOf(G, e.b).town ? e.b : e.a, line: e.id, what: `${lineName(G, e)}の末端で、電圧が 1 割以上 下がっている。`, cool: 24 * 30 });
+    }
+    if (r.subs) for (const [n, s] of r.subs) last.subs[n] = s.util;
+    if (r.black && !r.noGen && r.bs !== undefined) {
+      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${r.bs ? 'ブラックスタートできる電源から、6時間で復旧する。' : 'ブラックスタートできる電源がなく、復旧に3日かかる。'}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+      note(G, '全域停電が起きた');
+      G.blackoutFx = true;
+    } else if (r.shed > 0) {
+      const dualHelp = !net.dc && r.hz
+        ? G.plants.filter((p) => p.dualHz && plantReady(p, t) && (p.dualSide || p.hz) !== r.hz && (net.vnodes || []).includes(`${p.site}@${r.hz}`))
+        : [];
+      const dualTip = dualHelp.length
+        ? ` もう片方の側に出している両サイクル発電所（${dualHelp.map((p) => nodeOf(G, p.site).name).join('・')}）がある。切り替えれば助けられる。`
+        : '';
+      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+    }
+    if (r.over) addReport(G, { title: '周波数の上がりすぎ', what: '需要が急に減り、発電機が1台 保護で外れた。', why: '需要の急減', units: INCIDENTS.genTrip.units });
+    if (r.fcSaved && r.fcHelpers?.length) {
+      const dayNow = Math.floor(t / 24);
+      const topH = r.fcHelpers.reduce((a, b) => (b.kw > a.kw ? b : a), r.fcHelpers[0]);
+      const sumH = r.fcHelpers.reduce((a, b) => a + b.kw, 0);
+      if (r.tripped?.length) G.fcSaveTripCount = (G.fcSaveTripCount || 0) + 1;
+      if (G.fcSaveReportDay !== dayNow) {
+        G.fcSaveReportDay = dayNow;
+        const label = topH.kind === 'hvdc' ? topH.name : `${nodeOf(G, topH.site)?.name || topH.site}の FC`;
+        addReport(G, {
+          title: topH.kind === 'hvdc' ? '直流送電の応援で停電を防いだ' : 'FC の応援で停電を防いだ',
+          what: `${label}が ${fmtKw(sumH)} を応援し、停電を防いだ。`,
+          units: ['power-system-U14', 'transmission-1-U12'],
+          ok: true,
+        });
+        note(G, `${label}が ${fmtKw(sumH)} を応援し停電を防いだ`);
+      }
+    }
+  }
+  for (const n of sol.dim) (anyBad = true), quality.set(n, 0.95);
+  if (sol.convs) for (const [n, u] of sol.convs) last.convs[n] = u;
+  if (sol.convLoss > 0) (loss += sol.convLoss), (subLossSum += sol.convLoss);
+  if (sol.fcs) {
+    const dayNow = Math.floor(t / 24);
+    const yrNow = yearOf(t);
+    for (const [site, fr] of sol.fcs) {
+      last.fcs[site] = fr;
+      const st = ((G.fcStat ||= {})[site] ||= { dayIdx: dayNow, todayCount: 0, todayKwh: 0, yearIdx: yrNow, yearCount: 0, yearKwh: 0, activePrev: false });
+      if (st.dayIdx !== dayNow) (st.dayIdx = dayNow), (st.todayCount = 0), (st.todayKwh = 0);
+      if (st.yearIdx !== yrNow) (st.yearIdx = yrNow), (st.yearCount = 0), (st.yearKwh = 0);
+      if (fr.helpKw > 1e-3) {
+        if (!st.activePrev) {
+          st.todayCount++;
+          st.yearCount++;
+          G.yr.fcHelpCount = (G.yr.fcHelpCount || 0) + 1;
+        }
+        st.todayKwh += fr.helpKw;
+        st.yearKwh += fr.helpKw;
+        G.yr.fcHelpKwh = (G.yr.fcHelpKwh || 0) + fr.helpKw;
+        st.activePrev = true;
+      } else {
+        st.activePrev = false;
+      }
+    }
+  }
+  if (sol.fcLoss > 0) (loss += sol.fcLoss), (subLossSum += sol.fcLoss);
+  if (sol.hvdcs) {
+    const dayNow = Math.floor(t / 24);
+    const yrNow = yearOf(t);
+    for (const [id, hr] of sol.hvdcs) {
+      last.hvdcs[id] = hr;
+      const st = ((G.hvdcStat ||= {})[id] ||= { dayIdx: dayNow, todayCount: 0, todayKwh: 0, yearIdx: yrNow, yearCount: 0, yearKwh: 0, activePrev: false });
+      if (st.dayIdx !== dayNow) (st.dayIdx = dayNow), (st.todayCount = 0), (st.todayKwh = 0);
+      if (st.yearIdx !== yrNow) (st.yearIdx = yrNow), (st.yearCount = 0), (st.yearKwh = 0);
+      if (hr.helpKw > 1e-3) {
+        if (!st.activePrev) {
+          st.todayCount++;
+          st.yearCount++;
+          G.yr.hvdcHelpCount = (G.yr.hvdcHelpCount || 0) + 1;
+        }
+        st.todayKwh += hr.helpKw;
+        st.yearKwh += hr.helpKw;
+        G.yr.hvdcHelpKwh = (G.yr.hvdcHelpKwh || 0) + hr.helpKw;
+        st.activePrev = true;
+      } else {
+        st.activePrev = false;
+      }
+      if (hr.convLoss > 0) subLossSum += hr.convLoss;
+      if (hr.lineLoss > 0) lineLossSum += hr.lineLoss;
+    }
+  }
+  if (sol.hvdcLoss > 0) loss += sol.hvdcLoss;
+  let rev = 0, demand = 0, served = 0;
+  const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
+  for (const [n, d] of sol.dem) {
+    const ratio = Math.min(1, sol.served.get(n) || 0);
+    const gr = Math.min(1, sol.genServed?.get(n) || 0);
+    const tr = Math.min(1, sol.tramServed?.get(n) || 0);
+    demand += d.a;
+    served += d.a * ratio;
+    const sv = sol.src.get(n);
+    // 1.7.4 dc・ac：直流・交流から届いた kW（直流の電圧の低下で済んだ分は直流に数える）。1.10.4 tramD・tramR：電鉄分
+    last.towns[n] = { d: d.a, r: ratio, dc: Math.max(0, d.a * ratio - Math.min(d.a * ratio, sv?.ac || 0)), ac: Math.min(d.a * ratio, sv?.ac || 0), ...(d.tramA > 1e-6 ? { tramD: d.tramA, tramR: tr } : {}) };
+    // 1.10.3 初めて電気が届いた町を記録（同じ町は 1 回だけ。t=0 でも未記録扱いにならないよう == null で判定）
+    if (ratio > 1e-6 && d.a > 1e-6 && G.litTowns?.[n] == null) {
+      (G.litTowns ||= {})[n] = t;
+      G.yr.litNew = (G.yr.litNew || 0) + 1;
+      G.freshLit = [...(G.freshLit || []), { town: n, t, path: litPathLines(G, n, t) }].slice(-20);
+    }
+    // 停電のあった町は申し込みが減る（1か月で回復）
+    if (ratio < 0.95) G.rep[n] = Math.max(0.2, (G.rep[n] ?? 1) - 0.02);
+    const loadsN = G.loads.filter((ld) => ld.town === n);
+    const fg = loadsN.filter((ld) => ld.type !== 'tram').reduce((a, ld) => a + loadKw(G, ld, t), 0);
+    const ft = loadsN.filter((ld) => ld.type === 'tram').reduce((a, ld) => a + loadKw(G, ld, t), 0);
+    const kg = fg > 0 ? (d.genA ?? d.a) / fg : 0;
+    const kt = ft > 0 ? (d.tramA || 0) / ft : 0;
+    const qn = quality.get(n) || 1;
+    for (const ld of loadsN) {
+      const got = ld.type === 'tram' ? loadKw(G, ld, t) * kt * tr : loadKw(G, ld, t) * kg * gr;
+      rev += got * LOADS[ld.type].rate * war * qn;
+    }
+  }
+  for (const n of Object.keys(G.rep)) G.rep[n] = Math.min(1, G.rep[n] + investK(G, n, INVEST_REP) / (24 * MONTH_DAYS)); // 1.8.2 町への投資で速く戻る
+  // 1.10.0 使用制限で減らした量（kWh。ふだんの需要との差の合計。A は昼に減らして夜に足すので1日でほぼ 0）と移した量（A の昼に減らした分）
+  if (restrictOn(G)) {
+    let cut = 0, moved = 0;
+    for (const ld of G.loads) {
+      if (!RESTRICT_TYPES.includes(ld.type)) continue;
+      const d = loadKw(G, ld, t, true) - loadKw(G, ld, t);
+      cut += d;
+      if (d > 0) moved += d;
+    }
+    G.yr.cut = (G.yr.cut || 0) + cut;
+    if (restrictOn(G) === 'A') G.yr.moved = (G.yr.moved || 0) + moved;
+    G.acc.cut = (G.acc.cut || 0) + cut;
+  }
+  let loan = 0;
+  // 1.10.2 借入れの返済：残り（G.debt）が 0 になるまで収入の 20%。古い保存データの loanUntil もそのまま終える
+  if ((G.debt || 0) > 0) {
+    loan = Math.min(G.debt, rev * DEBT_RATE);
+    G.debt = Math.max(0, G.debt - loan);
+    if (G.debt < 0.5) G.debt = 0;
+  } else if (G.loanUntil > t) loan = rev * DEBT_RATE;
+  G.yen += rev - loan - fuel;
+  // 1.10.2 日ごとの電力・収支に積む
+  ec.h++;
+  ec.gen += gen.dc + gen.coal + gen.hydro;
+  ec.served += served;
+  ec.lineLoss += lineLossSum;
+  ec.subLoss += subLossSum;
+  ec.waste += wasteSum;
+  ec.rev += rev;
+  ec.fuel += fuel;
+  ec.loan += loan;
+  G.negHours = G.yen < 0 ? G.negHours + 1 : 0;
+  if (G.negHours >= 72 && !G.rebuild) {
+    G.rebuild = true; // 経営再建（設計 10章）
+    const adv = deficitAdvice(G, lc, econEstimate(G, lc));
+    addReport(G, {
+      title: '経営再建',
+      what: `収益の残高がマイナスのまま3日たった。設備を手放すか、借入れを選ぶ。${adv.text ? ` ${adv.text}。` : ''}`,
+      why: rebuildWhy(G, lc),
+      units: [...new Set(['power-system-U05', ...adv.units])],
+      goSupply: true,
+    });
+    note(G, '経営再建が必要になった');
+  }
+  const unserved = demand - served;
+  const a = G.acc;
+  a.hours++;
+  a.rev += rev;
+  a.fuel += fuel;
+  a.loan += loan;
+  a.unserved += unserved;
+  if (anyShed) a.shedH++;
+  if (anyBlack) a.blackH++;
+  if (anyBad) a.badH++;
+  const y = G.yr;
+  y.hours++;
+  y.profit += rev - loan - fuel;
+  y.unserved += unserved;
+  y.served += served;
+  y.maxD = Math.max(y.maxD || 0, demand);
+  const sn = seasonOf(t);
+  y.seasonMaxD ||= [0, 0, 0, 0];
+  y.seasonMaxD[sn] = Math.max(y.seasonMaxD[sn] || 0, demand);
+  if (sn === 1 && (anyBlack || anyShed)) y.summerBadH = (y.summerBadH || 0) + 1;
+  if (anyBlack) y.blackH = (y.blackH || 0) + 1;
+  if (anyShed) y.shedH = (y.shedH || 0) + 1;
+  if (!anyBad && !anyShed && !anyBlack) y.okH++;
+  Object.assign(last, { x: worst, demand, served, loss, rev, fuel, shed: anyShed, black: anyBlack }, explainStep(G, sol, t));
+  G.last = last;
+  if (missionsOn(G)) missionHour(G, last, anyShed || anyBlack);
+  if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * (loss / Math.max(served, 1e-9)));
+  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100]);
+  if (G.hist.length > 168) G.hist.shift();
+  G.t = t + 1;
+  finishCircuits(G, G.t);
+  finishUpgradeLines(G, G.t);
+  finishDualHz(G, G.t);
+}
+// 1.10.2 回線の増設の完成（工事の間は l.n に数えず、終わってから増やす）
+function finishCircuits(G, t) {
+  for (const l of G.lines) {
+    if (!l.cAdd?.length) continue;
+    const doneN = l.cAdd.filter((x) => (x.readyAt ?? x) <= t).length;
+    if (!doneN) continue;
+    l.cAdd = l.cAdd.filter((x) => (x.readyAt ?? x) > t);
+    if (!l.cAdd.length) delete l.cAdd;
+    l.n += doneN;
+    note(G, `${lineName(G, l)}の回線の増設が終わった（${l.n}回線）`);
+  }
+}
+
+// 現実の時刻まで進める（閉じていた分は開いたときに計算。上限は現実の14日）。戻り値：進めた刻みの数
+// 学習の状況を系統に映す：性能の上乗せの最大値と、時代が進んだこと
+export function applyLearning(G, lc) {
+  // 性能の上乗せは、これまでの最大値を残す（下がらない）
+  for (const k of Object.keys(lc.perf)) G.perfMax[k] = Math.max(G.perfMax[k] || 0, lc.perf[k]);
+  if (lc.era > G.era) {
+    const before = G.era;
+    G.era = lc.era;
+    if (lc.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+    G.eraUp = lc.era;
+    G.eraUpFrom = Math.min(G.eraUpFrom ?? before, before); // 演出を見る前に2つ進んだときも、開いたエリアをまとめて出す
+    const E = ERAS[lc.era - 1];
+    note(G, `時代が ${E.name} に進んだ`);
+    const opened = openedAreas(G, before, lc.era);
+    if (opened.length) note(G, `${opened.join('・')}が開いた`);
+    const facts = isJapan(G) ? J.ERA_FACTS[lc.era] || [] : [];
+    const ms = newMissions(G, before, lc.era); // 1.8.0 新しく出たミッション
+    if (ms.length) note(G, `新しいミッション：${ms.map((m) => m.name).join('・')}`);
+    addReport(G, { title: `時代が進んだ：${E.name}（${E.year}）`, what: `新しい設備と需要が登場する。${opened.length ? `建てられる範囲が広がった（${opened.join('・')}）。` : ''}${facts.length ? `史実：${facts.join('。')}（確かめた）。` : ''}${ms.length ? `新しいミッション：${ms.map((m) => m.name).join('・')}（一覧の「ミッション」）。` : ''}`, units: [] });
+  }
+}
+// 時代 from → to で新しく開いたエリア（日本列島。エリアの町か水力の地点のどれかが開いたら）
+export function openedAreas(G, from, to) {
+  if (!isJapan(G)) return [];
+  const out = [];
+  for (const area of J.AREAS) {
+    const ns = nodesOf(G).filter((n) => n.area === area);
+    const was = ns.some((n) => openEra(G, n) <= from), now = ns.some((n) => openEra(G, n) <= to);
+    if (now && !was) out.push(area);
+  }
+  return out;
+}
+// 開いている間に期限（ゲームの1日）が来た事故を、標準の被害で片づける
+export function expireIncidents(G) {
+  for (const inc of [...G.incidents]) {
+    if (inc.deadline > G.t) continue;
+    G.incidents.splice(G.incidents.indexOf(inc), 1);
+    addReport(G, { title: INCIDENTS[inc.key].title, what: `${inc.what || ''}ゲームの1日のあいだ対処せず、標準の被害で片づいた。`, ...incWhy(inc.key), units: INCIDENTS[inc.key].units });
+  }
+}
+export function catchUp(G, lc, nowMs) {
+  applyLearning(G, lc);
+  let steps = Math.floor((nowMs - G.realAt) / HOUR_MS);
+  if (steps <= 0) return 0;
+  if (steps > MAX_CATCHUP) {
+    G.realAt += (steps - MAX_CATCHUP) * HOUR_MS;
+    steps = MAX_CATCHUP;
+  }
+  for (let i = 0; i < steps; i++) step(G, lc);
+  G.realAt += steps * HOUR_MS;
+  if (steps > 1) {
+    // 閉じている間に溜まった事故は、開いてからゲームの1日のあいだ待つ
+    for (const inc of G.incidents) inc.deadline = Math.max(inc.deadline, G.t + 24);
+  } else expireIncidents(G);
+  return steps;
+}
+// 開いたときのまとめを取り出して、積み上げを空にする
+export function takeSummary(G) {
+  const a = G.acc;
+  G.acc = newAcc();
+  return { ...a, profit: a.rev - a.fuel - a.maint - a.repair - a.loan };
+}

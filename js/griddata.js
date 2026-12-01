@@ -1,0 +1,667 @@
+// 動く系統の計算（1.14.5 で grid.js から分けた）：時間・時代・燃料・電源・送電・需要・学習との結びつき・乱数・島の地形・最初の状態・史実モードと自由モード
+// 画面や保存に依存しない。外からは grid.js（入口）を通して使う
+
+import * as L from './logic.js';
+import { JAPAN_NODES } from './japan.js';
+import * as J from './gridjapan.js';
+import { lineLoss } from './gridnet.js';
+import { addReport } from './gridevents.js';
+import { CABLE_K, perfNow } from './gridbuild.js';
+
+// ---- 時間 ----
+export const HOUR_MS = 150000; // ゲームの1時間＝現実の2.5分（1日＝1時間）
+export const SEASON_DAYS = 168; // 季節＝現実の1週間
+export const YEAR_DAYS = 672; // 1年＝現実の4週間
+export const MONTH_DAYS = 30; // 「1か月」「30日」の効果の長さ
+export const MAX_CATCHUP = 14 * 24 * 24; // 閉じていた分は現実の14日（8,064 刻み）まで
+export const SEASONS = ['春', '夏', '秋', '冬'];
+export const seasonOf = (t) => Math.floor(t / (24 * SEASON_DAYS)) % 4;
+export const yearOf = (t) => Math.floor(t / (24 * YEAR_DAYS));
+
+// ---- 時代（学習のレベルで進む）。1.10.0 は E4b（戦後復興）まで。E5・E6 は表だけ ----
+// 1.10.0：昭和前期（E4）と高度成長の間に戦後復興（E4b）を入れ、番号を付け直した（高度成長 5 → 6、現代 6 → 7）。
+// 1.9.x までは E4（4）までしか開いていなかったので、保存データの時代は 1〜4 だけ（付け直しの影響はない）
+export const ERAS = [
+  { n: 1, id: 'E1', name: '明治前期', year: '1887〜', level: 1 },
+  { n: 2, id: 'E2', name: '明治後期', year: '1891〜', level: 3 },
+  { n: 3, id: 'E3', name: '大正', year: '1912〜', level: 7 },
+  { n: 4, id: 'E4', name: '昭和前期', year: '1926〜', level: 12 },
+  { n: 5, id: 'E4b', name: '戦後復興', year: '1941〜', level: 16 },
+  { n: 6, id: 'E5', name: '高度成長', year: '1955〜', level: 20 },
+  { n: 7, id: 'E6', name: '現代', year: '', level: 30 },
+];
+export const MAX_ERA = 6;
+export function eraOf(level) {
+  let n = 1;
+  for (const e of ERAS) if (level >= e.level && e.n <= MAX_ERA) n = e.n;
+  return n;
+}
+
+// ---- 燃料（1.11.0 種類ごとに値段を分ける。1.12.0 で lng・nuclear を追加） ----
+export const FUELS = {
+  coal: { name: '石炭', base: 1, haul: true },
+  oil: { name: '重油', base: 0.85, haul: false },
+  lng: { name: 'LNG', base: 1.2, haul: false },
+  nuclear: { name: '核燃料', base: 0.1, haul: false },
+};
+export function initFuel() {
+  const f = {};
+  for (const [k, F] of Object.entries(FUELS)) f[k] = { base: F.base, contract: F.base, spot: F.base * 0.85 };
+  return f;
+}
+
+// ---- 電源（設計 3章）。sizes：[出力 kW, 建設費（学習通貨）, 追加の条件] ----
+export const PLANTS = {
+  dcCoal: { name: '直流の石炭火力', short: '直流火力', era: 1, ac: false, coal: true, fuel: 'coal', eff: [0.05, 0.1], start: 4, min: 0.3, bs: true, build: 24, gates: ['dc'], perf: 'dc', at: 'town', sizes: [[25, 3000], [50, 4000], [100, 5500], [200, 8000]] },
+  acCoal: { name: '石炭火力（汽力・交流）', short: '石炭火力', era: 2, ac: true, coal: true, fuel: 'coal', eff: [0.08, 0.18], start: 6, min: 0.3, bs: true, build: 72, gates: ['gen', 'coal'], perf: 'coal', at: 'coal', sizes: [[500, 15000], [1000, 18000], [2000, 24000], [5000, 40000]] },
+  bigCoal: { name: '大型の石炭火力（高圧ボイラ）', short: '大型火力', era: 4, ac: true, coal: true, fuel: 'coal', eff: [0.15, 0.28], start: 12, min: 0.4, bs: false, build: 240, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'bigcoal', blueprint: 'bigCoal', sizes: [[20000, 80000], [40000, 125000], [75000, 200000], [125000, 300000, { era: 6 }]] },
+  oilFire: { name: '重油専焼の火力', short: '重油火力', era: 6, ac: true, coal: true, fuel: 'oil', eff: [0.28, 0.36], start: 8, min: 0.3, bs: false, build: 360, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[125000, 250000], [325000, 520000, { blueprint: 'bigOil' }], [600000, 840000, { blueprint: 'bigOil' }]] },
+  lngFire: { name: 'LNG 火力', short: 'LNG 火力', era: 6, ac: true, coal: true, fuel: 'lng', eff: [0.33, 0.38], start: 6, min: 0.3, bs: false, build: 420, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[350000, 650000], [600000, 1000000], [1000000, 1500000, { blueprint: 'bigLng' }]] },
+  nuclear: { name: '原子力発電所', short: '原子力', era: 6, ac: true, coal: true, fuel: 'nuclear', eff: [0.31, 0.34], start: 72, min: 0.95, bs: false, build: 1440, gates: ['gen', 'nuclear'], masteredGate: true, perf: 'nuclear', at: 'nuclear', sizes: [[166000, 600000], [340000, 1100000], [460000, 1400000], [560000, 1650000, { blueprint: 'bigNuc' }]] },
+  ror: { name: '流れ込み式の水力', short: '水力（流れ込み）', era: 2, ac: true, coal: false, start: 0, min: 0, bs: true, build: 120, gates: ['gen', 'hydro'], perf: 'hydro', at: 'hydro', sizes: [[200, 20000], [500, 27000], [1000, 38000], [2000, 60000], [5000, 80000, { era: 3 }], [10000, 105000, { era: 3 }], [20000, 150000, { era: 3 }]] },
+  pond: { name: '調整池式の水力', short: '水力（調整池）', era: 3, ac: true, coal: false, start: 0, min: 0, bs: true, build: 240, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'pond', sizes: [[5000, 60000], [10000, 76000], [20000, 107000], [50000, 200000, { blueprint: 'pond50' }]] },
+  dam: { name: '貯水池式の水力（ダム）', short: '水力（ダム）', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 720, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'dam', sizes: [[100000, 400000], [200000, 700000], [350000, 1050000, { blueprint: 'dam350' }]] },
+  pumped: { name: '揚水発電所', short: '揚水', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 900, gates: ['gen', 'hydro', 'pumped'], masteredGate: true, perf: 'pumped', at: 'pumped', sizes: [[100000, 300000], [250000, 650000], [500000, 1150000], [1200000, 2400000, { blueprint: 'bigPump' }]] },
+};
+export const POND_HOURS = 6; // 池の大きさ＝出力の6時間分。1日に入る水も同じ量（流量 1.0 のとき）
+export const DAM_HOURS = 480; // 1.11.0 貯水池式：池＝出力の20日分（480時間分）。1時間に入る水＝出力×流量×0.4（1日に9.6時間分）
+export const PUMPED_HOURS = 8; // 1.12.0 揚水：池＝出力の8時間分（くみ上げ量 kWh）。往復効率 0.66〜0.72
+export const PUMPED_EFF = [0.66, 0.72];
+export const NUC_INSPECT_DAYS = 84; // 1.12.0 原子力の定期検査：1年（672日）に1回、84日停止（設備利用率の上限 87.5%）
+
+// ---- 送電・配電（設計 4章）。cap：1回線で送れる量 kW、r：Ω/km、cost：学習通貨/km ----
+export const LINES = {
+  dc200: { name: '直流配電 200 V', short: '直流 200 V', kv: 0.2, cap: 50, r: 0.1, cost: 100, era: 1, dc: true, gates: ['dc'], perf: 'dc' },
+  // 1.6.0：距離が実寸（日本列島）になったので、km あたりの建設費を下げた（史実の主な線が、その時代の大きな発電所1つ分くらい）
+  ac3: { name: '交流配電 3.3 kV', short: '交流 3.3 kV', kv: 3.3, cap: 1000, r: 0.3, cost: 150, era: 2, gates: ['dist'], perf: 'dist' },
+  ac11: { name: '交流送電 11 kV', short: '交流 11 kV', kv: 11, cap: 3000, r: 0.3, cost: 250, era: 2, hv: true, gates: ['line'], perf: 'line' },
+  ac22: { name: '交流送電 22 kV', short: '交流 22 kV', kv: 22, cap: 6000, r: 0.2, cost: 350, era: 2, hv: true, gates: ['line'], masteredGate: true, perf: 'line' },
+  ac66: { name: '交流送電 66 kV', short: '交流 66 kV', kv: 66, cap: 30000, r: 0.1, cost: 800, era: 2, level: 5, hv: true, gates: ['line'], masteredGate: true, perf: 'line' },
+  // 1.6.0：大正の 110 kV（猪苗代の 115 kV を表す）。55 kV（駒橋）・77 kV（谷村）は 66 kV で表す
+  ac110: { name: '交流送電 110 kV', short: '交流 110 kV', kv: 110, cap: 70000, r: 0.07, cost: 1000, era: 3, hv: true, gates: ['line'], masteredGate: true, perf: 'line' },
+  ac154: { name: '交流送電 154 kV', short: '交流 154 kV', kv: 154, cap: 150000, r: 0.05, cost: 1200, era: 4, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line154' },
+  // 1.10.0 戦後復興の 275 kV（1952年 新北陸幹線）。送れる量は 154 kV の 150 MW を電圧の2乗で伸ばした約 478 MW → 450 MW。抵抗は太い電線・多導体で 0.03 Ω/km
+  ac275: { name: '交流送電 275 kV', short: '交流 275 kV', kv: 275, cap: 450000, r: 0.03, cost: 2000, era: 5, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line275' },
+  // 1.11.0 高度成長の 500 kV（房総線など）。275 kV で使い始めて後から 500 kV に上げることもできる（l.runKv = 275）
+  ac500: { name: '交流送電 500 kV', short: '交流 500 kV', kv: 500, cap: 1500000, r: 0.015, cost: 3500, era: 6, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line500' },
+};
+export const lineKv = (l) => l?.runKv || LINES[l.kind].kv;
+export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap);
+// 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
+export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
+export function cableLc(kv, capKw, hz = 50) {
+  const c = CABLE_C[kv];
+  if (!c || !(kv > 0) || !(capKw > 0) || !(hz > 0)) return Infinity;
+  const I = capKw / (Math.sqrt(3) * kv);
+  const Ic = 2 * Math.PI * hz * (c * 1e-6) * ((kv * 1000) / Math.sqrt(3));
+  return I / Ic;
+}
+export function cableCapFactor(kv, capKw, cableKm, hz = 50, reactor = false) {
+  if (!(cableKm > 0)) return 1;
+  const L = reactor ? cableKm / 2 : cableKm;
+  const Lc = cableLc(kv, capKw, hz);
+  if (!Number.isFinite(Lc)) return 1;
+  return L >= Lc ? 0 : Math.sqrt(1 - (L / Lc) ** 2);
+}
+export function lineCapAt(l, hz = 50, t = Infinity) {
+  const cap = lineCap(l);
+  if (!(l?.cableKm > 0)) return cap;
+  const hasRe = t === Infinity ? !!l.opts?.reactor : optOn(l, 'reactor', t);
+  return cap * cableCapFactor(lineKv(l), cap, l.cableKm, hz || 50, hasRe);
+}
+export const lineShort = (l) => (l?.kind === 'ac500' && l?.runKv === 275 ? '交流 500 kV（275 kV で使用中）' : LINES[l.kind].short);
+export const MAX_CIRCUITS = 4;
+// 建設のときに足せる対策（費用 +20% ずつ）
+export const LINE_OPTS = {
+  gw: { name: '架空地線', hazard: 'thunder', k: 0.5, gates: ['insul'] },
+  insul: { name: '耐塩がいし', hazard: 'coast', k: 0.7, gates: ['insul'] },
+  spacer: { name: '相間スペーサ', hazard: 'snow', k: 0.5, gates: ['insul'] },
+  petersen: { name: '消弧リアクトル', hazard: null, k: 0.6, era: 4, gates: ['prot'], masteredGate: true, blueprint: 'petersen' },
+  reactor: { name: '分路リアクトル（両端）', hazard: null, cableOnly: true, era: 6, gates: ['reactor'], masteredGate: true },
+  bury: { name: 'ケーブルの埋設と外装', hazard: 'anchor', cableOnly: true, k: 0.5, gates: ['cable'] },
+};
+// 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。
+// 工期は線の建設と同じ式。工事の間も線は止めない（1回線ずつ・短い停止で済む工事とみなす）。効くのは工事が終わってから（l.optAt）
+export const OPT_K = 0.2;
+export const RETRO_K = 1.3;
+export const optOn = (l, o, t) => !!l.opts?.[o] && !(l.optAt?.[o] > t);
+export const HAZARD = { thunder: { name: '雷の多い地域', k: 2 }, coast: { name: '海沿い（塩害）', k: 1.5 }, snow: { name: '雪の山（冬）', k: 2 }, anchor: { name: '錨・漁具', k: 1 } };
+export const SUB_SIZES = [0.1, 0.5, 1, 2, 5, 10, 30, 100, 300, 1000]; // MVA（1.11.0 で 300・1000 MVA は E5 から）
+export const subSizeEra = (mva) => (mva >= 300 ? 6 : TR.era);
+export const subCost = (mva) => Math.max(2000, Math.round(mva * 1000));
+export const TR = { iron: 0.005, copper: 0.015, era: 2, build: 24, gates: ['tr'], perf: 'tr' };
+// 1.10.4 電鉄用の変換所（交流を直流 600 V に変える。町に 2 台まで。変圧器が必要。値はゲームの値）
+export const CONV_SIZES = [300, 1000, 3000]; // kW
+export const CONVS = {
+  rotary: { name: '回転変流機（電鉄用変換所）', short: '回転変流機', era: 2, eff: [0.9, 0.92], fail: 0.004, build: 18, gates: ['conv'], perf: 'conv', sizes: [[300, 1200], [1000, 3200], [3000, 8000]] },
+  mercury: { name: '水銀整流器（電鉄用変換所）', short: '水銀整流器', era: 4, eff: [0.95, 0.97], fail: 0.0012, build: 16, gates: ['conv'], masteredGate: true, perf: 'conv', sizes: [[300, 1500], [1000, 4000], [3000, 10000]] },
+};
+export const convCost = (type, kw) => CONVS[type]?.sizes?.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 3);
+export const convEff = (c, lc, G = null) => {
+  const D = CONVS[c.type];
+  if (!D) return 0.9;
+  const [lo, hi] = D.eff;
+  return c.proto ? lo : lo + (hi - lo) * perfNow(G, lc, D.perf);
+};
+export const convsAt = (G, town, t = G.t) => (G.convs || []).filter((c) => c.town === town && c.readyAt <= t && c.downUntil <= t);
+export const convCapAt = (G, town, t = G.t) => convsAt(G, town, t).reduce((a, c) => a + c.kw, 0);
+// 1.13.0 周波数変換所 FC（50 Hz ↔ 60 Hz。佐久間・新信濃、自由モードは変電所のある地点。同じ地点に2台まで。値はゲームの値）
+export const FC_SIZES = [150000, 300000]; // kW（150 MW・300 MW）
+export const FC_MAX = 2;
+export const FC_HISTORY_SITES = ['sakuma', 'shinshinano'];
+export const FCS = {
+  fcMercury: { name: '周波数変換所（水銀整流器）', short: 'FC（水銀）', era: 6, eff: 0.97, fail: 0.0012, arcBack: true, build: 900, gates: ['fc'], perf: 'fc', sizes: [[150000, 170000], [300000, 330000]] },
+  fcThyristor: { name: '周波数変換所（サイリスタ）', short: 'FC（サイリスタ）', era: 6, eff: 0.98, fail: 0.0006, arcBack: false, build: 900, gates: ['fc'], masteredGate: true, perf: 'fc', sizes: [[150000, 190000], [300000, 360000]] },
+};
+export const fcCost = (type, kw) => FCS[type]?.sizes?.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 1.1);
+export const fcEff = (f) => FCS[f?.type]?.eff ?? 0.97;
+export const fcsAt = (G, site, t = G.t) => (G.fcs || []).filter((f) => f.site === site && f.readyAt <= t && f.downUntil <= t);
+export const fcCapAt = (G, site, t = G.t) => fcsAt(G, site, t).reduce((a, f) => a + f.kw, 0);
+// 1.14.0 直流の線と交直変換所（北本・自由モード。両端の変換所＋直流の線を1本で建てる。値はゲームの値）
+export const HVDC_SIZES = [150000, 300000, 600000]; // kW（150 MW・300 MW・600 MW）
+export const HVDC_MAX = 2;
+export const HVDC_ERA = 6;
+export const HVDC_CABLE_K = 8;
+export const HVDC_HISTORY = ['hakodate', 'kamikita'];
+export const isHokuhon = (a, b) => HVDC_HISTORY.includes(a) && HVDC_HISTORY.includes(b) && a !== b;
+export const HVDC = { name: '直流送電（交直変換所）', short: '直流送電', era: 6, eff: 0.98, kv: 250, r: 0.02, fail: 0.0006, build: 900, lineCost: 1500, cableK: HVDC_CABLE_K, gates: ['fc'], blueprint: 'hvdc', perf: 'hvdc', sizes: [[150000, 200000], [300000, 380000], [600000, 700000]] };
+export const hvdcConvCost = (kw) => HVDC.sizes.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 1.2);
+export function hvdcLoss(h, kw) {
+  if (!(kw > 0)) return { convLoss: 0, lineLoss: 0, total: 0, eff: HVDC.eff * HVDC.eff };
+  const convLoss = kw * (1 - HVDC.eff * HVDC.eff);
+  const I = kw / HVDC.kv;
+  const lineLoss = (I * I * (HVDC.r * (h?.km || 0))) / 1000;
+  const total = convLoss + lineLoss;
+  return { convLoss, lineLoss, total, eff: Math.max(0.5, 1 - total / kw) };
+}
+export function hvdcMaxRecv(h, availSend) {
+  if (!(availSend > 0)) return 0;
+  const b = 2 - HVDC.eff * HVDC.eff;
+  const a = (HVDC.r * (h?.km || 0)) / (1000 * HVDC.kv * HVDC.kv);
+  if (a <= 1e-15) return availSend / b;
+  return (2 * availSend) / (b + Math.sqrt(b * b + 4 * a * availSend));
+}
+export const hvdcsAt = (G, site, t = G.t) => (G.hvdcs || []).filter((h) => (h.a === site || h.b === site) && h.readyAt <= t && h.downUntil <= t);
+export const hvdcName = (G, h) => `直流 ${nodeOf(G, h.a)?.name || h.a}〜${nodeOf(G, h.b)?.name || h.b}`;
+export const CAP_COST = (kw) => Math.max(500, Math.round(kw * 3)); // 進相コンデンサ
+// 1.7.4 コインで払う建設費は、表の値（円の側の基準）の COIN_K 倍。設備の cost（表の値）は変えない。1.12.1 で 3 → 2
+// 1.10.2 円の側の設備の値打ち＝表の値 × YEN_K（保守費・修理費・撤去で戻る額・経営再建で手放す額・spendBase の下限）。コインは COIN_K のまま
+export const COIN_K = 2;
+export const YEN_K = 200;
+export const MAINT_RATE = 0.0008; // 1日あたりの保守費（円の側の値打ちに対する割合）
+export const REPAIR_RATE = 0.08; // 1回あたりの修理費
+export const SELL_RATE = 0.3; // 撤去・手放すで戻る割合
+export const DEBT_INTEREST = 1.1; // 借入れの利息（借りたときに1回だけ）
+export const DEBT_RATE = 0.2; // 借入れ返済（収入に対する割合）
+export const coinOf = (base) => Math.round(base * COIN_K);
+export const yenValue = (baseCost) => (baseCost || 0) * YEN_K;
+export function dailyMaint(G, maint = G.maint) {
+  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0);
+  return yenValue(assets) * MAINT_RATE * (maint === 'defer' ? 0.5 : 1);
+}
+export const repairCost = (x) => yenValue(x?.cost || 0) * REPAIR_RATE;
+// 1.14.1 海底ケーブルの損傷（cableCut）：1日あたり・ケーブル 1 km あたり 0.008 / YEAR_DAYS（埋設と外装で半分）。修理費はケーブル部分の費用に対して
+export const CABLE_CUT_RATE = 0.008 / YEAR_DAYS;
+export const CABLE_CUT_DAYS = 30;
+export const CABLE_CUT_OK_DAYS = 20;
+export function cableCutRate(dev, t = Infinity) {
+  const km = dev?.cableKm || 0;
+  if (!(km > 0)) return 0;
+  const buried = t === Infinity ? !!dev.opts?.bury : optOn(dev, 'bury', t);
+  return km * CABLE_CUT_RATE * (buried ? LINE_OPTS.bury.k : 1);
+}
+export function cablePartBase(dev, isHvdc = false) {
+  const km = dev?.cableKm || 0;
+  if (!(km > 0)) return 0;
+  const perKm = isHvdc ? HVDC.lineCost * HVDC_CABLE_K : (LINES[dev.kind]?.cost || 0) * CABLE_K;
+  return Math.round(perKm * km * (dev.proto ? 3 : 1));
+}
+export const cableRepairCost = (dev, isHvdc = false) => yenValue(cablePartBase(dev, isHvdc)) * REPAIR_RATE;
+export const removeBack = (x) => yenValue(x?.cost || 0) * SELL_RATE;
+
+// ---- 需要（設計 5章） ----
+const H24 = (f) => Array.from({ length: 24 }, (_, h) => f(h));
+export const LOADS = {
+  lamp: { name: '電灯', rate: 30, era: 1, pf: 1, winter: 1.15, shape: H24((h) => (h >= 18 && h <= 22 ? 1 : h === 17 || h === 23 ? 0.6 : h <= 4 ? 0.15 : h === 5 ? 0.1 : 0)) },
+  home: { name: '住宅', rate: 25, era: 2, pf: 1, winter: 1.15, shape: H24((h) => (h >= 18 && h <= 21 ? 1 : h === 6 || h === 7 ? 0.7 : h === 17 || h === 22 ? 0.6 : h >= 8 && h <= 16 ? 0.3 : 0.15)) },
+  shop: { name: '町の動力', rate: 22, era: 2, pf: 1, winter: 1, shape: H24((h) => (h >= 10 && h <= 15 ? 1 : h === 9 || h === 16 ? 0.7 : h === 8 || h === 17 ? 0.4 : 0.1)) },
+  factory: { name: '工場（動力）', rate: 18, era: 3, pf: 0.75, pfFixed: 0.95, winter: 1, shape: H24((h) => (h >= 8 && h <= 16 ? 1 : h === 7 || h === 17 ? 0.5 : 0.15)) },
+  tram: { name: '電鉄', rate: 20, era: 2, pf: 1, winter: 1, shape: H24((h) => ((h >= 6 && h <= 8) || (h >= 16 && h <= 19) ? 1 : (h >= 9 && h <= 15) || (h >= 20 && h <= 22) ? 0.6 : h === 5 ? 0.3 : h === 23 ? 0.2 : 0)) }, // 1.10.4 朝夕の山は名古屋市電の急行運転（6:30〜8:30・16〜20時、S27）に合わせたゲームの値
+  cool: { name: '冷房・家電', rate: 25, era: 6, pf: 1, winter: 1, season: [0.35, 1, 0.45, 0.25], shape: H24((h) => (h >= 13 && h <= 16 ? 1 : h === 11 || h === 12 || h === 17 ? 0.8 : h === 9 || h === 10 || (h >= 18 && h <= 21) ? 0.55 : h === 7 || h === 8 || h === 22 || h === 23 ? 0.35 : 0.2)) }, // 1.12.0 昼の冷房と夜のテレビなど
+};
+const LOAD_MIX = { 1: { lamp: 1 }, 2: { lamp: 4, home: 3, shop: 3 }, 3: { lamp: 2, home: 3, shop: 2, factory: 3 }, 4: { lamp: 2, home: 3, shop: 2, factory: 3 } };
+LOAD_MIX[5] = LOAD_MIX[4]; // 1.10.0 戦後復興は昭和前期と同じ
+LOAD_MIX[6] = LOAD_MIX[5]; // 1.12.0 高度成長：cool の重みはレベルで増やす（Lv20=1、+0.5/Lv、Lv26以降=4）
+export const coolMixWeight = (level = 20) => Math.min(4, Math.max(1, 1 + (Math.max(20, level) - 20) * 0.5));
+export function loadMix(era, level = 20) {
+  const e = Math.min(Math.max(era || 1, 1), 6);
+  const base = LOAD_MIX[e];
+  return e >= 6 ? { ...base, cool: coolMixWeight(level) } : base;
+}
+export const peakHour = (type) => LOADS[type].shape.indexOf(Math.max(...LOADS[type].shape));
+export const tanOf = (pf) => Math.sqrt(1 / (pf * pf) - 1);
+
+// 需要の上限 D_max（kW）：学習で決まる。お金では増えない
+export function dmaxKw(level, mastered) {
+  return 30 * Math.pow(1.4, level - 1) * (1 + mastered / 100);
+}
+// 1.10.0 / 1.10.2 / 1.11.0 需要の時代の倍率：D_max × ERA_K[時代]。明治 1、大正 10、昭和前期 12、戦後復興 24、高度成長 24
+export const ERA_K = { 1: 1, 2: 1, 3: 10, 4: 12, 5: 24, 6: 24 };
+export const eraK = (era) => ERA_K[era] ?? 1;
+export const dmaxOf = (level, mastered, era = eraOf(level)) => dmaxKw(level, mastered) * eraK(era);
+
+// ---- 学習との結びつき（設計 6章） ----
+// GATES：建設できる＝どれかの単元で1問正解。PERF：性能の単元（科目ごとの定着の割合の平均の最大。これまでの最大値）
+// 1.7.4：ここに書くのは 1.7.3 までの分だけ。あとから足す科目の単元は、科目定義.json の単元の grid に書く（gridTables）
+export const GATES = {
+  dc: ['denken3-riron-U03', 'circuit-b-U09'],
+  gen: ['circuit-b-U01', 'circuit-b-U02', 'circuit-b-U03', 'denken3-riron-U05'],
+  tr: ['circuit-b-U14', 'denken3-denryoku-U05'],
+  coal: ['denken3-denryoku-U02', 'denken2-denryoku-U02'],
+  hydro: ['denken3-denryoku-U01', 'denken2-denryoku-U01'],
+  line: ['denken3-denryoku-U06', 'denken2-denryoku-U06'],
+  dist: ['denken3-denryoku-U07'],
+  freq: ['power-system-U02', 'power-system-U03'],
+  econ: ['power-system-U05'],
+  prot: ['denken3-denryoku-U09'],
+  insul: ['denken3-denryoku-U10', 'denken3-denryoku-U06'],
+  pf: ['circuit-b-U11'],
+  rel: ['power-system-U12'],
+  hzConv: ['circuit-b-U13', 'power-system-U03'], // 1.10.0 周波数をそろえる工事（三相の回転磁界＝モータの回転は周波数で決まる／周波数と系統定数）
+  conv: ['denken3-kikai-U05', 'denken2-kikai-U05', 'denken3-kikai-U03', 'electronic-c-U14'], // 1.10.4 電鉄用の変換所（パワエレ・同期機・整流）
+  nuclear: ['generation-U08', 'generation-U09', 'denken3-denryoku-U03', 'denken2-denryoku-U03'], // 1.12.0 原子力
+  pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
+  dualHz: ['generation-U01', 'denken3-kikai-U03', 'denken2-kikai-U03'], // 1.13.0 両サイクル発電所
+  fc: ['transmission-1-U11', 'transmission-1-U12', 'denken3-kikai-U05', 'denken2-kikai-U05'], // 1.13.0 周波数変換所 FC
+  cable: ['transmission-1-U03', 'transmission-1-U04', 'denken2-denryoku-U07', 'denken3-denryoku-U07'], // 1.14.0 交流の海底ケーブル
+  reactor: ['transmission-1-U07', 'denken2-denryoku-U05', 'power-system-U07'], // 1.14.0 分路リアクトル
+};
+export const PERF = {
+  dc: ['denken3-riron-U03'],
+  gen: ['circuit-b-U13', 'power-system-U03'],
+  tr: ['denken3-denryoku-U05', 'denken2-denryoku-U05'],
+  coal: ['denken3-denryoku-U02', 'denken2-denryoku-U02'],
+  hydro: ['denken3-denryoku-U01', 'denken2-denryoku-U01'],
+  line: ['denken3-denryoku-U06', 'power-system-U07'],
+  dist: ['denken3-denryoku-U07'],
+  freq: ['power-system-U02', 'power-system-U03', 'power-system-U04', 'control-1-U08'],
+  econ: ['power-system-U05', 'power-system-U06'],
+  prot: ['denken3-denryoku-U09', 'denken2-denryoku-U09'],
+  insul: ['denken3-denryoku-U10'],
+  pf: ['circuit-b-U11', 'denken3-riron-U04'],
+  rel: ['power-system-U12', 'power-system-U13', 'power-system-U14'],
+  conv: ['denken3-kikai-U05', 'denken2-kikai-U05', 'electronic-c-U14'], // 1.10.4 電鉄用の変換所
+  nuclear: ['generation-U08', 'generation-U09', 'denken3-denryoku-U03', 'denken2-denryoku-U03'], // 1.12.0 原子力
+  pumped: ['generation-U04', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.12.0 揚水発電
+  fc: ['transmission-1-U11', 'transmission-1-U12', 'power-system-U14'], // 1.13.0 周波数変換所 FC
+  cable: ['transmission-1-U03', 'transmission-1-U04', 'transmission-1-U05'], // 1.14.0 海底ケーブル
+  hvdc: ['transmission-1-U11', 'transmission-1-U12'], // 1.14.0 直流送電
+};
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）' };
+// 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
+export const BLUEPRINTS = {
+  bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
+  bigOil: { name: '大型の重油火力（32.5万 kW 以上）', units: ['denken2-denryoku-U02'] }, // 1.11.0
+  bigLng: { name: '大型の LNG 火力（100万 kW）', units: ['denken2-denryoku-U02'] }, // 1.12.0
+  bigNuc: { name: '大型の原子力（56万 kW）', units: ['denken2-denryoku-U03'] }, // 1.12.0
+  pond50: { name: '調整池式 50 MW', units: ['denken2-denryoku-U01'] },
+  dam350: { name: '大きなダム（35万 kW）', units: ['denken2-denryoku-U01'] }, // 1.11.0
+  bigPump: { name: '大型の揚水（120万 kW）', units: ['denken2-denryoku-U04'] }, // 1.12.0
+  line154: { name: '送電線 154 kV', units: ['denken2-denryoku-U06'] },
+  petersen: { name: '消弧リアクトル', units: ['denken2-denryoku-U09'] },
+  line275: { name: '送電線 275 kV（超高圧）', units: ['denken2-denryoku-U06'] }, // 1.10.0
+  line500: { name: '送電線 500 kV（超高圧）', units: ['denken2-denryoku-U06'] }, // 1.11.0
+  hvdc: { name: '直流送電（交直変換所）', units: ['transmission-1-U11', 'transmission-1-U12', 'denken2-denryoku-U06'] }, // 1.14.0
+};
+
+// 1.7.4 単元と施設の対応表：上の表（GATES・PERF・BLUEPRINTS。古い問題データでも今までどおり動くように残す）に、
+// 問題データの単元の grid（科目定義.json の単元に書き、md2json で書き出す）を足す。
+// 単元の grid の形：{ gate: ['coal', 'hydro'], perf: ['coal'], blueprint: ['bigCoal'] }（キーは GATES・PERF・BLUEPRINTS のキー。知らないキーは無視）
+// 戻り値：{ gate: { キー: [単元] }, perf: {…}, blueprint: {…} }。設計図の「外部試験の点で開く」は上の表の単元の科目だけ（今のまま）
+const TABLES = new WeakMap();
+const NO_DATA = {};
+export function gridTables(data) {
+  const key = data || NO_DATA;
+  if (TABLES.has(key)) return TABLES.get(key);
+  const T = {
+    gate: Object.fromEntries(Object.entries(GATES).map(([k, v]) => [k, [...v]])),
+    perf: Object.fromEntries(Object.entries(PERF).map(([k, v]) => [k, [...v]])),
+    blueprint: Object.fromEntries(Object.entries(BLUEPRINTS).map(([k, b]) => [k, [...b.units]])),
+  };
+  for (const s of data?.subjects || []) {
+    for (const u of s.units || []) {
+      for (const [kind, keys] of Object.entries(u.grid || {})) {
+        const tab = T[kind];
+        if (!tab || !Array.isArray(keys)) continue;
+        for (const k of keys) if (tab[k] && !tab[k].includes(u.unitId)) tab[k].push(u.unitId);
+      }
+    }
+  }
+  TABLES.set(key, T);
+  return T;
+}
+export const subjectOfUnit = (u) => u.replace(/-U\d+$/, '');
+// 性能（1.7.4）：単元ごとの定着の割合（これまでの最大値）を、科目ごとに平均し、そのうちいちばん高い値。
+// 問題のない単元は 0。どれか1つの科目で定着させれば上がり、新しい科目の単元を足しても伸びにくくならない
+export function perfOf(units, best) {
+  const by = new Map();
+  for (const u of units) {
+    const s = subjectOfUnit(u);
+    if (!by.has(s)) by.set(s, []);
+    by.get(s).push(best.get(u) || 0);
+  }
+  let p = 0;
+  for (const v of by.values()) p = Math.max(p, v.reduce((a, b) => a + b, 0) / v.length);
+  return p;
+}
+
+// 学習の状況（レベル・時代・需要の上限・建設できるか・性能・設計図）。saved：性能の「これまでの最大値」（保存してある分）
+export function learning(logs, data, saved = {}) {
+  const T = gridTables(data);
+  const active = L.activeQuestions(data);
+  const unitsOf = (q) => [q.unitId, ...(q.subUnitIds || [])];
+  const correct = L.correctIdSet(logs);
+  const unitCorrect = new Set();
+  const examCorrect = new Set();
+  const unitTotal = new Map();
+  const qUnit = new Map();
+  const qUnits = new Map();
+  for (const q of active) {
+    unitTotal.set(q.unitId, (unitTotal.get(q.unitId) || 0) + 1);
+    qUnit.set(q.questionId, q.unitId);
+    qUnits.set(q.questionId, unitsOf(q));
+    if (!correct.has(q.questionId)) continue;
+    for (const u of unitsOf(q)) {
+      unitCorrect.add(u);
+      if (q.level === '試験') examCorrect.add(u);
+    }
+  }
+  // 性能：単元ごとの定着の割合の、これまでの最大値（記録を古い順にたどる）
+  // 1.10.1 gateM：これまでに一度でも、関係する単元のどれかで定着した問題があれば開く（忘れて定着が外れても閉じない）
+  const cur = new Map();
+  const best = new Map();
+  const unitMastered = new Set();
+  let mastered = 0;
+  const prog = L.questionProgress(logs, (l, p) => {
+    const u = qUnit.get(l.questionId);
+    if (!u) return;
+    if (!cur.has(u)) cur.set(u, new Set());
+    const set = cur.get(u);
+    if (p.mastered) {
+      set.add(l.questionId);
+      for (const xu of qUnits.get(l.questionId) || []) unitMastered.add(xu);
+    } else set.delete(l.questionId);
+    best.set(u, Math.max(best.get(u) || 0, set.size / unitTotal.get(u)));
+  });
+  for (const q of active) if (prog.get(q.questionId)?.mastered) mastered++;
+  const perf = {};
+  for (const [k, units] of Object.entries(T.perf)) perf[k] = Math.max(saved[k] || 0, perfOf(units, best));
+  const gate = {};
+  const gateM = {};
+  for (const [k, units] of Object.entries(T.gate)) {
+    gate[k] = units.some((u) => unitCorrect.has(u));
+    gateM[k] = units.some((u) => unitMastered.has(u));
+  }
+  // 設計図：外部試験の点（その単元の科目の問題が属する年度・科目のどれかで3割以上）
+  const scores = new Map(L.examScores(data, logs).map((r) => [r.key, r]));
+  const blueprint = {};
+  for (const [k, b] of Object.entries(BLUEPRINTS)) {
+    const subjects = new Set(b.units.map((u) => u.replace(/-U\d+$/, '')));
+    const papers = new Set(active.filter((q) => q.examItem && subjects.has(q.subjectId)).map((q) => L.paperKey(q.examItem)));
+    blueprint[k] = T.blueprint[k].some((u) => examCorrect.has(u)) || [...papers].some((key) => scores.get(key) && scores.get(key).got >= 0.3 * scores.get(key).full);
+  }
+  const level = L.levelInfo(L.coinTotals(L.coinEvents(logs, data)).total).level;
+  const incidentQs = new Set(L.gameQuestions(data).map((q) => q.questionId));
+  return { level, era: eraOf(level), mastered, dmax: dmaxOf(level, mastered), gate, gateM, perf, blueprint, incidentQs, tables: T };
+}
+// テストや仮の表示用：何も学習していない状態
+export function blankLearning(over = {}) {
+  const f = (o, v) => Object.fromEntries(Object.keys(o).map((k) => [k, v]));
+  return { level: 1, era: 1, mastered: 0, dmax: dmaxKw(1, 0), gate: f(GATES, false), gateM: f(GATES, false), perf: f(PERF, 0), blueprint: f(BLUEPRINTS, false), incidentQs: new Set(), tables: gridTables(null), ...over };
+}
+
+// ---- 乱数（種つき。同じ状態から同じ結果になる） ----
+export function rnd(G) {
+  const a = (G.rng = (G.rng + 0x6d2b79f5) | 0);
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const gauss = (G) => Math.sqrt(-2 * Math.log(1 - rnd(G))) * Math.cos(2 * Math.PI * rnd(G));
+export function pickWeighted(G, entries) {
+  const total = entries.reduce((a, [, w]) => a + w, 0);
+  let r = rnd(G) * total;
+  for (const [v, w] of entries) if ((r -= w) < 0) return v;
+  return entries[entries.length - 1][0];
+}
+
+// ---- 島の地形（設計 12章）。km：距離の計算用、x・y：地図の上の位置（360×400） ----
+// 町：era＝申し込みが届くようになる時代。tags＝その場所の危険（coast・snow・thunder）
+const STANDARD = {
+  name: '標準の島',
+  desc: '山と川が北に、海岸が南と東に、雪の地域が北西にある',
+  nodes: [
+    { id: 'T1', town: true, name: '中央の町', km: [0, 0], x: 180, y: 262, era: 1, tags: [] },
+    { id: 'T2', town: true, name: '港町', km: [1.5, -3.5], x: 214, y: 338, era: 1, tags: ['coast'] },
+    { id: 'T3', town: true, name: '東浜', km: [11, 2], x: 306, y: 250, era: 2, tags: ['coast'] },
+    { id: 'T4', town: true, name: '山のふもとの里', km: [-6, 22], x: 122, y: 172, era: 2, tags: ['thunder'] },
+    { id: 'T5', town: true, name: '西の工場町', km: [-9, -3], x: 70, y: 292, era: 3, tags: [] },
+    { id: 'T6', town: true, name: '雪国の町', km: [-40, 45], x: 46, y: 112, era: 3, tags: ['snow'] },
+    { id: 'H1', name: '近くの川', km: [3, 14], x: 210, y: 180, hydro: 2000, tags: ['thunder'] },
+    { id: 'H2', name: '山の渓谷', km: [10, 55], x: 246, y: 96, hydro: 20000, pond: true, tags: ['thunder'] },
+    { id: 'H3', name: '奥山のダム地点', km: [-25, 110], x: 130, y: 44, hydro: 50000, pond: true, tags: ['thunder', 'snow'] },
+    { id: 'C1', name: '港の埋立地', km: [4, -5], x: 272, y: 346, coal: true, tags: ['coast'] },
+  ],
+};
+const scaleKm = (nodes, f) => nodes.map((n) => ({ ...n, km: f(n) }));
+export const TERRAINS = {
+  standard: STANDARD,
+  mountain: {
+    name: '山がちな島',
+    desc: '水力の地点が近いが、雷が多く、海辺の町は遠い',
+    nodes: scaleKm(STANDARD.nodes, (n) => (n.hydro ? n.km.map((v) => v * 0.6) : n.tags.includes('coast') ? n.km.map((v) => v * 1.8) : n.km)).map((n) => (n.town && !n.tags.includes('thunder') && n.id !== 'T1' ? { ...n, tags: [...n.tags, 'thunder'] } : n)),
+  },
+  coast: {
+    name: '海辺の島',
+    desc: '町が海沿いに集まり（塩害）、水力の地点は遠い',
+    nodes: scaleKm(STANDARD.nodes, (n) => (n.hydro ? n.km.map((v) => v * 1.5) : n.km)).map((n) => (n.town && !n.tags.includes('coast') && n.id !== 'T4' && n.id !== 'T6' ? { ...n, tags: [...n.tags, 'coast'] } : n)),
+  },
+};
+// 1.6.0 日本列島：実在の地名と史実の地点（app/js/japan.js。ツール/日本列島/ で作る）。地点は緯度・経度を持ち、距離は大円距離
+// 古い島（標準・山がち・海辺）は、古い記録を読むためだけに残す（新しく始めるのは日本列島）
+TERRAINS.japan = { name: '日本列島', desc: '実在の地名と史実の地点。始めた町のまわりから、時代とともに建てられる範囲が広がる', nodes: JAPAN_NODES, map: 'japan' };
+export const OLD_TERRAINS = ['standard', 'mountain', 'coast'];
+export const isJapan = (G) => G.terrain === 'japan';
+export const nodesOf = (G) => (TERRAINS[G.terrain] || STANDARD).nodes;
+const IDX = new Map();
+export const nodeOf = (G, id) => {
+  const key = G.terrain in TERRAINS ? G.terrain : 'standard';
+  if (!IDX.has(key)) IDX.set(key, new Map(nodesOf(G).map((n) => [n.id, n])));
+  return IDX.get(key).get(id);
+};
+// 2点の緯度・経度から大円距離（km）
+const R_EARTH = 6371;
+export function greatCircleKm(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const h = Math.sin(((lat2 - lat1) * r) / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+export function distKm(G, a, b) {
+  const A = nodeOf(G, a), B = nodeOf(G, b);
+  if (A.lat != null && B.lat != null) return Math.max(0.3, greatCircleKm(A.lat, A.lon, B.lat, B.lon));
+  return Math.max(0.3, Math.hypot(A.km[0] - B.km[0], A.km[1] - B.km[1]));
+}
+// 始めた町（古い島は中央の町）
+export const startId = (G) => G.start || (isJapan(G) ? J.TOKYO : 'T1');
+// 地点が開く時代（1.6.0。日本列島はエリアごと・水力は史実の年まで）。古い島は今までどおり、どの地点にも最初から建てられる
+export function openEra(G, n) {
+  if (typeof n === 'string') n = nodeOf(G, n);
+  if (!n) return 99;
+  if (isJapan(G)) return J.nodeOpenEra(startId(G), n);
+  return 1;
+}
+export const nodeOpen = (G, n) => openEra(G, n) <= G.era;
+// 申し込みが届く町か（日本列島は開いている町。古い島は町の era）
+export function townActive(G, n) {
+  if (typeof n === 'string') n = nodeOf(G, n);
+  return isJapan(G) ? nodeOpen(G, n) : (n.era || 1) <= G.era;
+}
+export const closedWhy = (G, n) => `${n.name}は、まだ開いていない（${ERAS[openEra(G, n) - 1]?.name || '先の時代'}から）`;
+// ルート：まっすぐ（両端の地域の危険をすべて受ける）／回り道（距離 1.3 倍。雷と塩害を避ける。両端が雪なら雪は残る）
+export function routeInfo(G, a, b, route) {
+  const A = nodeOf(G, a), B = nodeOf(G, b);
+  const d = distKm(G, a, b);
+  const all = [...new Set([...A.tags, ...B.tags])];
+  if (route === 'detour') return { km: d * 1.3, hazards: all.filter((h) => h === 'snow' && A.tags.includes('snow') && B.tags.includes('snow')) };
+  return { km: d, hazards: all };
+}
+
+// ---- 最初の状態（設計 12章） ----
+// terrain：'japan'（1.6.0 から新しく始めるのはこれ。start＝始める町）。古い島（standard など）はテストと古い記録のため
+// 1.8.0 mode：'history'（史実モード。今までの本番の系統）／'free'（自由モード）
+export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = null, islandNo = 1, perfMax = {}, past = [], mode = 'history' } = {}) {
+  const home = terrain === 'japan' ? start || J.TOKYO : 'T1';
+  const G = {
+    v: 2, mode: mode === 'free' ? 'free' : 'history', islandNo, terrain, seed, rng: seed | 0,
+    ...(terrain === 'japan' ? { start: home } : {}),
+    t: 6, realAt: nowMs, era: 1, hz: null,
+    yen: 10000, loanUntil: 0, debt: 0, negHours: 0, rebuild: false,
+    reserve: 0.1, fuelPlan: 'contract', maint: 'normal',
+    fuel: initFuel(),
+    priority: ['P1'], nextId: 2,
+    plants: [{ id: 'P1', type: 'dcCoal', kw: 25, site: home, cost: 3000, proto: false, builtAt: 0, readyAt: 0, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: true }],
+    lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, hvdcs: [], hvdcCtrl: {}, // 1.10.4 電鉄用の変換所、1.13.0 FC・分割地点の町の側、1.14.0 直流送電
+    loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
+    apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
+    events: [], incidents: [], reports: [], cool: {}, buffs: {},
+    perfMax: { ...perfMax },
+    hist: [], last: null, lossRatio: 0.03,
+    acc: newAcc(), yr: newYear(0, 20), years: [], best: null, past,
+    litTowns: {}, freshLit: [], // 1.10.3 初めて電気が届いた町
+    econCur: newEconDay(), econDays: [], deficitAlerted: false, deficitAlertAt: null,
+    haulNotice: true, // 1.10.1 新しく始める系統には移行の報告書を出さない
+    eraKNotice: true, // 1.10.2 新しく始める系統には移行の報告書を出さない
+  };
+  if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+  return G;
+}
+// 日本列島で新しく始める（1.6.0）
+export const newJapan = (seed, nowMs, start = J.TOKYO, o = {}) => newGrid(seed, nowMs, { ...o, terrain: 'japan', start });
+// 古い記録を今の形に直す（読み込んだとき）。1.6.0：周波数は系統ごと → 島の周波数（G.hz）を交流の発電機に配る
+// 古い島では G.hz を島の決まりとして残す（まだ周波数のない網に建てるときも、その周波数になる）
+export function upgrade(G) {
+  if (!G) return G;
+  if ((G.v || 1) < 2) {
+    for (const p of G.plants || []) if (PLANTS[p.type]?.ac && !p.hz && G.hz) p.hz = G.hz;
+    G.v = 2;
+  }
+  if (G.mode !== 'free') G.mode = 'history'; // 1.8.0：mode のない古い保存データは史実モード
+  if (G.debt == null) G.debt = 0; // 1.10.2 借入れの残り
+  // 1.10.1：石炭の運び代を入れたあと、既存の日本列島の系統を最初に開いたとき報告書を1つ（すでに建てた石炭火力にも効く）
+  if (G.terrain === 'japan' && !G.haulNotice) {
+    G.haulNotice = true;
+    addReport(G, { title: '石炭の運び代を入れた', what: '石炭の運び代を入れた：炭田のそば ×0.70、海沿い ×0.95 まで、内陸は遠いほど高い（最大 ×1.4）。すでに建てた石炭火力にも効く。', units: ['power-system-U05', 'power-system-U06'] });
+  }
+  // 1.10.2：すでに大正・昭和前期・戦後復興にいる系統は、最初に開いたときに D_max が上がる報告書を1つ
+  if (!G.eraKNotice) {
+    G.eraKNotice = true;
+    if ((G.era || 1) >= 3) {
+      addReport(G, { title: '時代の需要の伸びを入れた', what: '時代の需要の伸びを入れた：大正 ×10、昭和前期 ×12、戦後復興 ×24（この時代の町は、電気の使い方が大きく伸びた）。', units: [] });
+    }
+  }
+  // 1.10.3：古い保存データで litTowns がなければ、すでに電気が届いている町を記録して誤爆を防ぐ
+  if (!G.litTowns) {
+    G.litTowns = {};
+    for (const [nid, st] of Object.entries(G.last?.towns || {})) if (st.r > 1e-6 && st.d > 1e-6) G.litTowns[nid] = G.t;
+    if (!Object.keys(G.litTowns).length) for (const l of G.loads || []) G.litTowns[l.town] = G.t;
+  }
+  if (!Array.isArray(G.freshLit)) G.freshLit = [];
+  if (!Array.isArray(G.convs)) G.convs = []; // 1.10.4 電鉄用の変換所
+  if (!Array.isArray(G.fcs)) G.fcs = []; // 1.13.0 周波数変換所 FC
+  if (!G.fcCtrl || typeof G.fcCtrl !== 'object') G.fcCtrl = {};
+  if (!G.townSide || typeof G.townSide !== 'object') G.townSide = {};
+  if (!Array.isArray(G.hvdcs)) G.hvdcs = []; // 1.14.0 直流の線と交直変換所
+  if (!G.hvdcCtrl || typeof G.hvdcCtrl !== 'object') G.hvdcCtrl = {};
+  for (const l of G.lines || []) {
+    if (!Array.isArray(l.cDown)) l.cDown = []; // 1.14.1 回線ごとの停止
+    if (l.cableKm > 0 && Array.isArray(l.hazards) && !l.hazards.includes('anchor')) l.hazards.push('anchor');
+  }
+  for (const h of G.hvdcs || []) {
+    if (!h.opts || typeof h.opts !== 'object') h.opts = {}; // 1.14.1 直流線の対策
+    if (!h.optAt || typeof h.optAt !== 'object') h.optAt = {};
+  }
+  if (!G.tramDown) G.tramDown = {};
+  if (!Array.isArray(G.tramDone)) G.tramDone = Array.from({ length: G.tramStep || 0 }, (_, i) => i);
+  if (G.tramStep == null) G.tramStep = G.tramDone.length;
+  // 1.11.0 燃料を種類ごとに（古い保存データの G.fuel を coal に移す。報告書は要らない）
+  if (!G.fuel || typeof G.fuel.coal !== 'object') {
+    const old = G.fuel;
+    G.fuel = initFuel();
+    if (old && typeof old.contract === 'number') {
+      G.fuel.coal = { base: old.base ?? FUELS.coal.base, contract: old.contract, spot: old.spot ?? old.contract * 0.85 };
+    }
+  } else {
+    for (const [k, F] of Object.entries(FUELS)) {
+      if (!G.fuel[k]) G.fuel[k] = { base: F.base, contract: F.base, spot: F.base * 0.85 };
+    }
+  }
+  if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+  return G;
+}
+// ---- 1.8.0 史実モードと自由モード ----
+export const MODES = { history: { name: '史実モード', tag: '史実' }, free: { name: '自由モード', tag: '自由' } };
+export const modeOf = (G) => (G?.mode === 'free' ? 'free' : 'history');
+// 性能の上乗せの「これまでの最大値」を両モードで共通にする：2つの大きいほう（下がらない）
+export function maxPerf(a = {}, b = {}) {
+  const out = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) out[k] = Math.max(out[k] || 0, v || 0);
+  return out;
+}
+export const newAcc = () => ({ hours: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, unserved: 0, shedH: 0, blackH: 0, badH: 0, fails: 0, apps: 0, notes: [] });
+export const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {} });
+// 1.10.2 日ごとの電力・収支の記録（30日分）。5.1 の横棒・5.2 の発電所ごと・5.3 の赤字判定・5.4 の再建見込みに使う
+export const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, plants: {} });
+// 修理費の増減を系統の残高・まとめ・年・日次収支にまとめて反映する（delta が負なら返金）
+export function recordRepair(G, delta) {
+  if (!delta) return;
+  G.yen -= delta;
+  G.acc.repair += delta;
+  G.yr.profit -= delta;
+  const ec = (G.econCur ||= newEconDay());
+  ec.repair += delta;
+}
+
+// 1.10.1 石炭の運び代（燃料費の倍率。日本列島だけ。古い島は ×1.0 のまま）
+// 炭田の地点：×0.70／それ以外：陸送＝min(1.4, 0.75 + 0.002×いちばん近い炭田までの km)。海沿い（coast）は min(陸送, 0.95)
+export const FUEL_HAUL = { coal: 0.7, base: 0.75, perKm: 0.002, max: 1.4, coastMax: 0.95 };
+const JAPAN_HAUL = (() => {
+  const fields = JAPAN_NODES.filter((n) => n.coal);
+  const m = new Map();
+  for (const n of JAPAN_NODES) {
+    if (n.coal) {
+      m.set(n.id, { k: FUEL_HAUL.coal, kind: 'coal', km: 0, field: n.name, reason: '炭田のそば' });
+      continue;
+    }
+    let bestD = Infinity, bestF = null;
+    for (const f of fields) {
+      const d = greatCircleKm(n.lat, n.lon, f.lat, f.lon);
+      if (d < bestD) (bestD = d), (bestF = f);
+    }
+    const land = Math.min(FUEL_HAUL.max, FUEL_HAUL.base + FUEL_HAUL.perKm * bestD);
+    const coast = n.tags.includes('coast');
+    const km = Math.round(bestD);
+    if (coast && land > FUEL_HAUL.coastMax) {
+      m.set(n.id, { k: FUEL_HAUL.coastMax, kind: 'coast', km, field: bestF?.name || '', reason: '海沿い：船で運べる' });
+    } else if (coast) {
+      m.set(n.id, { k: land, kind: 'coast', km, field: bestF?.name || '', reason: `海沿い・${bestF?.name || '炭田'}から ${km} km` });
+    } else {
+      m.set(n.id, { k: land, kind: 'land', km, field: bestF?.name || '', reason: `内陸：${bestF?.name || '炭田'}から ${km} km${land >= FUEL_HAUL.max - 1e-9 ? '（上限）' : ''}` });
+    }
+  }
+  return m;
+})();
+export function fuelHaul(G, siteId, fuel = 'coal') {
+  if (!FUELS[fuel]?.haul) return { k: 1, kind: 'flat', km: 0, field: '', reason: 'タンカーで直接（海沿い）' };
+  if (!isJapan(G) || !siteId) return { k: 1, kind: 'flat', km: 0, field: '', reason: '' };
+  return JAPAN_HAUL.get(siteId) || { k: 1, kind: 'flat', km: 0, field: '', reason: '' };
+}
