@@ -1973,6 +1973,19 @@ function explainStep(G, sol, t) {
     pw[p.id] = w;
   }
   // 網ごと：需要・届いた量・使える発電機（予備）。発電所のある網と、発電所につながっていない町（まとめて1つ）
+  // 1.14.3：届いていない町がある網は、未達量が多い順に上位3町 id と原因違い数（otherWhy）を残す
+  const missOf = (n) => {
+    const d = sol.dem.get(n)?.a || 0;
+    const ratio = Math.min(1, sol.served.get(n) || 0);
+    return d > 1e-6 && ratio < 0.999 ? d * (1 - ratio) : 0;
+  };
+  const missInfo = (list) => {
+    const ms = list.filter((n) => why[n] && why[n].k !== 'dim' && missOf(n) > 0).sort((a, b) => missOf(b) - missOf(a));
+    if (!ms.length) return {};
+    const topTxt = whyText(G, why[ms[0]]);
+    const otherWhy = ms.slice(1).filter((n) => whyText(G, why[n]) !== topTxt).length;
+    return { miss: ms.slice(0, 3), ...(otherWhy ? { otherWhy } : {}) };
+  };
   const nets = [];
   for (const r of sol.results) {
     const towns = r.net.nodes.filter((n) => (sol.dem.get(n)?.a || 0) > 1e-6);
@@ -1980,10 +1993,10 @@ function explainStep(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
-  if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0 });
+  if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });
   return { why, pw, nets };
 }
 // 原因の文（1行）
@@ -4699,7 +4712,7 @@ export function outlookText(G, o, withApp) {
       else runs.push({ from: x.h, to: x.h });
     });
     const span = ng.length === hs.length ? '一日中' : runs.slice(0, 2).map((r) => (r.from === r.to ? `${r.from}時ごろ` : `${r.from}〜${(r.to + o.step) % 24}時`)).join('・') + (runs.length > 2 ? 'など' : '');
-    return { ng: true, text: `${span}に最大 ${fmtKw(worst.short)} 足りない${worst.why ? `（原因：${whyText(G, worst.why)}${worst.why.black ? '。網の全体が全域停電になる' : worst.why.shed ? '。負荷遮断で需要の一部を切り離すことになる' : ''}）` : ''}` };
+    return { ng: true, why: worst.why || null, text: `${span}に最大 ${fmtKw(worst.short)} 足りない${worst.why ? `（原因：${whyText(G, worst.why)}${worst.why.black ? '。網の全体が全域停電になる' : worst.why.shed ? '。負荷遮断で需要の一部を切り離すことになる' : ''}）` : ''}` };
   }
   const head = withApp ? '受けても足りる' : '次の24時間は足りる';
   const any = hs.filter((x) => x.base + x.add > 0);
@@ -5075,4 +5088,53 @@ export function overview(G, lc) {
   const biggest = Math.max(0, ...ready.map((p) => p.kw));
   const accepted = G.loads.reduce((a, l) => a + l.kw, 0);
   return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: lc.dmax, reserveKw: G.reserve * peak };
+}
+
+// 1.14.3 事故の対処直後の残り停止時間（時間）
+export function incidentDownHours(G, inc) {
+  if (!inc) return 0;
+  if (inc.key === 'catenary') return Math.max(0, Math.round((G.tramDown?.[inc.town] || 0) - G.t));
+  const x = targetOf(G, inc);
+  if (!x) return 0;
+  if (inc.line && !inc.plant) {
+    if (x.downUntil > G.t) return Math.max(0, Math.round(x.downUntil - G.t));
+    if (inc.cDownId) {
+      const item = (x.cDown || []).find((d) => d.id === inc.cDownId);
+      if (item && item.until > G.t) return Math.max(0, Math.round(item.until - G.t));
+    }
+    if (inc.circuit && x.c1Until > G.t) return Math.max(0, Math.round(x.c1Until - G.t));
+    return Math.max(0, Math.round(lineDownUntil(x, G.t) - G.t));
+  }
+  return Math.max(0, Math.round((x.downUntil || 0) - G.t));
+}
+// 1.14.3 発電所の最低出力がいまの需要の上限を上回るか
+export function minOverDmax(type, kw, dmax) {
+  const D = PLANTS[type];
+  if (!D || !(D.min > 0) || !(kw > 0) || !(dmax > 0)) return null;
+  const minKw = kw * D.min;
+  return minKw > dmax + 1e-6 ? { minKw, dmax } : null;
+}
+// 1.14.3 史実モード（E2〜）で電鉄の史実の町（まだ申し込みが来ていない・開いている町）への案内
+export function tramHintText(G, townId) {
+  if (!isJapan(G) || modeOf(G) !== 'history' || (G.era || 1) < 2) return '';
+  const idx = J.TRAM_HISTORY.findIndex((x) => x.town === townId);
+  if (idx < 0) return '';
+  if ((G.tramDone || []).includes(idx) || (G.apps || []).some((a) => a.tramHist === idx)) return '';
+  const n = nodeOf(G, townId);
+  if (!n || !nodeOpen(G, n)) return '';
+  const tf = J.TRAM_HISTORY[idx];
+  return tf.conf === true
+    ? `史実では ${tf.year}年にこの町で路面電車が開業した。電気が届くと、電鉄の申し込みが来る`
+    : '史実で早くに路面電車が走った町。電気が届くと、電鉄の申し込みが来る';
+}
+export function eraTramHint(G) {
+  if (!isJapan(G) || modeOf(G) !== 'history' || (G.era || 1) < 2) return '';
+  const start = startId(G);
+  const list = J.TRAM_HISTORY
+    .map((x) => nodeOf(G, x.town))
+    .filter((n) => n && nodeOpen(G, n))
+    .sort((a, b) => distKm(G, start, a.id) - distKm(G, start, b.id))
+    .slice(0, 3);
+  if (!list.length) return '';
+  return `電鉄の申し込みは、電気の届いている ${list.map((n) => n.name).join('・')} などから来る（史実で早くに路面電車が走った町）`;
 }

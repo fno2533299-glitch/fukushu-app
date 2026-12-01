@@ -652,7 +652,9 @@ function effects(g) {
     // 1.6.0：開いたエリアと、その時代の史実（確かめたものだけ。自分の選び方と比べられるように）
     const opened = Gm.openedAreas(g, g.eraUpFrom ?? g.eraUp - 1, g.eraUp);
     const ms = Gm.newMissions(g, g.eraUpFrom ?? g.eraUp - 1, g.eraUp); // 1.8.0 新しく出たミッション（史実モード）
-    const lines = Gm.isJapan(g) ? [...(opened.length ? [`${opened.join('・')}が開いた（建てられる範囲が広がった）`] : []), ...(J.ERA_FACTS[g.eraUp] || []).map((f) => `史実：${f}`), ...ms.map((m) => `新しいミッション：${m.name}（一覧の「ミッション」）`)] : [];
+    const fromEra = g.eraUpFrom ?? g.eraUp - 1;
+    const tramEra = fromEra < 2 && g.eraUp >= 2 ? Gm.eraTramHint(g) : '';
+    const lines = Gm.isJapan(g) ? [...(opened.length ? [`${opened.join('・')}が開いた（建てられる範囲が広がった）`] : []), ...(tramEra ? [tramEra] : []), ...(J.ERA_FACTS[g.eraUp] || []).map((f) => `史実：${f}`), ...ms.map((m) => `新しいミッション：${m.name}（一覧の「ミッション」）`)] : [];
     overlay(`era${g.eraUp}`, `時代が進んだ：${E.name}`, `新しい設備と需要が登場する。${g.eraUp === 2 && !Gm.hzList(g).length && !g.hz ? '交流の発電機を、まだ周波数のない網に初めて建てるとき、周波数（50 Hz／60 Hz）を選ぶ。' : ''}`, [523.3, 659.3, 784, 1046.5], lines);
     document.querySelector('.goverlay.gbig .gbigcap small')?.replaceChildren(E.year.replace('〜', '年〜'));
     delete g.eraUp;
@@ -936,14 +938,24 @@ function netReserve(g) {
   return { margin: m.margin, main: m.main, many: ns.length > 1 };
 }
 // 網ごとの一覧（需給のパネル・いま起きていること）
-function netsHtml(g) {
+function netsHtml(g, { inNow = false } = {}) {
   const ns = g.last?.nets || [];
   if (!ns.length) return '';
   const name = (n) => A.esc(Gm.nodeOf(g, n.main)?.name || '');
+  const netWhyHtml = (n) => {
+    const missIds = (n.miss || []).filter((id) => g.last?.why?.[id] && g.last.why[id].k !== 'dim');
+    if (!missIds.length) return '';
+    const topId = missIds[0];
+    const topName = A.esc(Gm.nodeOf(g, topId)?.name || '');
+    const topWhyText = Gm.whyText(g, g.last.why[topId]);
+    const other = n.otherWhy != null ? n.otherWhy : missIds.slice(1).filter((id) => Gm.whyText(g, g.last.why[id]) !== topWhyText).length;
+    const more = other > 0 ? (inNow ? ` ・ ほか${other}か所` : ` ・ <button class="link gnetlink" type="button" data-nowsheet>ほか${other}か所（いま起きていることで見る）</button>`) : '';
+    return `<small class="gnetwhy"><button class="link gnetlink" type="button" data-focus="node:${topId}">${topName}</button>：${A.esc(topWhyText)}${more}</small>`;
+  };
   const rows = [...ns]
     .sort((a, b) => (b.none ? 1 : 0) - (a.none ? 1 : 0) || (a.got < a.load - 0.05 ? -1 : 0) - (b.got < b.load - 0.05 ? -1 : 0) || b.load - a.load)
     .map((n) => {
-      if (n.none) return `<p class="gnetrow"><b class="gneg">発電所につながっていない町 ${n.towns}か所</b>（${name(n)}${n.towns > 1 ? 'など' : ''}）<small>需要 ${kw(n.load)} ・ 届いていない</small></p>`;
+      if (n.none) return `<div class="gnetrow"><b class="gneg">発電所につながっていない町 ${n.towns}か所</b>（${name(n)}${n.towns > 1 ? 'など' : ''}）<small>需要 ${kw(n.load)} ・ 届いていない</small>${netWhyHtml(n)}</div>`;
       const m = n.load > 1e-6 ? n.cap / n.load - 1 : null;
       const short = n.got < n.load - Math.max(0.05, 0.01 * n.load);
       const mt = m == null ? '需要なし' : m < 0 ? '<b class="gneg">予備 不足</b>' : m > 1 ? '予備 100%超' : `予備 ${pct(m)}`;
@@ -956,7 +968,7 @@ function netsHtml(g) {
         if (n.fcFlows.outPlan > 0.5) fcParts.push(`${fcLabel} へ −${kw(n.fcFlows.outPlan)}（計画）`);
       }
       if (n.reserveCut > 0.5) fcParts.push(`予備力目標 −${kw(n.reserveCut)}（${fcLabel}）`);
-      return `<p class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small></p>`;
+      return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}</div>`;
     })
     .join('');
   const t = g.t;
@@ -990,26 +1002,42 @@ function nowSheet() {
   const over = g.lines.filter((x) => (l.lines[x.id]?.util || 0) > 1).sort((a, b) => l.lines[b.id].util - l.lines[a.id].util);
   const trips = g.lines.filter((x) => x.hzTrip); // 1.8.0
   const row = (focus, head, sub, text) => `<button class="gwhyrow" data-focus="${focus}"><span class="spread"><b>${head}</b><small>${sub}</small></span><small>${text}</small></button>`;
+  const badRow = (r) => {
+    const acts = whyActionsOf(g, r.n, r.w, { includeMap: false });
+    const btn = row(`node:${r.n}`, name(r.n), `届いていない ${kw(r.miss)}（${pct(1 - r.st.r)}）`, A.esc(Gm.whyText(g, r.w)));
+    return acts.length ? `<div class="gwhyitem">${btn}<div class="gfcact">${whyActionBtnsHtml(acts)}</div></div>` : btn;
+  };
   const name = (id) => A.esc(Gm.nodeOf(g, id)?.name || '');
   const MAX = 30;
   sheet(
     `<h2>いま起きていること</h2>
     <p class="small">${timeLabel(g)} の1時間。行を押すと、その場所へ地図が寄ります。</p>
-    ${bad.length ? `<h3>届いていない町（${bad.length}）</h3>${bad.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), `届いていない ${kw(r.miss)}（${pct(1 - r.st.r)}）`, A.esc(Gm.whyText(g, r.w)))).join('')}${bad.length > MAX ? `<p class="small">ほか ${bad.length - MAX}か所</p>` : ''}` : '<p>いまは、需要のある町すべてに届いています。</p>'}
+    ${bad.length ? `<h3>届いていない町（${bad.length}）</h3>${bad.slice(0, MAX).map(badRow).join('')}${bad.length > MAX ? `<p class="small">ほか ${bad.length - MAX}か所</p>` : ''}` : '<p>いまは、需要のある町すべてに届いています。</p>'}
     ${dim.length ? `<h3>電圧の低下（${dim.length}）</h3>${dim.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), '届いている', A.esc(Gm.whyText(g, r.w)))).join('')}` : ''}
     ${trips.length ? `<h3>周波数違いで切れている線（${trips.length}）</h3>${trips.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), '切れている', `${x.hzPair ? `${A.esc(x.hzPair[0])} ${x.hzPair[1]} Hz と ${A.esc(x.hzPair[2])} ${x.hzPair[3]} Hz。` : ''}つないだ瞬間に脱調して、保護装置で切れた`)).join('')}` : ''}
     ${over.length ? `<h3>使用率が 100% を超えている線（${over.length}）</h3>${over.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), `使用率 ${pct(l.lines[x.id].util)}`, '120% を2時間超えると保護装置で切れる。回線を増やすか、別の道を作る')).join('')}` : ''}
-    ${netsHtml(g)}`,
-    ({ onAll, close }) =>
+    ${netsHtml(g, { inNow: true })}`,
+    ({ onAll, close }) => {
       onAll('[data-focus]', 'click', (e) => {
         const [kind, id] = e.currentTarget.dataset.focus.split(':');
         close();
         focusOn(kind, id);
-      }),
+      });
+      onAll('[data-fixsub]', 'click', (e) => {
+        const tid = e.currentTarget.dataset.fixsub;
+        close();
+        enterBuild('sub', 'tr', tid, true);
+      });
+      onAll('[data-fixconv]', 'click', (e) => {
+        const tid = e.currentTarget.dataset.fixconv;
+        close();
+        openConvBuild(tid);
+      });
+    },
   );
 }
-// その地点・線へ地図を寄せ、詳しいカードを開く（今より引いて見ているときは、まわりが分かるくらいまで拡大）
-function focusOn(kind, id) {
+// その地点・線へ地図を寄せ、詳しいカード（detail=false なら地点メニュー）を開く（今より引いて見ているときは、まわりが分かるくらいまで拡大）
+function focusOn(kind, id, detail = true) {
   const g = G();
   const l = kind === 'line' ? g.lines.find((x) => x.id === id) : kind === 'hvdc' ? (g.hvdcs || []).find((x) => x.id === id) : null;
   const pts = kind === 'node' ? [Gm.nodeOf(g, id)] : l ? [Gm.nodeOf(g, l.a), Gm.nodeOf(g, l.b)] : [];
@@ -1018,7 +1046,7 @@ function focusOn(kind, id) {
   if (panel) setPanel(null);
   fitView(g, bboxOf(pts), 0.3, Math.min(VIEW.w, Gm.isJapan(g) ? 24 : 200));
   afterMove();
-  openSel(kind, id, true);
+  openSel(kind, id, detail);
 }
 
 // ---- 1.5.3 / 1.10.1 収益が増えたとき：上の帯の数字は毎回演出なしで更新し、演出（数え上げ・+◯円・町の ¥）は画面全体で 7 秒に 1 回まで ----
@@ -1428,10 +1456,12 @@ function townStatsHtml(g, st) {
     .join('');
   const townSt = g.last?.towns?.[st.townId];
   const sup = townSt && townSt.d > 1e-6 ? `<p class="small">${townSupplyText(g, st.townId, townSt)}</p>` : '';
+  const tramHint = Gm.tramHintText(g, st.townId);
   return `<div class="gtstats">
     <p class="spread"><b>いま ${st.h}時のこの町</b><small>合計 ${kw(st.totalNow)} ・ 届いている ${kw(st.servedNow)}（${pct(st.rate)}）</small></p>
     ${rows || '<p class="small">まだ接続している需要はありません</p>'}
     ${sup}
+    ${tramHint ? `<p class="small gtramhint">${A.esc(tramHint)}</p>` : ''}
   </div>`;
 }
 function renderTownView(first) {
@@ -3166,7 +3196,8 @@ function renderBuildCardInto(sb) {
       const freqLine = q.freq ? `<p class="small">周波数 <b>${q.freq} Hz</b>（${q.newHz ? 'この網で初めて決める。あとから変えられない' : 'つながっている網の周波数'}）${q.newHz ? ' <button class="btn small" data-hz>選び直す</button>' : ''}</p>` : '';
       price = `${freqLine}${q.ok ? costRowHtml(q) : whyHtml(q)}`;
     }
-    notes = protoWarn(q);
+    const minOver = Gm.minOverDmax(B.type, B.size, lc.dmax);
+    notes = `${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(B.size)}`;
     doBuild = () => Gm.buildPlant(g, lc, { type: B.type, kw: B.size, site: B.site, hz: B.hz });
@@ -3415,14 +3446,60 @@ function outlookSvg(o) {
   });
   return s;
 }
+function whyActionsOf(g, town, why, { includeMap = true } = {}) {
+  const out = [];
+  const list = whyList(why);
+  const subWhy = list.find((w) => w.k === 'noSub');
+  if (subWhy) {
+    const subTown = subWhy.town || town;
+    out.push({
+      attr: `data-fixsub="${subTown}"`,
+      label: subTown === town ? 'この町に変電所を建てる' : `${Gm.nodeOf(g, subTown)?.name || ''}に変電所を建てる`,
+    });
+  }
+  if (list.some((w) => w.k === 'noConv' || w.k === 'convCap')) {
+    out.push({ attr: `data-fixconv="${town}"`, label: 'この町に変換所を建てる' });
+  }
+  if (!out.length && includeMap && list.some((w) => w.k === 'noLine' || w.k === 'noAcGen' || w.k === 'noDcGen')) {
+    out.push({ attr: `data-fixmap="${town}"`, label: 'この町を地図で見る' });
+  }
+  return out;
+}
+function whyActionBtnsHtml(acts, cls = 'btn small gactbtn') {
+  return acts.map((a) => `<button class="${cls}" type="button" ${a.attr}>${A.esc(a.label)}</button>`).join('');
+}
+function openConvBuild(town) {
+  const ck = typeStatus(learningNow(), 'conv', 'mercury').ok ? 'mercury' : 'rotary';
+  enterBuild('conv', ck, town, true);
+}
+function capPendingDialog(appId) {
+  const g = G();
+  const ap = g.apps.find((x) => x.id === appId);
+  if (!ap) return;
+  const cost = Math.round(Gm.CAP_COST(ap.kw) * (g.buffs.capDiscount ? 0.7 : 1)) * Gm.COIN_K;
+  sheet(
+    `<h2>進相コンデンサ</h2>
+    <p class="small">工場の力率を 0.75 から 0.95 に直す。同じ電力でも線を流れる電流が減り、損失と使用率が下がる。</p>
+    <p class="gquote">目安：<b>${A.num(cost)} コイン</b>（残高 ${coinText(balance())}）</p>
+    <p class="small">この申し込みを受けてから、町の詳細または建設から付けられます。</p>`,
+  );
+}
 // app：申し込みのカード（「受けても足りる」）か、町の詳細か
 function outlookBody(g, o, app) {
   const sum = Gm.outlookText(g, o, app);
   const has = o.hours.some((x) => x.add > 0);
   const label = `次の24時間の需給：${sum.text}`;
+  const acts = app && sum.ng && sum.why ? whyActionsOf(g, o.town, sum.why, { includeMap: true }) : [];
+  if (app) {
+    const appId = o.apps?.[0];
+    const ap = appId ? g.apps.find((x) => x.id === appId) : null;
+    if (ap?.type === 'factory' && !Gm.gateCheck(learningNow(), ['pf'], true) && !g.loads.some((l) => l.town === ap.town && l.cap)) {
+      acts.push({ attr: `data-fixcap="${ap.town}:${ap.id}"`, label: 'この町に進相コンデンサ' });
+    }
+  }
   return `<svg class="gfchart" viewBox="0 0 240 64" role="img" aria-label="${A.esc(label)}">${outlookSvg(o)}</svg>
     <p class="small gfkey"><span><i class="ok"></i>届く</span><span><i class="warn"></i>余裕が小さい</span><span><i class="ng"></i>足りない</span>${has ? `<span><i class="hatch"></i>${app ? 'この申し込み' : '保留中の申し込み（受けた場合）'}</span>` : ''}</p>
-    <p class="small gfsum${sum.ng ? ' bad' : sum.warn ? ' warn' : ''}">${A.esc(sum.text)}</p>`;
+    <div class="gfcrow"><p class="small gfsum${sum.ng ? ' bad' : sum.warn ? ' warn' : ''}">${A.esc(sum.text)}</p>${acts.length ? `<div class="gfcact">${whyActionBtnsHtml(acts)}</div>` : ''}</div>`;
 }
 // 計算済みならすぐ描き、まだなら「計算中」を置いて、見えたときに計算する（bindOutlook）
 function outlookHtml(g, lc, town, ids, app) {
@@ -3430,6 +3507,22 @@ function outlookHtml(g, lc, town, ids, app) {
   return `<div class="gfc" data-fc="${town}|${ids.join(',')}"${app ? ' data-fcapp="1"' : ''}>${o ? outlookBody(g, o, app) : '<p class="small note">次の24時間の需給を計算中…</p>'}</div>`;
 }
 function bindOutlook(root) {
+  if (!root.dataset.fcActBound) {
+    root.dataset.fcActBound = '1';
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-fixsub],[data-fixconv],[data-fixmap],[data-fixcap]');
+      if (!btn) return;
+      if (btn.dataset.fixsub) return enterBuild('sub', 'tr', btn.dataset.fixsub, true);
+      if (btn.dataset.fixconv) return openConvBuild(btn.dataset.fixconv);
+      if (btn.dataset.fixmap) return focusOn('node', btn.dataset.fixmap, false);
+      if (btn.dataset.fixcap) {
+        const [town, appId] = btn.dataset.fixcap.split(':');
+        const ld = Mn.capLoads(G(), town)[0];
+        if (ld) capDialog(ld.id);
+        else capPendingDialog(appId);
+      }
+    });
+  }
   const els = [...root.querySelectorAll('[data-fc]')].filter((el) => el.querySelector('.note'));
   if (!els.length) return;
   const run = (el) => {
@@ -3498,6 +3591,8 @@ function nodePanel(g, lc, id) {
   const placeKind = n.town ? '町' : n.fc ? '変換所（FC・直流送電の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
   let h = `<div class="gssub">${where}${placeKind} ・ ${dist} ・ 危険：${hazardText(n.tags)}</div>`;
   if (n.coal && Gm.isJapan(g)) h += `<p class="small">炭田：石炭火力の燃料が安い（運び代がほとんどかからない・燃料費 ×${Gm.FUEL_HAUL.coal.toFixed(2)}）</p>`;
+  const tramHint = Gm.tramHintText(g, id);
+  if (tramHint) h += `<p class="small gtramhint">${A.esc(tramHint)}</p>`;
   if (!Gm.nodeOpen(g, n)) h += `<p class="warn small">まだ開いていない地点です（${eraName(Gm.openEra(g, n))}から）。</p>`;
 
   // 札（町／発電所の地点／FC 地点）
@@ -3543,13 +3638,8 @@ function nodePanel(g, lc, id) {
     h += `<div class="gsalert"><p>事故の対処待ちがあります（${incs.length}件）</p><button class="btn primary small" data-golist>一覧へ</button></div>`;
   }
   if (why) {
-    const btns = [];
-    if (subWhy) {
-      const subTown = subWhy.town || id;
-      btns.push(`<button class="btn primary small" data-fixsub="${subTown}">${subTown === id ? 'この町に変電所を建てる' : `${A.esc(Gm.nodeOf(g, subTown).name)}に変電所を建てる`}</button>`);
-    }
-    if (convWhy) btns.push(`<button class="btn primary small" data-fixconv="${id}">この町に変換所を建てる</button>`);
-    h += `<div class="gsalert${why.k === 'dim' ? ' warn' : ''}"><p>${why.k === 'dim' ? '' : '届いていない原因：'}${A.esc(Gm.whyText(g, why))}</p>${btns.join('')}</div>`;
+    const acts = whyActionsOf(g, id, why, { includeMap: false });
+    h += `<div class="gsalert${why.k === 'dim' ? ' warn' : ''}"><p>${why.k === 'dim' ? '' : '届いていない原因：'}${A.esc(Gm.whyText(g, why))}</p>${whyActionBtnsHtml(acts, 'btn primary small')}</div>`;
   }
 
   // 行動ボタン
@@ -3650,10 +3740,7 @@ function nodePanel(g, lc, id) {
         drawMenu();
       });
       onAll('[data-fixsub]', 'click', (e) => enterBuild('sub', 'tr', e.currentTarget.dataset.fixsub, true));
-      onAll('[data-fixconv]', 'click', (e) => {
-        const ck = typeStatus(learningNow(), 'conv', 'mercury').ok ? 'mercury' : 'rotary';
-        enterBuild('conv', ck, e.currentTarget.dataset.fixconv, true);
-      });
+      onAll('[data-fixconv]', 'click', (e) => openConvBuild(e.currentTarget.dataset.fixconv));
       onAll('[data-sources]', 'click', sourcesSheet);
       onAll('[data-golist]', 'click', () => setPanel('list'));
       onAll('[data-goapp]', 'click', (e) => goApp(e.currentTarget.dataset.goapp));
@@ -4306,6 +4393,10 @@ function supplyPanel(g, lc) {
       ${Gm.freqNow(g) && K ? `<p class="spread grow"><span>系統定数 K</span><b>${kw(K)}/Hz</b></p><p class="small">Δf＝−ΔP/K。いまいちばん出力の大きい発電機（${kw(topOut)}）が止まると、余裕が足りていれば ${(topOut / K).toFixed(2)} Hz 下がる</p>` : ''}`,
     bind: ({ onAll }) => {
       onAll('[data-nowsheet]', 'click', nowSheet);
+      onAll('[data-focus]', 'click', (e) => {
+        const [kind, id] = e.currentTarget.dataset.focus.split(':');
+        focusOn(kind, id);
+      });
       onAll('[data-econtab]', 'click', (e) => {
         econTab = e.currentTarget.dataset.econtab;
         drawPanel(true);
@@ -4839,6 +4930,12 @@ function incidentScreen(id) {
   tutEv('inc:open');
 }
 
+function incidentEffectLine(repairYen, hours) {
+  const cost = Math.round(repairYen || 0);
+  const h = Math.max(0, Math.round(hours || 0));
+  return [cost > 0 ? `修理費 −${yenShort(cost)}` : '', h > 0 ? `修理 あと ${h} 時間` : ''].filter(Boolean).join('・');
+}
+
 async function answerIncident(inc, q, order, choiceId) {
   const { S } = A;
   const g = G();
@@ -4857,13 +4954,16 @@ async function answerIncident(inc, q, order, choiceId) {
     rec = { log, state: L.nextReviewState(S.states[q.questionId], q.questionId, result, now, S.settings.intervals), session: gridSession };
   }
   const saved = rec ? store.answer(rec) : null;
+  const repair0 = g.acc.repair;
   const text = Gm.resolveIncident(g, inc.id, correct);
+  const repairDiff = (inc.cost || 0) + (g.acc.repair - repair0);
+  const fxLine = incidentEffectLine(repairDiff, Gm.incidentDownHours(g, inc));
   if (correct && A.fx()) A.playNotes([[880, 0], [1318.5, 0.08]]);
   A.show(
     `<header class="top"><h1>事故の対処</h1></header>
     ${devBand()}
     <div class="verdict ${correct ? 'ok' : 'ng'}">${correct ? '正しく対処した' : '対処を誤った'}</div>
-    <section class="card geffect"><p>${A.esc(text || '')}</p>${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}</section>
+    <section class="card geffect"><p>${A.esc(text || '')}</p>${fxLine ? `<p class="small">${A.esc(fxLine)}</p>` : ''}${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}</section>
     <div class="choices done">
       ${order.map((c, i) => `<div class="choice ${c.choiceId === q.correctChoiceId ? `correct${correct ? ' flash' : ''}` : c.choiceId === choiceId ? 'wrong' : ''}"><span class="mark">${'ABCD'[i]}</span><span>${A.rich(c.text)}</span></div>`).join('')}
     </div>
@@ -4878,7 +4978,7 @@ async function answerIncident(inc, q, order, choiceId) {
       A.on('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       A.on('[data-next]', 'click', async () => {
         await screen(g.incidents.length ? 'list' : null);
-        act('incident', { title: Gm.INCIDENTS[inc.key].title, correct });
+        act('incident', { title: Gm.INCIDENTS[inc.key].title, correct, text: fxLine });
         tutEv('inc:back');
       });
     },
@@ -5373,11 +5473,14 @@ function demoNoQuestion(inc) {
     <p class="small">閉じると、ゲームの1日たったときに標準の被害で片づきます。</p>`,
     ({ onAll, close }) =>
       onAll('[data-settle]', 'click', async () => {
-        Dv.settleIncident(G(), inc.id);
+        const g = G();
+        const repair0 = g.acc.repair;
+        Dv.settleIncident(g, inc.id);
+        const fxLine = incidentEffectLine((inc.cost || 0) + (g.acc.repair - repair0), Gm.incidentDownHours(g, inc));
         await save();
         close();
         await screen();
-        act('incident', { title: Gm.INCIDENTS[inc.key].title, settled: true });
+        act('incident', { title: Gm.INCIDENTS[inc.key].title, settled: true, text: fxLine });
       }),
   );
 }

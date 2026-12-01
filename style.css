@@ -861,10 +861,16 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gwhyrow { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); padding: 9px 2px; min-height: 44px; font: inherit; cursor: pointer; }
 .gwhyrow > small { display: block; color: var(--muted); line-height: 1.5; margin-top: 2px; }
 .gwhyrow .spread small { color: var(--ng); font-weight: 700; }
+.gwhyitem { border-top: 1px solid var(--line); padding-bottom: 6px; }
+.gwhyitem .gwhyrow { border-top: 0; padding-bottom: 4px; }
+.gwhyitem .gfcact { margin: 2px 0 2px; }
 .gwhy1.bad { color: var(--ng); }
 .gpw { display: block; color: var(--muted); line-height: 1.45; }
 .gnetrow { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
 .gnetrow small { display: block; color: var(--muted); }
+.gnetrow small.gnetwhy { color: var(--ng); line-height: 1.45; margin-top: 2px; }
+.gnetlink { margin-left: 0; padding: 0; min-height: 0; font-size: inherit; color: inherit; text-decoration: underline; font-weight: 700; text-align: left; }
+.gtramhint { color: var(--primary); margin: 4px 0 6px; line-height: 1.45; }
 .gmap .gflowe { stroke: #6b4e00; opacity: .55; }
 .gmap .s1 { animation-duration: 2.4s; }
 .gmap .s2 { animation-duration: 1.4s; }
@@ -1191,6 +1197,10 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gfsum { margin: 2px 0; }
 .gfsum.bad { color: var(--ng); font-weight: 700; }
 .gfsum.warn { color: var(--idk); }
+.gfcrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+.gfcrow .gfsum { flex: 1 1 200px; }
+.gfcact { display: flex; flex-wrap: wrap; gap: 6px; }
+.gitem .gactbtn, .gfcact .gactbtn { margin: 0; min-height: 44px; }
 .gitem.gflash { animation: gflash 1.6s ease-out; }
 @keyframes gflash { 0%, 40% { background: color-mix(in srgb, var(--primary) 18%, transparent); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .gitem.gflash { animation: none; outline: 2px solid var(--primary); } }
