@@ -6,9 +6,7 @@ import * as L from './logic.js';
 import * as Dv from './griddev.js';
 import * as Mn from './gridmenu.js';
 import { U } from './gridstate.js';
-import {
-  A, bindDevBand, demoNoQuestion, DEV, devBand, G, learningNow, live, onGrid, rec, save, screen, setPanel, store, sync, tutOn, yenShort,
-} from './gridui.js';
+import { A, bindDevBand, demoNoQuestion, DEV, devBand, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
 import { act, announceDone, band } from './gridfx.js';
 import { goUnit, sheet, unitButtons } from './gridsel.js';
 

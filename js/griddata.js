@@ -4,7 +4,6 @@
 import * as L from './logic.js';
 import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
-import { lineLoss } from './gridnet.js';
 import { addReport } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
 

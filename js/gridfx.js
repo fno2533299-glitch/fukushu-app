@@ -7,8 +7,8 @@ import { GRID_IMAGES } from './gridimg.js';
 import * as Mc from './mapcanvas.js';
 import { U } from './gridstate.js';
 import {
-  A, balance, demoOn, DEV, G, kw, learningNow, live, onGrid, pct, PH, pic, PIC, picSrc, recordNow, save, seen, setPanel, timeLabel,
-  togglePanel, tutOn, yen, yenShort,
+  A, balance, demoOn, DEV, G, kw, learningNow, onGrid, pct, PH, pic, PIC, picSrc, recordNow, save, seen, setPanel, timeLabel, togglePanel,
+  tutOn, yen, yenShort,
 } from './gridui.js';
 import { afterMove, at, bboxOf, drawMap, fitView, VIEW } from './gridmap.js';
 import { enterBuild, goUnit, openSel, sheet, unitButtons } from './gridsel.js';
