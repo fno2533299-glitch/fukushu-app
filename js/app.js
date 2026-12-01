@@ -275,8 +275,16 @@ function examBar(r) {
   const pct = (n) => Math.min(100, (n / r.full) * 100);
   return `<span class="ebar"><i class="g" style="width:${pct(r.got)}%"></i><i class="r" style="width:${pct(r.made - r.got)}%"></i><b class="pass" style="left:${pct(r.pass)}%"></b></span>`;
 }
+// 1.14.4 goal の行（合格点のない試験）は「合格」ではなく「目標」と言う
 function examLeft(r) {
+  if (r.goal) return r.got >= r.pass ? '<b class="ok">目標に到達</b>' : `目標まで あと<b>${r.pass - r.got}</b>点`;
   return r.got >= r.pass ? '<b class="ok">合格点に到達</b>' : `合格まで あと<b>${r.pass - r.got}</b>点`;
+}
+// caps のある行の説明（「試験」タブだけ）：選択問題は本番と同じく 20点（20題）までで数えます
+function examCapsHtml(r) {
+  return (r.capList || [])
+    .map((c) => `<p class="small">${esc(c.blank)}問題は本番と同じく ${c.cap}点${c.perItem ? `（${Math.floor(c.cap / c.perItem)}題）` : ''}までで数えます</p>`)
+    .join('');
 }
 
 function examCardHtml() {
@@ -741,14 +749,15 @@ function examTab() {
             (r) => `<div class="erow big">
               <p class="spread"><b>${esc(r.subject)}（${r.year}年）</b><span>${examLeft(r)}</span></p>
               ${examBar(r)}
-              <p class="small">取れる点 ${r.got} ／ 合格 ${r.pass} ／ 満点 ${r.full}</p>
-              <p class="small">問題がある範囲 ${r.made}点分（${r.items}問）・ 解いた範囲 ${r.tried}点分${r.made < r.pass ? ' ・ 合格点まで届くには、問題の追加が必要' : ''}</p>
+              <p class="small">取れる点 ${r.got} ／ ${r.goal ? '目標' : '合格'} ${r.pass} ／ 満点 ${r.full}</p>
+              <p class="small">問題がある範囲 ${r.made}点分（${r.items}問）・ 解いた範囲 ${r.tried}点分${r.made < r.pass ? ` ・ ${r.goal ? '目標' : '合格点'}まで届くには、問題の追加が必要` : ''}</p>
+              ${examCapsHtml(r)}
             </div>`,
           )
           .join('')}</section>`,
       )
       .join('')}
-    <p class="legend"><span><i class="g"></i>取れる点</span><span><i class="r"></i>まだ取れていない点</span><span><i class="n"></i>問題がまだない範囲</span><span><i class="p"></i>合格点</span></p>
+    <p class="legend"><span><i class="g"></i>取れる点</span><span><i class="r"></i>まだ取れていない点</span><span><i class="n"></i>問題がまだない範囲</span><span><i class="p"></i>${rows.some((r) => r.goal) ? '合格点・目標' : '合格点'}</span></p>
     <p class="note">その年の過去問を空欄ごとに4択にした問題で測っています。最後に解いた結果が正解の空欄の点だけを足すので、間違えたり「わからない」を押したりした空欄は、次に正解するまで数えません。小問の誘導つきで解いた回は数えず、誘導なしで解いた結果で決まります。</p>
     ${stuckHtml()}`,
     bind: () =>
@@ -1586,7 +1595,7 @@ async function endSession(message = '') {
   if (sum.mastered.length > 3) goods.push(['k2', '定', `ほかに${sum.mastered.length - 3}問が定着した`]);
   sum.unlocks.forEach((u) => goods.push(['k3', u.level[0], `${unitLabel(u.unitId)}で${u.level}レベルが出るようになった`]));
   sum.examGains.forEach((r) =>
-    goods.push(['k4', '点', `${r.examName} ${r.subject}（${r.year}年）で +${r.gain}点 → ${r.got >= r.pass ? '合格点に到達！' : `合格まであと${r.pass - r.got}点`}`]),
+    goods.push(['k4', '点', `${r.examName} ${r.subject}（${r.year}年）で +${r.gain}点 → ${r.got >= r.pass ? (r.goal ? '目標に到達！' : '合格点に到達！') : `${r.goal ? '目標' : '合格'}まであと${r.pass - r.got}点`}`]),
   );
   // 継続日数の節目（3・7・14・30・100日）は1行にまとめる（実績と重ねて出さない）
   if (sum.streakMilestone) goods.push(['k6', '続', `${sum.streakMilestone}日続けて解いた！`, 'milestone']);

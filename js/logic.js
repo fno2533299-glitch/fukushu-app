@@ -934,34 +934,64 @@ export function dailyCounts(logs) {
 }
 
 // ---- 外部試験の物差し：過去問の改題で「合格まであと何点」 ----
-// data.exams = [{ examId, name, papers: [{ year, subject, full, pass }] }]
+// data.exams = [{ examId, name, papers: [{ year, subject, full, pass, goal?, caps? }] }]
 // 問題の examItem = { examId, year, subject, problem, blank, points }（過去問の空欄1つ分）
 // 取れる点：最後に解いた結果が「正解」の空欄の点の合計（今の実力。間違えるとその空欄は数えない）
+// 1.14.4 goal：pass を「合格点」ではなく「目標」として出す（国家総合職など合格点のない試験）。examPass の称号に数えない
+//   caps：blank の値ごとの上限点（国総の { 選択: 20 }）。取れる点・問題がある範囲・解いた範囲のどれも、その値の合計を上限で止める
 
 export function paperKey(e) {
   return `${e.examId}|${e.year}|${e.subject}`;
 }
 
-// 問題が1つ以上ある年度・科目ごとに { key, examId, examName, year, subject, full, pass, made, tried, got, items }
+// blank の上限点（caps にない値・正の数でない値は上限なし）
+function capOf(caps, blank) {
+  const c = caps?.[blank];
+  return typeof c === 'number' && c > 0 ? c : Infinity;
+}
+// blank ごとの合計（Map：blank → 点）を上限を付けて足す
+function cappedSum(byBlank, caps) {
+  let s = 0;
+  for (const [b, v] of byBlank) s += Math.min(v, capOf(caps, b));
+  return s;
+}
+
+// 問題が1つ以上ある年度・科目ごとに { key, examId, examName, year, subject, full, pass, goal, made, tried, got, items, capList }
+// capList：上限の効く blank ごとに { blank, cap, perItem }（perItem はその blank の問題の点がそろっていればその点、ばらばらなら null）
 export function examScores(data, logs) {
   const rows = new Map();
   for (const ex of data?.exams || []) {
     for (const p of ex.papers || []) {
       const key = paperKey({ examId: ex.examId, ...p });
-      rows.set(key, { key, examId: ex.examId, examName: ex.name, year: p.year, subject: p.subject, full: p.full, pass: p.pass, made: 0, tried: 0, got: 0, items: 0 });
+      rows.set(key, { key, examId: ex.examId, examName: ex.name, year: p.year, subject: p.subject, full: p.full, pass: p.pass, goal: p.goal === true, caps: p.caps || null, made: 0, tried: 0, got: 0, items: 0 });
     }
   }
   if (!rows.size) return [];
   const prog = questionProgress(logs);
+  const sums = new Map(); // key → { made, tried, got（どれも blank → 点）, pts（blank → 点の集合） }
   for (const q of activeQuestions(data)) {
-    const r = q.examItem && rows.get(paperKey(q.examItem));
+    const e = q.examItem;
+    const r = e && rows.get(paperKey(e));
     if (!r) continue;
-    r.made += q.examItem.points;
+    if (!sums.has(r.key)) sums.set(r.key, { made: new Map(), tried: new Map(), got: new Map(), pts: new Map() });
+    const s = sums.get(r.key);
+    const add = (m) => m.set(e.blank, (m.get(e.blank) || 0) + e.points);
+    add(s.made);
+    s.pts.set(e.blank, (s.pts.get(e.blank) || new Set()).add(e.points));
     r.items++;
     const p = prog.get(q.questionId);
     if (!p) continue;
-    r.tried += q.examItem.points;
-    if (p.lastResult === '正解') r.got += q.examItem.points;
+    add(s.tried);
+    if (p.lastResult === '正解') add(s.got);
+  }
+  for (const [key, s] of sums) {
+    const r = rows.get(key);
+    r.made = cappedSum(s.made, r.caps);
+    r.tried = cappedSum(s.tried, r.caps);
+    r.got = cappedSum(s.got, r.caps);
+    r.capList = [...s.made.keys()]
+      .filter((b) => capOf(r.caps, b) < Infinity)
+      .map((b) => ({ blank: b, cap: capOf(r.caps, b), perItem: s.pts.get(b).size === 1 ? [...s.pts.get(b)][0] : null }));
   }
   return [...rows.values()].filter((r) => r.items > 0);
 }
@@ -1064,6 +1094,7 @@ export const HIDDEN_KEYS = ['midnight', 'idk3ThenCorrect'];
 //   { type: 'grid', key: 'era:3' など（firsts のキー）}・{ type: 'grid', key: 'album', n }（絵に n 枚出会った）・{ type: 'grid', key: 'incOk', n }（事故の問題に n 回正解）
 // examPass・examScore は examPrefix（試験 ID の頭。'denken3-' など）と subject（科目名）で絞れる（試験 ID が増えても壊れない）。
 //   examScore：{ examPrefix, subject?, ratio }（その試験のどれかの回・科目で、満点の ratio 以上）
+//   1.14.4 examPass は goal（目標）の回・科目を数えない。どちらも取れる点は caps の上限を付けて数える
 export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gridRecord = null }) {
   const res = new Map();
   const list = (titles || []).filter((t) => t?.titleId && t.condition && !t.retired);
@@ -1098,7 +1129,11 @@ export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gr
     })
     .filter((u) => u.ids.size > 0);
   const papers = new Map();
-  for (const ex of data?.exams || []) for (const p of ex.papers || []) papers.set(paperKey({ examId: ex.examId, ...p }), { examId: ex.examId, subject: p.subject, pass: p.pass, full: p.full, got: 0, best: 0 });
+  for (const ex of data?.exams || []) {
+    for (const p of ex.papers || []) {
+      papers.set(paperKey({ examId: ex.examId, ...p }), { examId: ex.examId, subject: p.subject, pass: p.pass, full: p.full, goal: p.goal === true, caps: p.caps || null, raw: new Map(), got: 0, best: 0 });
+    }
+  }
   // 1.8.2 回・科目ごとの合格した日と、満点に対する割合の最高（日付の順）
   const paperPass = new Map(), paperRatio = [];
   const examQ = new Map(active.filter((q) => q.examItem && papers.has(paperKey(q.examItem))).map((q) => [q.questionId, q.examItem]));
@@ -1117,10 +1152,14 @@ export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gr
     if (e && !isAssisted(l)) {
       const r = papers.get(paperKey(e));
       const ok = l.result === '正解';
-      if (ok !== !!lastOk.get(l.questionId)) r.got += ok ? e.points : -e.points;
+      if (ok !== !!lastOk.get(l.questionId)) {
+        r.raw.set(e.blank, (r.raw.get(e.blank) || 0) + (ok ? e.points : -e.points));
+        r.got = cappedSum(r.raw, r.caps); // 1.14.4 caps の上限（examScores と同じ）
+      }
       lastOk.set(l.questionId, ok);
-      if (!passDate && r.got >= r.pass) passDate = date;
-      if (r.got >= r.pass && !paperPass.has(paperKey(e))) paperPass.set(paperKey(e), date);
+      // 1.14.4 goal の行（目標）は合格ではないので examPass に数えない
+      if (!r.goal && !passDate && r.got >= r.pass) passDate = date;
+      if (!r.goal && r.got >= r.pass && !paperPass.has(paperKey(e))) paperPass.set(paperKey(e), date);
       if (r.full > 0 && r.got / r.full > r.best) (r.best = r.got / r.full), paperRatio.push({ r, ratio: r.best, date });
     }
     if (!midnight && new Date(l.answeredAt).getHours() < 4) midnight = date;
