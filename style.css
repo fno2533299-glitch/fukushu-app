@@ -1531,6 +1531,13 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .clog ul { margin: 0; padding-left: 1.2em; font-size: 0.9rem; }
 .clog ul li { margin: 2px 0; }
 
+/* 1.15.1：ホーム画面に追加の案内（帯は更新の帯と同じ形。手順のシート） */
+.a2hs .sheet { max-height: 85vh; overflow-y: auto; }
+.a2hs h2 { margin: 0 0 4px; }
+.a2hssteps { margin: 8px 0 10px; padding-left: 1.5em; font-size: 0.95rem; line-height: 1.55; }
+.a2hssteps li { margin: 0 0 8px; }
+.a2hs .note { margin: 4px 0; }
+
 /* 1.12.1：複数ファイルの取り込み確認 */
 .imp-row { margin: 0; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.92rem; }
 .imp-row:first-child { border-top: 0; }

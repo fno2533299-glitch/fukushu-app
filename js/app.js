@@ -320,7 +320,7 @@ function home() {
   const ach = L.achievements(S.logs, S.data);
   const ready = [...L.masteryReadyByUnit(ctx()).values()].reduce((a, b) => a + b, 0);
   show(
-    `${updateBandHtml()}
+    `${a2hsBandHtml()}${updateBandHtml()}
     <header class="top"><h1>復習アプリ</h1>${streakHtml()}</header>
     ${levelLineHtml()}
     ${quickCardHtml()}
@@ -349,8 +349,9 @@ function home() {
     </nav>`,
     () => {
       bindFigureZoom();
+      bindA2hsBand();
       bindUpdateBand();
-      const quick = async (choiceId) => {
+      const quick =async (choiceId) => {
         const first = S.preview;
         S.preview = null;
         await startSession('さっと', null, first);
@@ -1800,6 +1801,47 @@ function changelogSheet() {
   dlg.addEventListener('click', (e) => e.target === dlg && dlg.remove());
 }
 
+// ---- ホーム画面に追加の案内（1.15.1）----
+// iPhone・iPad の Safari のタブで開いているとき（アイコンから開いていないとき）だけ、ホームとデータ管理のいちばん上に帯を出す
+// Safari のタブとアイコンでは保存場所が別なので、× で閉じてもこの起動の間だけ（次に開いたらまた出す）。?demo で開いたときは出さない
+const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const wantsA2hs = () => isIOS && !isStandalone() && !S.a2hsClosed && !GU.wantsDemo(location.search);
+
+function a2hsBandHtml() {
+  if (!wantsA2hs()) return '';
+  return `<div class="updband a2hsband"><button class="ubody" data-a2hsopen><b>ホーム画面に追加して使ってください</b>（Safari のままだと記録が別になります） <span class="go">›</span></button><button class="ux" data-a2hsclose aria-label="閉じる">×</button></div>`;
+}
+
+function bindA2hsBand() {
+  on('[data-a2hsopen]', 'click', a2hsSheet);
+  on('[data-a2hsclose]', 'click', () => {
+    S.a2hsClosed = true;
+    app.querySelector('.a2hsband')?.remove();
+  });
+}
+
+// 手順のシート（帯と、データ管理の「ホーム画面に追加する方法」から。iOS の版でボタンの位置が変わるので、位置は幅を持たせて書く）
+function a2hsSheet() {
+  const dlg = document.createElement('div');
+  dlg.className = 'modal a2hs';
+  dlg.innerHTML = `<div class="sheet">
+      <h2>ホーム画面に追加する方法</h2>
+      <p class="note">iPhone・iPad の Safari で開いているとき</p>
+      <ol class="a2hssteps">
+        <li>画面の下（または上）の<b>共有ボタン</b>（四角から上向きの矢印）を押す。見当たらないときは、アドレスバーの横の「…」から「共有」</li>
+        <li>一覧を下へ送って「<b>ホーム画面に追加</b>」を押す（「Web アプリとして開く」が出たらオンのまま）</li>
+        <li>右上の「<b>追加</b>」を押す</li>
+        <li>ホーム画面にできた「<b>復習</b>」のアイコンから開く。これからはいつもアイコンから開く</li>
+      </ol>
+      <p class="note">Safari のタブとアイコンでは、問題データと記録が別々に保存されます。問題データの読み込みは、アイコンから開いてから。</p>
+      <p class="note">Google ドライブのファイルを選ぶには、iPhone の「ファイル」アプリで「ドライブ」をオンにしておく。</p>
+      <div class="actions"><button class="btn primary" data-close>閉じる</button></div>
+    </div>`;
+  document.body.append(dlg);
+  dlg.querySelector('[data-close]').onclick = () => dlg.remove();
+  dlg.addEventListener('click', (e) => e.target === dlg && dlg.remove());
+}
+
 // ---- データ管理 ----
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1862,7 +1904,8 @@ function dataScreen() {
   // 1.5.3：問題データがなくても、動く系統を試せる（デモ。記録には残らない）。URL に ?demo を付けて開いても入れる
   const demoCard = `<section class="card"><h2>動く系統のデモ</h2><p class="note">問題データがなくても、動く系統（発電所と送電線で町に電気を届けるゲーム）を試せます。コイン無制限・早送りつきで、学習の記録・コイン・系統には残りません。</p><button class="btn" data-demo>動く系統を試す（デモ）</button></section>`;
   show(
-    `<header class="top">${has ? '<button class="back" data-back>‹ ホーム</button>' : ''}<h1>データ管理</h1></header>
+    `${a2hsBandHtml()}
+    <header class="top">${has ? '<button class="back" data-back>‹ ホーム</button>' : ''}<h1>データ管理</h1></header>
     ${has ? '' : `<section class="card welcome"><h2>はじめに</h2><p>問題データ（.json）を読み込むと使えるようになります。iPhoneでは「ファイル」アプリ（Google Drive など）から選べます。</p><p>複数のファイルを一度に選べます（「ファイル」で右上の「選択」）。</p></section>`}
     <section class="card">
       <h2>問題データ</h2>
@@ -1907,8 +1950,10 @@ function dataScreen() {
     </section>
     ${has ? demoCard : ''}
     <p class="note center">記録 ${S.logs.length}件 ／ 復習状態 ${Object.keys(S.states).length}問 ／ 版 ${esc(window.APP_VERSION || '')}</p>
-    <p class="center"><button class="btn small" data-changelog>更新履歴</button></p>`,
+    <p class="center"><button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
     () => {
+      bindA2hsBand();
+      on('[data-a2hs]', 'click', a2hsSheet);
       on('[data-back]', 'click', home);
       on('[data-import]', 'click', importFlow);
       on('[data-backup]', 'click', exportBackup);
