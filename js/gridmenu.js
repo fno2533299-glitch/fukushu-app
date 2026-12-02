@@ -152,9 +152,12 @@ export function branchItems(g, lc, sel, k) {
 
 // ---- メニューの位置（画面からはみ出さない） ----
 // 押す場所は 44pt 以上（丸いボタン 48px）。文字はボタンの外側に置く
-export const MENU = { btn: 48, gap: 8, minGap: 2, labelW: 84, off: 30, margin: 8, colGap: 12 };
-export const colWidth = (m = MENU) => m.btn + 6 + m.labelW;
+// 1.15.4：間を詰めるのは 4px まで（くっつくと押し間違えやすい）。1 列に入らないときは列を増やす（layout）
+export const MENU = { btn: 48, gap: 8, minGap: 4, labelW: 84, minLabelW: 52, off: 30, margin: 8, colGap: 12 };
+export const colWidth = (m = MENU, lw = m.labelW) => m.btn + 6 + lw;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// 1 列に入るボタンの数（地図の高さから。間は詰めても minGap まで）
+export const perColumn = (h, m = MENU) => Math.max(1, Math.floor((h - 2 * m.margin + m.minGap) / (m.btn + m.minGap)));
 // 縦に並べる：yStart から下に count 個（はみ出すときは上へずらし、それでも入らなければ間を詰める）
 function stackFrom(yStart, count, h, m) {
   if (count <= 0) return [];
@@ -173,11 +176,64 @@ function stack(cy, n, h, m) {
   const H = n * m.btn + (n - 1) * gap;
   return stackFrom(cy - H / 2, n, h, m);
 }
-// 1列を置く。side：'r'（列の左に丸、右に文字）／'l'（列の右に丸、左に文字）
-function column(x0, side, ys, w, m) {
-  const W = colWidth(m);
-  const x = clamp(x0, m.margin, w - m.margin - W);
-  return { x, w: W, side, items: ys.map((y) => ({ x, y, w: W, h: m.btn, cx: side === 'r' ? x + m.btn / 2 : x + W - m.btn / 2, cy: y + m.btn / 2 })) };
+// side：'r'（列の左に丸、右に文字）／'l'（列の右に丸、左に文字）
+const itemAt = (x, y, W, side, m) => ({ x, y, w: W, h: m.btn, side, cx: side === 'r' ? x + m.btn / 2 : x + W - m.btn / 2, cy: y + m.btn / 2 });
+// 1.15.4 count 個を並べる。1 列に入らなければ rows 行 × cols 列（列ごとに上から下、1 列目 → 2 列目）。0 番は 1 列目の一番上。
+// x1：1 列目の x（文字の幅が全幅のとき）。2 列目からは 1 列目の外側（地点から遠い側）へ colGap をあけて。画面に入らなければ地点をはさんだ反対側へ。
+// 並べ方は順に試す：① 文字の幅はそのまま、外側 → 反対側 ② 1 列目と同じ側に、文字の幅を minLabelW まで狭めて
+// ③ 1 列目のそばにまとめて（地点に重なることがある）。どれも、列が横に入らないときは文字の幅（lw）を狭める（丸いボタンは 48px のまま）
+function layout({ count, y, center, x1, side, ax, box, m }) {
+  const cols = Math.max(1, Math.ceil(count / perColumn(box.h, m)));
+  const rows = Math.ceil(count / cols);
+  const ys = center ? stack(y, rows, box.h, m) : stackFrom(y, rows, box.h, m);
+  const lo = m.margin, gapW = (cols - 1) * m.colGap;
+  const lwMax = Math.min(m.labelW, Math.floor((box.w - 2 * m.margin - gapW) / cols - m.btn - 6));
+  const opp = side === 'r' ? 'l' : 'r';
+  // 1 列目：丸の位置は変えない（左に出す列は、丸の右端をそろえる）
+  const firstX = (W) => clamp(side === 'r' ? x1 : x1 + colWidth(m) - W, lo, box.w - m.margin - W);
+  const ok = (xs, W) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return xs.every((x) => x >= lo - 1e-9 && x + W <= box.w - m.margin + 1e-9) && s.every((x, i) => !i || x - s[i - 1] >= W + 4);
+  };
+  const tries = [
+    () => {
+      const W = colWidth(m, lwMax), step = W + m.colGap, c1 = firstX(W);
+      const xs = [c1], sides = [side];
+      for (let k = 1, j = 0; xs.length < cols; ) {
+        const xo = side === 'r' ? c1 + k * step : c1 - k * step;
+        if (j === 0 && xo >= lo - 1e-9 && xo + W <= box.w - m.margin + 1e-9) xs.push(xo), sides.push(side), k++;
+        else xs.push(opp === 'l' ? ax - m.off - W - j * step : ax + m.off + j * step), sides.push(opp), j++;
+      }
+      return { lw: lwMax, xs, sides };
+    },
+    () => {
+      const c0 = firstX(colWidth(m, lwMax));
+      const room = side === 'r' ? box.w - m.margin - c0 : c0 + colWidth(m, lwMax) - lo;
+      const lw = Math.min(lwMax, Math.floor((room - gapW) / cols - m.btn - 6));
+      if (lw < m.minLabelW) return null;
+      const W = colWidth(m, lw), step = W + m.colGap, c1 = firstX(W);
+      const xs = Array.from({ length: cols }, (_, k) => (side === 'r' ? c1 + k * step : c1 - k * step));
+      return { lw, xs, sides: xs.map(() => side) };
+    },
+    () => {
+      const W = colWidth(m, lwMax), step = W + m.colGap, T = cols * W + gapW, c1 = firstX(W);
+      const s = clamp(side === 'r' ? c1 : c1 + W - T, lo, box.w - m.margin - T);
+      const xs = Array.from({ length: cols }, (_, k) => (side === 'r' ? s + k * step : s + (cols - 1 - k) * step));
+      return { lw: lwMax, xs, sides: xs.map(() => side) };
+    },
+  ];
+  let P = null;
+  for (const t of tries) {
+    const p = t();
+    if (p && ok(p.xs, colWidth(m, p.lw))) {
+      P = p;
+      break;
+    }
+  }
+  if (!P) P = tries[2]();
+  const W = colWidth(m, P.lw);
+  const items = Array.from({ length: count }, (_, i) => itemAt(P.xs[Math.floor(i / rows)], ys[i % rows], W, P.sides[Math.floor(i / rows)], m));
+  return { x: P.xs[0], w: W, lw: P.lw, cols, side, items };
 }
 // 地点（anchor：メニューの層の中の座標）の横にメニューを出す。右に入らなければ左（画面の右寄りの地点）
 export function placeMenu(anchor, n, box, m = MENU) {
@@ -185,14 +241,17 @@ export function placeMenu(anchor, n, box, m = MENU) {
   const roomR = box.w - m.margin - (anchor.x + m.off);
   const roomL = anchor.x - m.off - m.margin;
   const side = roomR >= W || roomR >= roomL ? 'r' : 'l';
-  const x0 = side === 'r' ? anchor.x + m.off : anchor.x - m.off - W;
-  return { anchor, ...column(x0, side, stack(anchor.y, n, box.h, m), box.w, m) };
+  const x0 = clamp(side === 'r' ? anchor.x + m.off : anchor.x - m.off - W, m.margin, box.w - m.margin - W);
+  return { anchor, ...layout({ count: n, y: anchor.y, center: true, x1: x0, side, ax: anchor.x, box, m }) };
 }
-// 枝分かれ：押した項目を一番上に残し、枝（n 個）をその真下に同じ列で並べる（下からはみ出すときは列ごと上へずらす）
+// 枝分かれ：押した項目を一番上に残し、枝（n 個）をその真下に同じ列で並べる（下からはみ出すときは列ごと上へずらす）。
+// 1.15.4：1 列に入らなければ 2 列・3 列に（layout）
 export function placeBranch(menu, i, n, box, m = MENU) {
-  const ys = stackFrom(menu.items[i].y, 1 + n, box.h, m);
-  const col = column(menu.x, menu.side, ys, box.w, m);
-  return { from: col.items[0], x: col.x, w: col.w, side: col.side, items: col.items.slice(1) };
+  const p = menu.items[i];
+  const side = p.side || menu.side;
+  const x1 = side === 'r' ? p.x : p.x + p.w - colWidth(m);
+  const L = layout({ count: 1 + n, y: p.y, center: false, x1, side, ax: menu.anchor ? menu.anchor.x : p.cx, box, m });
+  return { from: L.items[0], x: L.x, w: L.w, lw: L.lw, cols: L.cols, side: L.side, items: L.items.slice(1) };
 }
 // 下から出るシートに選んだ地点が隠れる・端に近いときだけ、見えている部分の真ん中へ平行移動する px 量を返す
 export function panDeltaForSheet(pt, box, sheetH, margin = 36) {
@@ -419,6 +478,32 @@ export function factTimeline(g) {
 export function nightOf(hour) {
   const h = ((hour % 24) + 24) % 24;
   return h >= 18 || h <= 5 ? 1 : h === 17 || h === 6 ? 0.5 : 0;
+}
+// 1.15.4 需給の見込みのグラフ（棒 n 本・step 時間おき・幅 W。棒 i の中心が時刻 h0 + i·step）の時刻の目盛りと昼夜の帯
+// 目盛り：0・6・12・18 時の位置（棒の時刻と一致しなくても）。「いま」から棒 1 本分以内は文字を省く（label: false）
+export function outlookTicks(h0, step, n, W) {
+  const bw = W / n;
+  return [0, 6, 12, 18]
+    .map((h) => {
+      const off = (((h - h0) % 24) + 24) % 24;
+      return { h, off, x: (off / step + 0.5) * bw, label: off > step };
+    })
+    .filter((t) => t.x <= W + 1e-9)
+    .sort((a, b) => a.off - b.off);
+}
+// 帯：1 時間ごとの暗さ（nightOf）を、同じ暗さの続く区間にまとめる。h はその区間の始まりの時刻
+export function outlookNight(h0, step, n, W) {
+  const bw = W / n, X = (o) => Math.max(0, Math.min(W, (o / step + 0.5) * bw));
+  const span = n * step;
+  const runs = [];
+  for (let k = 0; k < span; k++) {
+    const lv = nightOf(h0 + k);
+    const x0 = k === 0 ? 0 : X(k - 0.5), x1 = k === span - 1 ? W : X(k + 0.5);
+    const r = runs[runs.length - 1];
+    if (r && r.lv === lv) r.x1 = x1;
+    else runs.push({ lv, x0, x1, h: (h0 + k) % 24 });
+  }
+  return runs;
 }
 // 1.6.4 線の使用率の色：90% 超で注意（オレンジ）・100% 超で過負荷・120% 超で危険
 export const utilTier = (u) => (u > 1.2 ? 3 : u > 1 ? 2 : u > 0.9 ? 1 : 0);

@@ -124,6 +124,23 @@ export function moneyDay(money) {
   return s;
 }
 
+// ---- 1.15.4 収益（円）と借入れ（デモ・開発者モードの操作だけ。渡された系統だけを変える）----
+export function setYen(G, v) {
+  const y = Math.round(Number(v));
+  if (!Number.isFinite(y)) return false;
+  G.yen = y;
+  return true;
+}
+// 借入れと経営再建を解く：借入れの残り・返す期限・経営再建・赤字の時間を 0 に。収益がマイナスなら 0 に
+export function clearDebt(G) {
+  G.debt = 0;
+  G.loanUntil = 0;
+  G.rebuild = false;
+  G.negHours = 0;
+  if (!(G.yen >= 0)) G.yen = 0;
+}
+export const yenState = (G) => ({ yen: G.yen || 0, debt: G.debt || 0, rebuild: !!G.rebuild, loan: (G.loanUntil || 0) > G.t });
+
 // ---- 事故・出来事をすぐ起こす ----
 // 事故の対象（発電所・線・変電所・町）を選ぶ。故障の事故は、本当に止めて標準の被害を入れる（ふだんの故障と同じ形）
 const LINE_KEYS = { salt: 'coast', gallop: 'snow', lightning: 'thunder', backFlash: 'thunder', arc: null, lineOver: null };

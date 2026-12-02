@@ -552,14 +552,14 @@ button.tile:active { border-color: var(--primary); }
   --gline: #2f6fdf; --gdc: #a8743a; --gcoal: #5a5f68; --ghydro: #2f9bd6;
   --glit: #ffe9a3; --gdark: #4a4e57; --gidle: #f1efe9; --gidleplant: #b9bcc2;
   --gsnow: #e7eef6; --gmount: #cfc9bb; --griver: #9cc7e8;
-  --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26);
+  --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26); --gfnight: rgba(30, 44, 110, .14); --gfmoon: #5b6aa8; --gfsun: #e0a21a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --gline: #7aa6f5; --gdc: #d2a063; --gcoal: #a9aeb7; --ghydro: #63bdec;
     --glit: #c9a43c; --gdark: #15171b; --gidle: #33373e; --gidleplant: #5c616a;
     --gsnow: #39414d; --gmount: #4b4a45; --griver: #3f6c8f;
-    --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32);
+    --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32); --gfnight: rgba(120, 140, 230, .16); --gfmoon: #aab6ec; --gfsun: #f2c14e;
   }
 }
 .gridcard .gchips { display: block; margin-top: 6px; }
@@ -888,7 +888,8 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmi.l { flex-direction: row-reverse; text-align: right; }
 .gmi .gmc { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 2px solid var(--primary); color: var(--primary); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
 .gmi .gmc svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.gmi .gml { min-width: 0; max-width: 84px; font-size: 0.76rem; font-weight: 700; line-height: 1.25; padding: 3px 7px; border-radius: 8px; background: var(--card); box-shadow: 0 1px 5px rgba(0, 0, 0, .2); }
+.gmi.nar .gml { font-size: 0.7rem; padding: 3px 5px; overflow-wrap: anywhere; }
+.gmi .gml { min-width: 0; max-width: var(--lw, 84px);font-size: 0.76rem; font-weight: 700; line-height: 1.25; padding: 3px 7px; border-radius: 8px; background: var(--card); box-shadow: 0 1px 5px rgba(0, 0, 0, .2); }
 .gmi .gml small { display: block; font-size: 0.64rem; font-weight: 600; color: var(--idk); }
 .gmi.on .gmc { background: var(--primary); color: var(--primary-text); }
 .gmi.alert .gmc { border-color: var(--ng); color: var(--ng); }
@@ -1083,6 +1084,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmlab small { font-size: 0.68rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .gmlab small.ok { color: var(--ok); } .gmlab small.warn { color: var(--idk); } .gmlab small.bad { color: var(--ng); }
 .gmini .gmday { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.gmini .gmnight { fill: var(--gfnight); }
 .gmini .gmcap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: .7; }
 .gmini .gmhy { fill: var(--ghydro); opacity: .8; }
 .gmini .gmco { fill: var(--gcoal); opacity: .75; }
@@ -1193,6 +1195,12 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gfkey i.ok { background: var(--ok); opacity: .75; }
 .gfkey i.warn { background: var(--gyel); }
 .gfkey i.ng { background: var(--ng); }
+.gfchart .gfn { fill: var(--gfnight); }
+.gfchart .gftick { stroke: var(--muted); stroke-width: 1; }
+.gfchart .gfmoon path { fill: var(--gfmoon); }
+.gfchart .gfsun circle { fill: var(--gfsun); }
+.gfchart .gfsun path { stroke: var(--gfsun); stroke-width: 1; stroke-linecap: round; fill: none; }
+.gfkey i.night { background: var(--gfnight); outline: 1px solid var(--line); outline-offset: -1px; }
 .gfkey i.hatch { background: repeating-linear-gradient(45deg, var(--muted) 0 2px, transparent 2px 4px); }
 .gfsum { margin: 2px 0; }
 .gfsum.bad { color: var(--ng); font-weight: 700; }

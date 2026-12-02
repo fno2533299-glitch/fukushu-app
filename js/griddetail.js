@@ -49,7 +49,21 @@ function outlookSvg(o) {
   const f = (v) => v.toFixed(1);
   const yv = (v) => top + ch - (v / max) * ch;
   let s = `<defs><pattern id="gfch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.7" height="4" fill="var(--card)" opacity=".8"/></pattern></defs>`;
+  // 1.15.4 昼と夜：棒の後ろに暗い帯（夜＝1・夕と明け＝0.5）。上の端に月（夜の始まり）・太陽（昼の始まり）の印
+  const h0 = hs[0].h, step = o.step || FC_STEP;
+  const runs = Mn.outlookNight(h0, step, n, W);
+  let marks = '';
+  for (const r of runs) {
+    if (r.lv > 0) s += `<rect x="${f(r.x0)}" y="0" width="${f(r.x1 - r.x0)}" height="${top + ch}" class="gfn" opacity="${r.lv}"/>`;
+    if (r.lv === 1) marks += `<g class="gfmoon" transform="translate(${f(Math.min(W - 5, r.x0 + 5))},5)"><path d="M1.6,-3.2 A3.4,3.4 0 1,0 1.6,3.2 A2.6,2.6 0 1,1 1.6,-3.2Z"/></g>`;
+    if (r.lv === 0 && r.x0 > 0) marks += `<g class="gfsun" transform="translate(${f(Math.min(W - 5, r.x0 + 5))},5)"><circle r="1.8"/><path d="M0,-3.6V-2.8M0,3.6V2.8M-3.6,0H-2.8M3.6,0H2.8M-2.5,-2.5L-2,-2M2.5,2.5L2,2M-2.5,2.5L-2,2M2.5,-2.5L2,-2"/></g>`;
+  }
   s += `<line x1="0" y1="${top + ch + 0.5}" x2="${W}" y2="${top + ch + 0.5}" stroke="var(--line)"/>`;
+  // 目盛り：0・6・12・18 時（棒の時刻と一致しなくても、その時刻の位置に）
+  for (const t of Mn.outlookTicks(h0, step, n, W)) {
+    s += `<line x1="${f(t.x)}" y1="${top + ch + 0.5}" x2="${f(t.x)}" y2="${top + ch + 3.5}" class="gftick"/>`;
+    if (t.label) s += `<text x="${f(Math.min(W - 7, t.x))}" y="${H - 2}" class="gfh">${t.h}時</text>`;
+  }
   hs.forEach((x, i) => {
     const x0 = i * bw + bw * 0.12, w = bw * 0.76;
     const tot = x.base + x.add, got = tot - x.short;
@@ -57,9 +71,9 @@ function outlookSvg(o) {
     if (x.short > 0) s += `<rect x="${f(x0)}" y="${f(yv(tot))}" width="${f(w)}" height="${f(Math.max(0.6, (x.short / max) * ch))}" class="gfb ng"/>`;
     if (x.add > 0) s += `<rect x="${f(x0)}" y="${f(yv(tot))}" width="${f(w)}" height="${f(Math.max(0.6, (x.add / max) * ch))}" fill="url(#gfch)"/>`;
     if (x.st === 'ng' && (i === 0 || hs[i - 1].st !== 'ng')) s += `<text x="${f(Math.min(W - 16, Math.max(16, x0 + w / 2)))}" y="${f(Math.max(8, yv(tot) - 2.5))}" class="gfng">足りない</text>`;
-    if (x.h % 6 === 0 || i === 0) s += `<text x="${f(Math.max(8, x0 + w / 2))}" y="${H - 2}" class="gfh${i === 0 ? ' now' : ''}">${i === 0 ? 'いま' : `${x.h}時`}</text>`;
+    if (i === 0) s += `<text x="${f(Math.max(8, x0 + w / 2))}" y="${H - 2}" class="gfh now">いま</text>`;
   });
-  return s;
+  return s + marks;
 }
 export function whyActionsOf(g, town, why, { includeMap = true } = {}) {
   const out = [];
@@ -103,7 +117,7 @@ function capPendingDialog(appId) {
 function outlookBody(g, o, app) {
   const sum = Gm.outlookText(g, o, app);
   const has = o.hours.some((x) => x.add > 0);
-  const label = `次の24時間の需給：${sum.text}`;
+  const label = `次の24時間の需給：${sum.text}。暗い帯は夜（夜は 18〜5 時）`;
   const acts = app && sum.ng && sum.why ? whyActionsOf(g, o.town, sum.why, { includeMap: true }) : [];
   if (app) {
     const appId = o.apps?.[0];
@@ -113,7 +127,7 @@ function outlookBody(g, o, app) {
     }
   }
   return `<svg class="gfchart" viewBox="0 0 240 64" role="img" aria-label="${A.esc(label)}">${outlookSvg(o)}</svg>
-    <p class="small gfkey"><span><i class="ok"></i>届く</span><span><i class="warn"></i>余裕が小さい</span><span><i class="ng"></i>足りない</span>${has ? `<span><i class="hatch"></i>${app ? 'この申し込み' : '保留中の申し込み（受けた場合）'}</span>` : ''}</p>
+    <p class="small gfkey"><span><i class="ok"></i>届く</span><span><i class="warn"></i>余裕が小さい</span><span><i class="ng"></i>足りない</span><span><i class="night"></i>暗い帯＝夜（18〜5時）</span>${has ? `<span><i class="hatch"></i>${app ? 'この申し込み' : '保留中の申し込み（受けた場合）'}</span>` : ''}</p>
     <div class="gfcrow"><p class="small gfsum${sum.ng ? ' bad' : sum.warn ? ' warn' : ''}">${A.esc(sum.text)}</p>${acts.length ? `<div class="gfcact">${whyActionBtnsHtml(acts)}</div>` : ''}</div>`;
 }
 // 計算済みならすぐ描き、まだなら「計算中」を置いて、見えたときに計算する（bindOutlook）

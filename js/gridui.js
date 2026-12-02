@@ -835,6 +835,7 @@ const devSheetLive = () => {
 function devSheet() {
   const g = G(), o = DEV.state.opts, real = learningBase(), lc = learningNow();
   const perfNow = Math.round((o.perf ?? 0) * 100);
+  const ys = Dv.yenState(g); // 1.15.4
   const incs = Object.entries(Gm.INCIDENTS).map(([k, D]) => `<option value="${k}">${A.esc(D.title)}</option>`).join('');
   const evs = Object.entries(Gm.EVENTS).map(([k, E]) => `<option value="${k}">${A.esc(E.name)}（${A.esc(E.text)}）</option>`).join('');
   sheet(
@@ -848,6 +849,11 @@ function devSheet() {
     <h3>コイン</h3>
     <label class="row"><input type="checkbox" data-coins ${o.coins === 'unlimited' ? 'checked' : ''}><span>コイン無制限<small>建てても残高が減らない。外すと、開発者モードだけの残高から引く（本番のコインは使わない）</small></span></label>
     ${o.coins === 'unlimited' ? '' : `<label class="row"><span>開発者モードの残高</span><input type="number" min="0" step="1000" value="${Math.round(o.devCoins)}" data-devcoins class="gnum"></label>`}
+    <h3>収益（円）</h3>
+    <p class="small">いま：残高 ${yen(ys.yen)} ・ 借入れの残り ${ys.debt > 0 ? yen(ys.debt) : 'なし'}${ys.loan ? '（返済中）' : ''} ・ ${ys.rebuild ? '<b class="gng">経営再建中</b>' : '経営再建ではない'}</p>
+    <label class="row"><span>収益の残高（円）</span><input type="number" step="10000" value="${Math.round(ys.yen)}" data-devyen class="gnum"></label>
+    <div class="gseg gwrap"><button class="btn small" data-yenadd="100000">＋10万円</button><button class="btn small" data-yenadd="1000000">＋100万円</button><button class="btn small" data-yenclear ${ys.debt > 0 || ys.loan || ys.rebuild || ys.yen < 0 ? '' : 'disabled'}>借入れと経営再建を解く</button></div>
+    <p class="small">${DEV.demo ? 'デモ' : '開発者'}の系統だけを変えます（本番の系統・記録・コインは変わりません）。マイナスも入れられます（赤字を試す）。</p>
     <h3>学習</h3>
     <label class="row"><input type="checkbox" data-gates ${o.ignoreGates ? 'checked' : ''}><span>学習の条件を無視<small>すべての種類が建てられる（建設の条件・設計図をすべて開く）</small></span></label>
     <label class="row"><input type="checkbox" data-perfon ${o.perf != null ? 'checked' : ''}><span>性能の単元の定着の割合を選ぶ<small>外すと本番の記録の値（熱効率・故障・工期などに効く）</small></span></label>
@@ -891,6 +897,26 @@ function devSheet() {
       });
       $('[data-coins]').onchange = (e) => set(e.target.checked ? { coins: 'unlimited' } : { coins: 'limited', devCoins: o.devCoins || (DEV.demo ? 300000 : A.walletNow().balance) });
       onAll('[data-devcoins]', 'change', (e) => set({ devCoins: Math.max(0, Number(e.target.value) || 0) }));
+      // 1.15.4 収益（円）と借入れ：開発者・デモの系統（G()）だけを変え、その kv にだけ保存する
+      const yenDone = async (msg) => {
+        await save();
+        close();
+        await screen();
+        band(msg);
+        devSheet();
+      };
+      onAll('[data-devyen]', 'change', (e) => {
+        if (!Dv.setYen(G(), e.target.value)) return A.toast('数を入れてください');
+        yenDone(`収益を ${yen(G().yen)}にした`);
+      });
+      onAll('[data-yenadd]', 'click', (e) => {
+        Dv.setYen(G(), G().yen + Number(e.currentTarget.dataset.yenadd));
+        yenDone(`収益を ${yen(G().yen)}にした`);
+      });
+      onAll('[data-yenclear]', 'click', () => {
+        Dv.clearDebt(G());
+        yenDone('借入れと経営再建を解いた');
+      });
       $('[data-gates]').onchange = (e) => set({ ignoreGates: e.target.checked });
       $('[data-perfon]').onchange = (e) => set({ perf: e.target.checked ? o.perf ?? 0.5 : null });
       onAll('[data-perf]', 'input', (e) => ($('[data-perfv]').textContent = `${e.target.value}%`));

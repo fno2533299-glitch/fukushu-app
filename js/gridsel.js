@@ -94,8 +94,9 @@ const boxSize = () => {
 };
 function miBtn(col, i, attr, icon, label, o = {}) {
   const it = col.items[i];
-  const cls = ['gmi', col.side, o.sub && 'sub', o.on && 'on', o.locked && 'locked', o.alert && 'alert'].filter(Boolean).join(' ');
-  return `<button class="${cls}" ${attr} style="left:${Math.round(it.x)}px;top:${Math.round(it.y)}px;width:${it.w}px;--i:${i}"><span class="gmc">${SVGI(icon)}</span><span class="gml">${A.esc(label).replace(/\n/g, '<br>')}${o.tag ? `<small>${A.esc(o.tag)}</small>` : ''}</span></button>`;
+  // 1.15.4：列が多いときは項目ごとに向き（地点をはさんだ反対側の列）と文字の幅（--lw）が変わる
+  const cls = ['gmi', it.side || col.side, o.sub && 'sub', o.on && 'on', o.locked && 'locked', o.alert && 'alert', col.lw < Mn.MENU.labelW && 'nar'].filter(Boolean).join(' ');
+  return `<button class="${cls}" ${attr} style="left:${Math.round(it.x)}px;top:${Math.round(it.y)}px;width:${it.w}px;--i:${i}${col.lw < Mn.MENU.labelW ? `;--lw:${col.lw}px` : ''}"><span class="gmc">${SVGI(icon)}</span><span class="gml">${A.esc(label).replace(/\n/g, '<br>')}${o.tag ? `<small>${A.esc(o.tag)}</small>` : ''}</span></button>`;
 }
 export function drawMenu() {
   const el = document.querySelector('[data-menu]');
@@ -125,7 +126,7 @@ export function drawMenu() {
     const Bp = Mn.placeBranch(M, bi, sub.length, box);
     lines = `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${Bp.from.cx.toFixed(1)}" y2="${Bp.from.cy.toFixed(1)}"/>`
       + Bp.items.map((it) => `<line class="b" x1="${Bp.from.cx.toFixed(1)}" y1="${Bp.from.cy.toFixed(1)}" x2="${it.cx.toFixed(1)}" y2="${it.cy.toFixed(1)}"/>`).join('');
-    html = miBtn({ side: Bp.side, items: [Bp.from] }, 0, `data-mi="${parent.k}"`, MI_ICON[parent.k], `‹ ${parent.label}`, { on: true, alert: parent.alert })
+    html = miBtn({ side: Bp.side, lw: Bp.lw, items: [Bp.from] }, 0, `data-mi="${parent.k}"`, MI_ICON[parent.k], `‹ ${parent.label}`, { on: true, alert: parent.alert })
       + sub.map((c, i) => miBtn(Bp, i, `data-mb="${c.b}"`, typeIcon(c), c.kind === 'cap' ? '進相\nコンデンサ' : c.name, { sub: true, locked: !c.ok, tag: c.tag || (c.ok && c.st?.proto ? '試作' : '') })).join('');
   }
   el.className = `gmenu${U.sel.anim === 'menu' ? ' enter' : U.sel.anim === 'branch' ? ' benter' : ''}`;

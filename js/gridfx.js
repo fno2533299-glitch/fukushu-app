@@ -231,6 +231,12 @@ export function miniHtml(g) {
   const area = (lo, hi) => `M${hs.map((h, i) => `${P(X(i))},${P(Y(hi(h)))}`).join(' L')} L${hs.map((h, i) => `${P(X(hs.length - 1 - i))},${P(Y(lo(hs[hs.length - 1 - i])))}`).join(' L')}Z`;
   const line = (f) => `M${hs.map((h, i) => `${P(X(i))},${P(Y(f(h)))}`).join(' L')}`;
   const days = hs.map((h, i) => (h[0] % 24 === 0 ? `<line x1="${P(X(i))}" x2="${P(X(i))}" y1="0" y2="${H}" class="gmday"/>` : '')).join('');
+  // 1.15.4 昼と夜：記録の時刻ごとの暗さ（nightOf）の帯を後ろに（需給の見込みのグラフと同じ色）
+  const half = W / 46;
+  const night = hs.map((h, i) => {
+    const lv = Mn.nightOf(h[0]);
+    return lv > 0 ? `<rect x="${P(Math.max(0, X(i) - half))}" y="0" width="${P(Math.min(W, X(i) + half) - Math.max(0, X(i) - half))}" height="${H}" class="gmnight" opacity="${lv}"/>` : '';
+  }).join('');
   const last = hs[hs.length - 1];
   // 1.7.4：予備は網ごと。届いていない網があればそれを先に（「予備 100%超」と「一部に届いていない」が同時に出て矛盾して見えないように）。網が2つ以上なら最も少ない網
   const nr = netReserve(g);
@@ -240,7 +246,7 @@ export function miniHtml(g) {
   // 1.6.1 色見本（1行）：需要・届いた量と、いま建っている電源の種類だけ（色は需給のパネルと同じ）
   const has = (f) => g.plants.some((p) => f(Gm.PLANTS[p.type]));
   const key = ['<span><i class="gk-dem"></i>需要</span>', '<span><i class="gk-sv"></i>届いた量</span>', has((D) => !D.coal) ? '<span><i class="gk-hy"></i>水力</span>' : '', has((D) => D.coal && D.ac) ? '<span><i class="gk-co"></i>火力</span>' : '', has((D) => !D.ac) ? '<span><i class="gk-dc"></i>直流火力</span>' : ''].join('');
-  return `<span class="gmplot"><svg class="gmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${days}
+  return `<span class="gmplot"><svg class="gmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${night}${days}
       ${o.cap <= max ? `<line x1="0" x2="${W}" y1="${P(Y(o.cap))}" y2="${P(Y(o.cap))}" class="gmcap"/>` : ''}
       <path d="${area(() => 0, (h) => h[5])}" class="gmhy"/>
       <path d="${area((h) => h[5], (h) => h[5] + h[4])}" class="gmco"/>
