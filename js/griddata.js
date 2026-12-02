@@ -286,6 +286,8 @@ export const GATES = {
   afc: ['power-system-U02', 'power-system-U04', 'control-1-U07', 'control-1-U08'],
   micro: ['telecom-1-U03', 'telecom-1-U04', 'rikugi1-a-U03'],
   hydroTh: ['power-system-U06'], // 1.15.2 水火力協調
+  cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 総合自動給電（1問定着）
+  uc: ['power-system-U06'], // 1.15.3 起動停止計画の腕試し（1問正解）
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -308,8 +310,9 @@ export const PERF = {
   cable: ['transmission-1-U03', 'transmission-1-U04', 'transmission-1-U05'], // 1.14.0 海底ケーブル
   hvdc: ['transmission-1-U11', 'transmission-1-U12'], // 1.14.0 直流送電
   micro: ['telecom-1-U03', 'telecom-1-U04', 'telecom-1-U05', 'rikugi1-a-U01', 'rikugi1-a-U03'], // 1.15.0 マイクロ波（フェージングの起きにくさ）
+  cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 符号の誤りの起きにくさ
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
