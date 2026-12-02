@@ -8,7 +8,7 @@ import {
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlReach } from './gridctrl.js';
-import { applyEconDispatch } from './gridecon.js';
+import { applyEconDispatch, minDownLeft, plantStartCost } from './gridecon.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -472,6 +472,7 @@ function commitNet(G, lc, t, net, fc, o) {
   const accAt = (k) => committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0);
   const online = [];
   const commit = new Map();
+  const started = [];
   for (const p of orderedReady) {
     const D = P(p);
     const cap = capNow(G, p, t, true, lc);
@@ -486,22 +487,30 @@ function commitNet(G, lc, t, net, fc, o) {
         if (bare) wantShort = true;
       }
     }
-    commit.set(p.id, { want, keep, wantShort, keepShort });
-    let on = p.on, onAt = p.onAt;
+    const wasOn = !!p.on, wasStarting = p.onAt != null;
+    const md = !wasOn && !wasStarting ? minDownLeft(p, t) : 0;
+    commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md });
+    let on = p.on, onAt = p.onAt, offAt = p.offAt ?? null;
     if (o.assume) on = true;
-    else if (on && !keep) on = false;
+    else if (on && !keep) (on = false), (offAt = t);
     else if (!on && onAt == null && want) {
-      if (D.start === 0) on = true;
-      else onAt = t + D.start;
+      if (!(md > 0)) {
+        if (D.start === 0) on = true;
+        else onAt = t + D.start;
+      }
     } else if (!on && onAt != null && !keep) onAt = null;
     if (!on && onAt != null && onAt <= t) (on = true), (onAt = null);
-    if (!o.dry) (p.on = on), (p.onAt = on ? null : onAt);
+    if (!o.assume && !wasOn && !wasStarting && (on || onAt != null)) {
+      const sc = plantStartCost(G, lc, p, t);
+      if (sc > 0) started.push({ p, cost: sc });
+    }
+    if (!o.dry) (p.on = on), (p.onAt = on ? null : onAt), (p.offAt = on ? null : offAt);
     if (on || onAt != null) committed.push({ cap, at: on ? t : onAt });
     if (on) online.push(p);
   }
-  for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null);
+  for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null);
   const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
-  return { ready, orderedReady, online, commit, readyCap, reserveCut };
+  return { ready, orderedReady, online, commit, readyCap, reserveCut, started };
 }
 
 function runNet(G, lc, t, net, dem, fc, o) {
@@ -521,6 +530,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.commit = cm.commit;
   res.readyCap = cm.readyCap; // 1.7.4 網ごとの予備力（使える発電機の合計）
   res.reserveCut = cm.reserveCut || 0;
+  res.started = cm.started || [];
   const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
   const fcOut = o.fcOut || 0;
   const fcIn = o.fcIn || 0;
@@ -657,7 +667,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
         // 発電機が保護で外れる → 全域停電。ブラックスタートできる電源があれば6時間、なければ3日で復旧
         const bs = net.plants.some((p) => P(p).bs && plantReady(p, t));
         const until = t + (bs ? 6 : 72);
-        for (const p of net.plants) (p.on = false), (p.onAt = until), (p.hold = until);
+        for (const p of net.plants) (p.on = false), (p.onAt = until), (p.hold = until), (p.offAt = null);
         for (const n of towns) G.black[n] = until;
         res.bs = bs;
       }
@@ -688,7 +698,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
       res.over = true;
       res.x = FREQ.over;
       const last = alive[alive.length - 1];
-      if (!o.dry) (last.p.on = false), (last.p.onAt = null);
+      if (!o.dry) (last.p.on = false), (last.p.onAt = null), (last.p.offAt = null);
       res.tripped.push(last.p.id);
     } else applyAfc(G, lc, t, net, res, alive, out, { cut, reach: o.ctrlReach }); // 1.15.0 AFC（上がる側）
   }
@@ -1229,7 +1239,11 @@ function plantWhy(G, p, r, t) {
   if (p.hold > t) return { k: 'black', h: p.hold - t };
   const c = r?.commit.get(p.id);
   if (p.onAt != null) return { k: 'start', h: Math.max(1, p.onAt - t), res: !!c && !c.wantShort };
-  if (!p.on) return { k: r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999))) ? 'late' : 'enough', h: P(p).start };
+  if (!p.on) {
+    const shortNow = r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999)));
+    if (c?.minDown > 0 && (c.want || c.wantShort || shortNow)) return { k: 'minDown', h: c.minDown };
+    return { k: shortNow ? 'late' : 'enough', h: P(p).start };
+  }
   const out = r?.out.get(p.id) || 0;
   const cap = capNow(G, p, t);
   if (!r || r.load <= 0) return { k: 'noLoad' };
@@ -1403,6 +1417,7 @@ export function plantWhyText(G, p, w) {
     case 'switching': return `両サイクルの切り替え中（出力 0・あと${hh(w.h)}）`;
     case 'black': return `全域停電からの復旧待ち（あと${hh(w.h)}）`;
     case 'start': return `起動中：あと${hh(w.h)}${w.res ? '（予備力の目標のために起動）' : '（このままでは足りなくなるので起動）'}`;
+    case 'minDown': return `止めたばかりで起動できない（あと ${Math.max(1, Math.ceil(w.h))} 時間）`;
     case 'late': return `待機：起動に${hh(w.h)}かかる。起動しても間に合う時刻には足りている見込み`;
     case 'enough': return '待機：ほかの発電所で足りている（または需要がない）';
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;

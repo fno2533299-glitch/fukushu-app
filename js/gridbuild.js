@@ -975,7 +975,7 @@ export function removeDecor(G, id, decorId) {
 }
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
-const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill'];
+const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave'];
 // 直近 7 日の1日あたり（mode '7d'）または昨日（'1d'）。記録がまだない古い保存データでも安全に返す
 export function econSummary(G, mode = '7d') {
   const days = G?.econDays || [];
@@ -983,15 +983,17 @@ export function econSummary(G, mode = '7d') {
   let partial = false;
   if (!list.length && G?.econCur?.h > 0) (list = [G.econCur]), (partial = true);
   const n = list.length;
-  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
+  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
   if (!n) return out;
   for (const d of list) {
     for (const k of ECON_SUM_KEYS) out[k] += d[k] || 0;
     for (const [pid, pv] of Object.entries(d.plants || {})) {
-      const t = (out.plants[pid] ||= { gen: 0, fuel: 0, waste: 0, sold: 0 });
+      const t = (out.plants[pid] ||= { gen: 0, fuel: 0, waste: 0, startCost: 0, starts: 0, sold: 0 });
       t.gen += pv.gen || 0;
       t.fuel += pv.fuel || 0;
       t.waste += pv.waste || 0;
+      t.startCost += pv.startCost || 0;
+      t.starts += pv.starts || 0;
     }
   }
   const div = partial ? 1 : n;
@@ -1006,6 +1008,8 @@ export function econSummary(G, mode = '7d') {
     t.gen /= div;
     t.fuel /= div;
     t.waste /= div;
+    t.startCost /= div;
+    t.starts /= div;
     t.sold = t.gen * soldRatio;
   }
   return out;

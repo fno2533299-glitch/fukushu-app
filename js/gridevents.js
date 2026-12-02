@@ -107,6 +107,7 @@ export function resolveIncident(G, id, correct) {
       if (!correct && x) {
         x.downUntil = G.t + 72;
         x.on = false;
+        x.offAt = null;
         recordRepair(G, repairCost(x));
       }
       ok('問題なく並列できた。', '投入の衝撃で発電機が傷んだ（修理に3日）。');
@@ -310,6 +311,7 @@ export function startEvent(G, lc, key, o = {}) {
         p.downWhy = '高潮';
         p.on = false;
         p.onAt = null;
+        p.offAt = null;
         stopped++;
       }
     }
@@ -976,6 +978,7 @@ function tripHz(G, lc, t, { l, va, vb, ha, hb, side }) {
     big.downUntil = t + 24;
     big.on = false;
     big.onAt = null;
+    big.offAt = null;
     recordRepair(G, cost);
   }
   if (!inc) addReport(G, { title: `${name}が脱調で切れた`, what: `${what}線は切れたまま（線の詳細から入れ直せる）。`, why: OOS_WHY, units: INCIDENTS.outOfStep.units });

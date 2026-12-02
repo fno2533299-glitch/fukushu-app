@@ -39,6 +39,7 @@ export function step(G, lc) {
       p.inspectYr = yearOf(t);
       p.on = false;
       p.onAt = null;
+      p.offAt = null;
       const sn = SEASONS[p.inspectSeason ?? 0];
       note(G, `${nodeOf(G, p.site).name}の原子力が定期検査に入った（${NUC_INSPECT_DAYS}日間）`);
       addReport(G, {
@@ -73,6 +74,7 @@ export function step(G, lc) {
     if (!trip.has(p.id)) continue;
     p.on = false;
     p.onAt = null;
+    p.offAt = null;
     p.downUntil = t + p._fail.dur;
     delete p.downWhy;
     // 発電機の故障の事故（予備力が足りたかどうかで問題が変わる）
@@ -106,6 +108,15 @@ export function step(G, lc) {
       if (ax > aw + 1e-12 || (ax >= aw - 1e-12 && r.load > hzLoad)) (worst = r.x), (last.hz = r.hz), (hzLoad = r.load);
     }
     if (!net.dc && r.K) last.K = Math.max(last.K, r.K);
+    for (const st of r.started || []) {
+      fuel += st.cost;
+      ec.startCost = (ec.startCost || 0) + st.cost;
+      ec.starts = (ec.starts || 0) + 1;
+      const ep = (ec.plants[st.p.id] ||= { gen: 0, fuel: 0, waste: 0, startCost: 0, starts: 0 });
+      ep.fuel += st.cost;
+      ep.startCost = (ep.startCost || 0) + st.cost;
+      ep.starts = (ep.starts || 0) + 1;
+    }
     for (const p of net.plants) {
       const o = r.out.get(p.id) || 0;
       last.plants[p.id] = o;

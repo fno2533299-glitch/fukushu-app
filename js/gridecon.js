@@ -15,6 +15,23 @@ export const PART_WHY = '火力は出力を絞ると、ボイラや補機の損�
 export const MARGINAL_WHY = '受けるかどうかは平均ではなく、その需要のために追加で動く発電機の燃料費（増分）で決める';
 export const ED_UNITS = ['power-system-U05'];
 export const HYDRO_TH_UNITS = ['power-system-U06'];
+export const START_K = 0.25; // ゲームの値：交流火力の起動費＝定格燃料費/h × (start × 0.25)
+export const START_WHY = '火力はボイラやタービンを少しずつ温めてから動かすので、起動のたびに燃料がかかる。止めてすぐは温度の差が大きく、動かせない';
+export const UC_UNITS = ['power-system-U06'];
+
+// 起動費（円）：交流火力（P(p).ac && P(p).coal && start > 0）だけ。直流火力・水力・揚水は 0
+export function plantStartCost(G, lc, p, t = G.t) {
+  const D = P(p);
+  if (!D?.ac || !D?.coal || !(D.start > 0)) return 0;
+  return plantFuelCost(G, lc, p, p.kw, t) * D.start * START_K;
+}
+
+// 最小停止時間の残り（時間）：全火力（dcCoal 含む）で、通常停止 p.offAt から start 時間以内なら残りを返す
+export function minDownLeft(p, t) {
+  const D = P(p);
+  if (!D?.coal || !(D.start > 0) || p.offAt == null) return 0;
+  return t < p.offAt + D.start ? p.offAt + D.start - t : 0;
+}
 
 export const econKOf = (G, lc) => 1 - 0.05 * (lc ? perfNow(G, lc, 'econ') : 0);
 export const partFactor = (x) => (x <= 1e-12 ? 0 : PART.a + PART.b * x + PART.c * x * x);

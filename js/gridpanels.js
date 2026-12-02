@@ -60,7 +60,8 @@ export function runPanel(g, lc) {
       const fk = D.fuel || 'coal';
       const fName = Gm.FUELS[fk]?.name || '石炭';
       const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `（運び代 ${haulShort(g, p.site)}）` : '';
-      const cost = D.coal ? `${fName} 定格で ${(Gm.fuelPrice(g, g.t, p.site, fk) / Gm.plantEff(p, lc, g)).toFixed(1)} 円/kWh${haul}` : '燃料なし';
+      const scStr = D.ac && D.coal && D.start > 0 ? ` ・ 起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : '';
+      const cost = D.coal ? `${fName} 定格で ${(Gm.fuelPrice(g, g.t, p.site, fk) / Gm.plantEff(p, lc, g)).toFixed(1)} 円/kWh${haul}${scStr}` : '燃料なし';
       const tag = Eu.plantRunTagHtml(g, p);
       return `<div class="gitem gplant"><span class="gord"><button class="btn small" data-up="${p.id}" ${i === 0 || !lc.gate.econ ? 'disabled' : ''} aria-label="上へ">▲</button><b>${i + 1}</b><button class="btn small" data-down="${p.id}" ${i === order.length - 1 || !lc.gate.econ ? 'disabled' : ''} aria-label="下へ">▼</button></span>
         <span class="gpl"><b>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b>${tag ? ` ${tag}` : ''}<small>${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${plantState(g, p)} ・ ${cost}${plantWhy(g, p) ? `<br>${A.esc(plantWhy(g, p))}` : ''}</small>
@@ -289,6 +290,11 @@ function econSummaryHtml(g, lc) {
   <p class="small gekey"><span><i class="gs-rev"></i>売電 ${yen(s.rev)}</span><span><i class="gs-fuel"></i>燃料 ${yen(s.fuel)}</span><span><i class="gs-maint"></i>保守 ${yen(s.maint)}</span><span><i class="gs-rep"></i>修理 ${yen(s.repair)}</span><span><i class="gs-loan"></i>返済 ${yen(s.loan)}</span></p>
   ${s.reward > 0.5 ? `<p class="small">ミッションのご褒美（棒には含めない）：+${yen(s.reward)}/日</p>` : ''}`;
   const perKwh = `<p class="small geunit">売れた 1 kWh あたり：売電 <b>${s.revPerKwh.toFixed(1)} 円</b>・燃料費 <b>${s.fuelPerKwh.toFixed(1)} 円</b>（損失と捨てた分を含む）</p>${tariffLineHtml(g)}`;
+  const hasAcTh = g.plants.some((p) => Gm.PLANTS[p.type].ac && Gm.PLANTS[p.type].coal);
+  const startsTxt = s.starts >= 1 ? (econTab === '1d' || s.partial ? Math.round(s.starts) : s.starts.toFixed(1).replace(/\.0$/, '')) : s.starts > 0 ? s.starts.toFixed(1) : '0';
+  const startRow = (s.startCost > 0.5 || hasAcTh)
+    ? `<div class="gedsave"><p class="small">起動費 <b>${yen(s.startCost)}</b>（${startsTxt}回）<small>${A.esc(Gm.START_WHY)}</small></p>${unitButtons(Gm.UC_UNITS)}</div>`
+    : '';
   // 5.2 発電所ごとの行
   const pRows = g.plants
     .map((p) => {
@@ -308,6 +314,7 @@ function econSummaryHtml(g, lc) {
     ${pBar}
     ${mBars}
     ${perKwh}
+    ${startRow}
     ${Eu.econSaveHtml(g)}
     ${pRows ? `<h4>発電所ごとの燃料費・捨てた分</h4>${pRows}` : ''}
   </div>`;

@@ -269,6 +269,9 @@ export function plantDetailEconHtml(g, lc, p) {
       ? `効率 定格 ${(eff0 * 100).toFixed(1)}%・いま ${(effNow * 100).toFixed(1)}%（出力 ${Math.round(x * 100)}%）`
       : `効率 定格 ${(eff0 * 100).toFixed(1)}%（出力 0%）`;
     html += `<p class="small">${effLine} ・ 燃料費（${fName}）定格で ${cost.toFixed(1)} 円/kWh${haul}（定着で最大 ${(D.eff[1] * 100).toFixed(0)}%）</p>`;
+    if (D.start > 0) {
+      html += `<p class="small">起動 ${D.start}時間${D.ac ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : ''}・止めたら ${D.start}時間は起動できない</p>`;
+    }
     if (out > 1e-6 && x < 0.5) {
       html += `<p class="small gconv">${A.esc(Gm.PART_WHY)}</p>${unitButtons(Gm.ED_UNITS)}`;
     }
