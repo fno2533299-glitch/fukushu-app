@@ -198,7 +198,7 @@ export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (q.newHz) addReport(G, { title: `周波数を ${q.freq} Hz に決めた`, what: `${nodeOf(G, spec.site).name}の交流の網は、これから ${q.freq} Hz で動く。周波数の違う網と交流の線でつなぐと、脱調して切れる（網が分かれたり、つながったりしても、発電機の周波数は変わらない）。`, units: [] });
   G.plants.push(p);
@@ -975,7 +975,7 @@ export function removeDecor(G, id, decorId) {
 }
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
-const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward'];
+const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill'];
 // 直近 7 日の1日あたり（mode '7d'）または昨日（'1d'）。記録がまだない古い保存データでも安全に返す
 export function econSummary(G, mode = '7d') {
   const days = G?.econDays || [];
@@ -983,7 +983,7 @@ export function econSummary(G, mode = '7d') {
   let partial = false;
   if (!list.length && G?.econCur?.h > 0) (list = [G.econCur]), (partial = true);
   const n = list.length;
-  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
+  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
   if (!n) return out;
   for (const d of list) {
     for (const k of ECON_SUM_KEYS) out[k] += d[k] || 0;

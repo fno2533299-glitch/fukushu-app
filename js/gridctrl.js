@@ -15,10 +15,10 @@ export const CTRL_STAGES = [
   { n: 1, name: '給電所（電話・電力線搬送）', era: 3, gates: ['ctrl'], k: 14, days: 7, what: 'つながった発電所・線・変圧器の故障の停止時間 −20%（知らせが早く届く）' },
   { n: 2, name: '遠方監視制御', era: 5, gates: ['tele'], k: 28, days: 14, what: 'つながった水力（流れ込み・調整池式・ダム・揚水）の保守費 −30%（無人で動かせる）' },
   { n: 3, name: 'AFC（自動周波数調整）', era: 6, gates: ['afc'], master: true, k: 56, days: 21, what: 'つながった調整池式・ダムが、需要の読み違いで出た周波数のずれを受け持って 0 に戻す' },
-  { n: 4, name: '経済運用計算機', era: 6, future: true },
+  { n: 4, name: '経済運用計算機', era: 6, gates: ['econ'], k: 112, days: 28, what: 'つながった火力を等増分燃料費で配分できる（給電の切り替え）' },
   { n: 5, name: '総合自動給電', era: 6, future: true },
 ];
-export const CTRL_MAX = 3; // この版で上げられる段
+export const CTRL_MAX = 4; // この版で上げられる段
 export const CTRL_DUR_K = 0.8; // 段 1：つながった設備の故障の停止時間
 export const CTRL_HYDRO_MAINT_K = 0.7; // 段 2：つながった水力の保守費
 export const HYDRO_TYPES = ['ror', 'pond', 'dam', 'pumped'];
@@ -56,7 +56,7 @@ export function quoteCtrl(G, lc, { town }) {
 export function buildCtrl(G, lc, spec) {
   const q = quoteCtrl(G, lc, spec);
   if (!q.ok) return q;
-  G.ctrl = { id: `K${G.nextId++}`, site: spec.town, cost: q.base, builtAt: G.t, readyAt: G.t + q.hours, stage: 0, doing: null, done: false };
+  G.ctrl = { id: `K${G.nextId++}`, site: spec.town, cost: q.base, builtAt: G.t, readyAt: G.t + q.hours, stage: 0, doing: null, done: false, dispatch: 'prio', hydroCo: false, gamma: null };
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, ctrl: G.ctrl };
 }
@@ -105,7 +105,7 @@ export function ctrlFinish(G, t) {
     title: `給電指令所：段 ${c.stage}「${S.name}」`,
     what: `${S.what}。効くのは、指令所と回線（電力線搬送・マイクロ波）でつながった設備だけ。`,
     ...(c.stage === 3 ? { why: AFC_WHY } : {}),
-    units: c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
+    units: c.stage === 4 ? ['power-system-U05', 'power-system-U06'] : c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
     ok: true,
   });
 }

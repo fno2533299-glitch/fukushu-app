@@ -1129,6 +1129,9 @@ export function missionHour(G, last, bad) {
     d.afcH = (d.afcH || 0) + 1;
     if (last.afcBad) d.afcBad = true;
   }
+  // 1.15.2 M32：その日のすべての時間で dispatch === 'econ' かつ対象の火力が 2 台以上
+  if (G.ctrl?.dispatch !== 'econ') d.edOff = true;
+  if ((last.nets || []).some((n) => n.ed && n.ed.n >= 2)) d.ed2 = true;
   if (!missionDone(G, 'M28')) {
     const up = new Map();
     const find = (v) => {
@@ -1177,6 +1180,7 @@ function missionDaily(G) {
     if (day.carrierLink) G.carrierLinkDays = (G.carrierLinkDays || 0) + 1;
     if (day.microLink) G.microLinkDays = (G.microLinkDays || 0) + 1;
     G.afcStreak = (day.afcH || 0) >= AFC_DAY_H && !day.afcBad ? (G.afcStreak || 0) + 1 : 0;
+    if (!day.edOff && day.ed2) G.edDays = (G.edDays || 0) + 1;
   }
   // 石油危機の終了チェック（M20：危機の間に負荷遮断・全域停電なし）
   for (const oe of G.events) {
@@ -1382,6 +1386,9 @@ export function missionCheck(G, m, day) {
     case 'afcWeek':
       // 1.15.0 M31：AFC を受け持つ発電所があり、その網で品質の低下のなかった日が 7 日続く
       return (G.afcStreak || 0) >= (c.days || 7) ? { info: { days: G.afcStreak } } : null;
+    case 'edDays':
+      // 1.15.2 M32：経済負荷配分で、対象の火力が 2 台以上の日（その日のすべての時間で dispatch === 'econ'）が 30 日
+      return (G.edDays || 0) >= (c.days || 30) ? { info: { days: G.edDays } } : null;
     default:
       return null;
   }
@@ -1514,6 +1521,11 @@ export function missionProgress(G, m) {
     case 'afcWeek':
       if (!((G.ctrl?.stage || 0) >= 3)) return '指令所を段 3「AFC」に改造する';
       return `AFC の網で周波数の品質を守った日 ${G.afcStreak || 0} / ${c.days || 7} 日（続けて）`;
+    case 'edDays':
+      if (!G.ctrl) return '給電指令所 0 / 1（変電所のある町に建てる）';
+      if (!((G.ctrl.stage || 0) >= 4)) return G.ctrl.readyAt > G.t ? '給電指令所は工事中' : '指令所を段 4「経済運用計算機」に改造する';
+      if (G.ctrl.dispatch !== 'econ') return '運転のパネルで給電を「経済負荷配分」に切り替える';
+      return `経済負荷配分（対象の火力 2 台以上） ${G.edDays || 0} / ${c.days || 30} 日`;
     default:
       return '';
   }

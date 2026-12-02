@@ -16,6 +16,7 @@ import {
 } from './gridevents.js';
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
+import { plantFuelCost, recordEconStep } from './gridecon.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -91,7 +92,6 @@ export function step(G, lc) {
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
   const gen = { dc: 0, coal: 0, hydro: 0 };
   const ec = (G.econCur ||= newEconDay());
-  const econK = 1 - 0.05 * perfNow(G, lc, 'econ');
   for (const r of sol.results) {
     const net = r.net;
     const bad = !net.dc && Math.abs(r.x) > FREQ.ok;
@@ -109,7 +109,7 @@ export function step(G, lc) {
     for (const p of net.plants) {
       const o = r.out.get(p.id) || 0;
       last.plants[p.id] = o;
-      const pf = P(p).coal ? (o / plantEff(p, lc, G)) * fuelPrice(G, t, p.site, P(p).fuel || 'coal') * econK : 0; // 捨てた分（最低出力のための余り）も燃料は使う（1.10.1 運び代の倍率・1.11.0 燃料ごと）
+      const pf = plantFuelCost(G, lc, p, o, t); // 1.15.2 部分負荷の効率（捨てた分も燃料は使う。直流火力・原子力も同じ式）
       fuel += pf;
       const pw = r.plantWaste?.get(p.id) || 0;
       if (o > 0 || pf > 0 || pw > 0) {
@@ -134,8 +134,19 @@ export function step(G, lc) {
         yg.hydro = (yg.hydro || 0) + o;
         if (p.type === 'pumped') yg.pumped = (yg.pumped || 0) + o;
       }
-      if (p.type === 'pond') p.store = Math.max(0, Math.min(p.kw * POND_HOURS, p.store + p.kw * flowFactor(G, t) * (POND_HOURS / 24) - o));
-      else if (p.type === 'dam') p.store = Math.max(0, Math.min(p.kw * DAM_HOURS, p.store + p.kw * flowFactor(G, t) * 0.4 - o));
+      if (p.type === 'pond') {
+        const maxS = p.kw * POND_HOURS;
+        const raw = p.store + p.kw * flowFactor(G, t) * (POND_HOURS / 24) - o;
+        const sp = Math.max(0, raw - maxS);
+        if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
+        p.store = Math.max(0, Math.min(maxS, raw));
+      } else if (p.type === 'dam') {
+        const maxS = p.kw * DAM_HOURS;
+        const raw = p.store + p.kw * flowFactor(G, t) * 0.4 - o;
+        const sp = Math.max(0, raw - maxS);
+        if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
+        p.store = Math.max(0, Math.min(maxS, raw));
+      }
       else if (p.type === 'pumped') {
         const pumpIn = r.pump?.get(p.id) || 0;
         const eff = pumpedEff(p, lc, G);
@@ -264,6 +275,7 @@ export function step(G, lc) {
     }
   }
   if (sol.hvdcLoss > 0) loss += sol.hvdcLoss;
+  recordEconStep(G, lc, t, sol, ec);
   let rev = 0, demand = 0, served = 0;
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
   for (const [n, d] of sol.dem) {

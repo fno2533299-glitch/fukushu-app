@@ -7,7 +7,8 @@ import {
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
-import { applyAfc } from './gridctrl.js';
+import { applyAfc, ctrlReach } from './gridctrl.js';
+import { applyEconDispatch } from './gridecon.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -395,7 +396,7 @@ export function lineLoss(kind, km, n, p, q = 0, runKv = null) {
 const feederLoss = (p, out) => (P(p).ac ? 0 : lineLoss('dc200', 0.3, Math.ceil(p.kw / LINES.dc200.cap), out));
 
 // 給電：運転中の発電機に、優先順位の順に割り振る。最低出力を先に確保し、余りは捨てる（waste）
-function dispatch(units, need) {
+export function dispatch(units, need) {
   const out = new Map();
   let rest = need;
   for (const u of units) {
@@ -608,10 +609,13 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const F_eff = Math.max(0, F + (o.fcPlanDelta || 0) + (o.fcHelpOut || 0));
   const A_eff = Math.max(0, A + fcOut - fcIn);
   let plan = dispatch(units, F_eff);
+  applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   const scale = F_eff > 0 ? A_eff / F_eff : 1;
   const all1 = () => 1;
   const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), all1).loss;
   plan = dispatch(units, F_eff + est / Math.max(scale * scale, 1e-9));
+  const ed = applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
+  if (ed) (res.lambda = ed.lambda), (res.ed = ed);
 
   // 実際：この時間に止まった発電機（o.trip）を外し、実際の需要との差をガバナが受ける
   const alive = units.filter((u) => !o.trip?.has(u.p.id));
@@ -760,6 +764,8 @@ function convAvgEff(G, town, t, lc) {
   return { cap, eff: cap > 0 ? w / cap : 0.9 };
 }
 export function solve(G, lc, t, o = {}) {
+  const reach = o.ctrlReach !== undefined ? o.ctrlReach : ctrlReach(G, t);
+  if (o.ctrlReach === undefined) o = { ...o, ctrlReach: reach };
   const fcCache = new Map();
   const fcTownSplit = (tt) => {
     if (!fcCache.has(tt)) {
@@ -1342,7 +1348,7 @@ export function explainStep(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
   if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });

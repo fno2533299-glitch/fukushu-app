@@ -19,6 +19,7 @@ import {
 import { drawDetail, goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, sheet, stateOf, unitButtons } from './gridsel.js';
 import { outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
 import { incidentScreen, startTutorial, tutEv } from './gridquiz.js';
+import * as Eu from './grideconui.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
 let econTab = '7d'; // 1.10.2 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
@@ -59,9 +60,10 @@ export function runPanel(g, lc) {
       const fk = D.fuel || 'coal';
       const fName = Gm.FUELS[fk]?.name || '石炭';
       const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `（運び代 ${haulShort(g, p.site)}）` : '';
-      const cost = D.coal ? `${fName} ${(Gm.fuelPrice(g, g.t, p.site, fk) / Gm.plantEff(p, lc, g)).toFixed(1)} 円/kWh${haul}` : '燃料なし';
+      const cost = D.coal ? `${fName} 定格で ${(Gm.fuelPrice(g, g.t, p.site, fk) / Gm.plantEff(p, lc, g)).toFixed(1)} 円/kWh${haul}` : '燃料なし';
+      const tag = Eu.plantRunTagHtml(g, p);
       return `<div class="gitem gplant"><span class="gord"><button class="btn small" data-up="${p.id}" ${i === 0 || !lc.gate.econ ? 'disabled' : ''} aria-label="上へ">▲</button><b>${i + 1}</b><button class="btn small" data-down="${p.id}" ${i === order.length - 1 || !lc.gate.econ ? 'disabled' : ''} aria-label="下へ">▼</button></span>
-        <span class="gpl"><b>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b><small>${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${plantState(g, p)} ・ ${cost}${plantWhy(g, p) ? `<br>${A.esc(plantWhy(g, p))}` : ''}</small>
+        <span class="gpl"><b>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b>${tag ? ` ${tag}` : ''}<small>${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${plantState(g, p)} ・ ${cost}${plantWhy(g, p) ? `<br>${A.esc(plantWhy(g, p))}` : ''}</small>
         <span><button class="btn small" data-idle="${p.id}">${p.idle ? '休止をやめる' : '休止する'}</button><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></span></div>`;
     })
     .join('');
@@ -80,6 +82,7 @@ export function runPanel(g, lc) {
   return {
     title: '運転',
     html: `${oilShockOn ? `<div class="gev"><p class="gevrow">${pic('oilShock', 'mini')}<span><b>石油危機が起きている</b><small>${Gm.OILSHOCK_HINT}。</small></span></p>${unitButtons(Gm.OILSHOCK_UNITS)}</div>` : ''}
+      ${Eu.runDispatchHtml(g, lc)}
       <h3>給電の優先順位</h3>
       <p class="small">番号の小さい順に使います。${lc.gate.econ ? '▲▼で並べ替え（燃料の安い順にすると得）' : '並べ替えは、電力系統工学「等増分燃料費」を1問正解すると使えます'}。直流の火力は、つないだ町の需要だけを先にまかないます。</p>
       ${tariffLineHtml(g)}
@@ -99,7 +102,9 @@ export function runPanel(g, lc) {
       <p class="small">燃料費（円/kWh）＝値段 ÷ 熱効率。熱効率は、火力発電の単元の定着で上がる</p>
       <p class="small">石炭の運び代（日本列島）：炭田のそば ×0.70、海沿い ×0.95 まで、内陸は遠いほど高い（最大 ×1.4）。重油はタンカーで直接（×1.0）</p>
       ${unitButtons(['power-system-U05', 'power-system-U06'])}`,
-    bind: ({ $, onAll, g: gg }) => {
+    bind: (ctx) => {
+      const { $, onAll, g: gg } = ctx;
+      Eu.bindRunDispatch(ctx);
       const move = async (id, d) => {
         const i = gg.priority.indexOf(id);
         if (i < 0 || i + d < 0 || i + d >= gg.priority.length) return;
@@ -303,6 +308,7 @@ function econSummaryHtml(g, lc) {
     ${pBar}
     ${mBars}
     ${perKwh}
+    ${Eu.econSaveHtml(g)}
     ${pRows ? `<h4>発電所ごとの燃料費・捨てた分</h4>${pRows}` : ''}
   </div>`;
 }
@@ -369,6 +375,7 @@ export function listPanel(g, lc) {
       const warn = [!p.reach ? (p.tramWhy ? Gm.whyText(g, p.tramWhy) : p.net ? '今の設備では電気が足りない（受けると停電する）' : '電気が届く道がない（線・変電所がつながっていない）') : '', p.reach && p.margin < g.reserve ? `供給の余裕が小さい（${pct(p.margin)}）` : '', p.line > 1 ? `線の使用率 ${pct(p.line)}` : '', p.sub > 1 ? `変圧器の使用率 ${pct(p.sub)}` : '', p.conv > 1 ? `変換所の使用率 ${pct(p.conv)}` : ''].filter(Boolean);
       return `<div class="gitem" data-appcard="${a.id}"><p class="spread gapphead"><span class="gappname">${pic(`load_${a.type}`, 'mini gapppic')}<b>${A.esc(n.name)}：${Gm.LOADS[a.type].name} ${kw(a.kw)}</b></span><small>${Gm.LOADS[a.type].rate} 円/kWh</small></p>
         <p class="small">売値 ${Gm.LOADS[a.type].rate} 円/kWh（${Gm.LOADS[a.type].name}）${a.type === 'tram' ? ' ・ 直流 600 V（変換所が要る）' : ''}・いまの燃料費は売れた 1 kWh あたり ${fuelPerKwhNow}</p>
+        ${Eu.appMarginalHtml(g, lc, a.id)}
         <p class="small">受けたときの見込み（${p.hour}時ごろのピーク）：供給の余裕 ${pct(p.margin)} ・ 線の使用率 最大 ${pct(p.line)}${p.sub ? ` ・ 変圧器 ${pct(p.sub)}` : ''}${p.conv ? ` ・ 変換所 ${pct(p.conv)}` : ''}${Gm.LOADS[a.type].pf < 1 ? ' ・ 力率 0.75（受けたあと、町の建設から進相コンデンサで直せる）' : ''}</p>
         ${warn.length ? `<p class="warn small">${warn.join(' ・ ')}</p>` : ''}
         ${outlookHtml(g, lc, a.town, [a.id], true)}

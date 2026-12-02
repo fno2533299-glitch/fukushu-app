@@ -160,7 +160,9 @@ export const SOURCES = [
   ['S44', '東京電力 電気の史料館「鬼怒川線鉄塔」（1.15.0。鬼怒川線 下滝〜尾久 66 kV・2回線・124 km、1918年 世界最初の電力線搬送電話の実験）', 'https://www.tepco.co.jp/shiryokan/floor/kinu-j.html'],
   ['S45', '電気学会「でんきの礎」第12回（1.15.0。1953年3月 東北電力 仙台〜会津若松 マイクロ波の保安通信 2 GHz 帯・144 km・23回線、無人中継所 3 か所は国内初）', 'https://www.iee.jp/file/foundation/data05/ishi12.pdf'],
   ['S46', '『日立評論』1954年10月（1.15.0。四国電力 松尾川第一・第二発電所の AFC、1954年3月 営業運転、本邦最初の製品）', 'https://www.hitachihyoron.com/jp/pdf/1954/10/1954_10_03.pdf'],
-  ['S47', '中部電力『中部電力70年史』（1.15.0。1957年2月 平岡水力に AFC）', 'https://www.chuden.co.jp/resource/corporate/company/history/70yearshistory_02.pdf'],
+  ['S47', '中部電力『中部電力70年史』（1.15.0。1957年2月 平岡水力に AFC。1.15.2。1960年度 自動給電装置の運用開始）', 'https://www.chuden.co.jp/resource/corporate/company/history/70yearshistory_02.pdf'],
+  ['S48', '渋沢社史データベース 中国電力の年表（1.15.2。1960年2月 中央給電指令所に経済運用計算機）', 'https://shashi.shibusawa.or.jp/details_nenpyo.php?sid=13680&query=&class=&d=all&page=16'],
+  ['S49', '情報処理学会 コンピュータ博物館「三浦武雄」（1.15.2。1962年 関西電力と共同研究の経済負荷配分用の大型ハイブリッド計算機完成）', 'https://museum.ipsj.or.jp/pioneer/miura.html'],
   ['G1', 'Gemini の調査（1回目、2026-11-15）。出典を Claude が確かめていない行は「未確認」', ''],
   ['G2', 'Gemini の調査（2回目、2026-11-16）。出典を Claude が確かめていない行は「未確認」', ''],
 ];

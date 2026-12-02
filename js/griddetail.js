@@ -16,9 +16,10 @@ import {
   circuitDialog, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay, plantState,
   plantWhy, sheet, stateOf, typeStatus, unitButtons, up500Dialog, whyHtml,
 } from './gridsel.js';
-import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf, plantFuelText } from './gridpanels.js';
+import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf } from './gridpanels.js';
 import { T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
+import * as Eu from './grideconui.js';
 
 // 1.7.4 町に、どこから届いているか（直流・交流・届いていない）
 // ---- 1.8.1 町の次の24時間の需給（申し込みのカード・町の詳細）----
@@ -269,7 +270,7 @@ export function nodePanel(g, lc, id) {
   const plantRows = plants.length ? plants.map((p) => {
     const D = Gm.PLANTS[p.type];
     const ps = ecNode.plants?.[p.id];
-    const fuelLine = D.coal ? `<p class="small">${plantFuelText(g, lc, p)}</p>${unitButtons(perfUnitsOf(lc, D.perf))}` : '';
+    const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">最低出力で捨てた分 ${kwh(ps.waste)}/日</p>` : '';
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`

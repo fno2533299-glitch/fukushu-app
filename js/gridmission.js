@@ -16,6 +16,7 @@
 //   { kind: 'carrierLink', days }                  1.15.0 指令所（段 1 以上）と発電所 1 か所以上が、電力線搬送だけでつながった日が days 日
 //   { kind: 'microLink', days }                    1.15.0 長さ 100 km 以上のマイクロ波の回線を通って、指令所と発電所がつながった日が days 日
 //   { kind: 'afcWeek', days }                      1.15.0 AFC を受け持つ発電所があり、その網で品質の低下（±0.2 Hz 超）のなかった日が days 日続く
+//   { kind: 'edDays', days }                       1.15.2 経済負荷配分で、対象の火力が 2 台以上の日が days 日
 import * as J from './gridjapan.js';
 
 export const MISSIONS = [
@@ -240,6 +241,14 @@ export const MISSIONS = [
     hint: 'AFC は調整池式かダムが受け持つ。回線がないと届かない',
     year: 1954, short: 'AFC の営業運転（松尾川・平岡）', text: '1954年3月、四国電力の松尾川第一・第二発電所で AFC が営業運転に入った（日立は「本邦におけるこの種装置の最初の製品」と書く）。1957年2月には中部電力が平岡水力に置いた',
     src: 'S46・S47', conf: true,
+  },
+  // ---- 1.15.2 経済負荷配分と水火力協調（E5）。出典 S47〜S49 ----
+  {
+    id: 'M32', era: 6, name: '計算機で給電する', goal: '経済負荷配分で、対象の火力が 2 台以上の日を 30 日つくる',
+    cond: { kind: 'edDays', days: 30 }, units: ['power-system-U05', 'digital-U13'],
+    hint: '指令所を段 4 にし、火力を 2 台以上、回線でつなぐ',
+    year: 1960, short: '経済運用計算機・自動給電装置', text: '1960年度に中部電力が「他電力会社にさきがけて」自動給電装置の運用を始め、1960年2月には中国電力が中央給電指令所に経済運用計算機を置いた。1962年には関西電力と共同研究の、経済負荷配分用の大型ハイブリッド計算機が完成した',
+    src: 'S47・S48・S49', conf: true,
   },
 ];
 export const missionOf = (id) => MISSIONS.find((m) => m.id === id) || null;

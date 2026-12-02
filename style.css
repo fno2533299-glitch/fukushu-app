@@ -1594,3 +1594,22 @@ details.imp-row > summary { cursor: pointer; }
 .gctrlrows .row { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
 .gctrlrows .row.now b { color: var(--primary); }
 .gctrlrows .row small { display: block; color: var(--muted); }
+/* 1.15.2 経済負荷配分・水火力協調 */
+.gedbox { margin: 8px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 75%, transparent); }
+.gedbox h4 { margin: 0 0 4px; font-size: 0.92rem; }
+.gedbox input[type=range] { flex: 1; min-width: 120px; min-height: 44px; accent-color: var(--primary); }
+.gdispatchseg { margin-bottom: 6px; }
+.gdispatchseg .btn { min-height: 44px; }
+.gedbox .gseg .btn { min-height: 44px; }
+.gedchart { display: block; width: 100%; height: auto; margin: 4px 0; overflow: visible; }
+.gedax { font-size: 9px; fill: var(--muted); }
+.gedlam { font-size: 9.5px; font-weight: 700; fill: var(--ng); }
+.gedgam { font-size: 9.5px; font-weight: 700; fill: var(--primary); }
+.gedleg { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+.gedleg span { display: inline-flex; align-items: center; gap: 4px; }
+.gedleg i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; flex: none; }
+.gedsave { margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.gedsave p { margin: 2px 0; }
+.gedsave small { display: block; color: var(--muted); }
+.gappmc { margin: 4px 0 2px; }
+.gappmwhy { margin: 0 0 4px; color: var(--muted); font-size: 0.78rem; }

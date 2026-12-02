@@ -44,7 +44,8 @@ export function ctrlPanel(g, lc) {
     else if (isNext) right = `${A.esc(q.why || '')}${q.cost ? `（${yen(q.cost)} ・ ${s.days}日）` : ''}`;
     else right = `${ERA_NAME(s.era)}〜`;
     const units = isNext && !q.ok && q.gates ? unitButtons(stageUnits(lc, s)) : '';
-    return `<div class="row${n === stage ? ' now' : ''}"><span><b>段 ${n}「${A.esc(s.name)}」</b>${s.what ? `<small>${A.esc(s.what)}</small>` : ''}${units}</span><small>${right}</small></div>`;
+    const hist = n === 4 && Gm.modeOf(g) === 'history' ? '<small class="gfact">史実：1960〜1962年</small>' : '';
+    return `<div class="row${n === stage ? ' now' : ''}"><span><b>段 ${n}「${A.esc(s.name)}」</b>${s.what ? `<small>${A.esc(s.what)}</small>` : ''}${hist}${units}</span><small>${right}</small></div>`;
   }).join('');
   const stageBtn = !building && !c.doing && q.ok ? `<button class="btn primary gwide" data-ctrlstage>段 ${q.stage}「${A.esc(S[q.stage].name)}」に改造する（${yen(q.cost)}・${S[q.stage].days}日）</button>` : '';
   // つながった発電所
@@ -204,7 +205,7 @@ export function ctrlBuildCard(g, lc, { costRowHtml }) {
     price: q.ok ? costRowHtml(q) : whyHtml(q),
     notes: '',
     perf: `<p class="small">系統に 1 か所。完成すると段 0（建物だけ）。収益（円）で段を上げると、<b>回線（電力線搬送・マイクロ波）でつながった設備にだけ</b>効く。</p>
-      <p class="small">段 1「給電所」：故障の停止時間 −20% ・ 段 2「遠方監視制御」（戦後復興〜）：水力の保守費 −30% ・ 段 3「AFC」（高度成長〜）：調整池式・ダムが周波数のずれを 0 に戻す。</p>
+      <p class="small">段 1「給電所」：故障の停止時間 −20% ・ 段 2「遠方監視制御」（戦後復興〜）：水力の保守費 −30% ・ 段 3「AFC」（高度成長〜）：調整池式・ダムが周波数のずれを 0 に戻す ・ 段 4「経済運用計算機」（高度成長〜）：等増分燃料費で配分・水火力協調。</p>
       <p class="small">指令所には非常用の電源があるので、町が停電しても止まらない。保守費は 1 日に建設費の 0.08%（ほかの設備と同じ）。</p>`,
     what: '給電指令所',
     doBuild: () => Gm.buildCtrl(g, lc, { town: U.B.town }),

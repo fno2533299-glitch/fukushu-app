@@ -323,6 +323,12 @@ export function actText(g, kind, x = {}) {
       return `点検の方針を「${MAINT[x.value]}」にした`;
     case 'priority':
       return `給電の優先順位を変えた（1番目：${x.first ? `${nodeName(g, x.first.site)}の${plantText(x.first)}` : 'なし'}）`;
+    case 'dispatch':
+      return x.value === 'econ' ? '給電を「経済負荷配分」に切り替えた' : '給電を「優先順位」に切り替えた';
+    case 'hydroCo':
+      return x.value ? `水火力協調を入れた（γ ＝ ${Number(x.gamma ?? 0).toFixed(1)} 円/kWh）` : '水火力協調を切った';
+    case 'gamma':
+      return `水火力協調の γ を ${Number(x.value ?? 0).toFixed(1)} 円/kWh にした`;
     case 'idle':
       return `${nodeName(g, x.site)}の${plantText(x)}を${x.idle ? '休止した' : '動かせるようにした'}`;
     case 'hz':
