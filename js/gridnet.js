@@ -502,9 +502,10 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
       want = planOn;
       if (!planOn && D.start > 0) {
         const tf = t + D.start;
-        if (Math.floor(tf / 24) === ucPlan.day && row[Math.floor((tf % 24) / 2)]) want = true;
+        if (!p.on && Math.floor(tf / 24) === ucPlan.day && row[Math.floor((tf % 24) / 2)]) (want = true), (keep = true);
+        if (!p.on && p.onAt != null && Math.floor(p.onAt / 24) === ucPlan.day && row[Math.floor((p.onAt % 24) / 2)]) keep = true;
       }
-      if (!planOn) ucPlannedOff.push({ p, D, cap });
+      if (!planOn) ucPlannedOff.push({ p, D, cap, wasOn: !!p.on, wasStarting: p.onAt != null, prevOnAt: p.onAt });
     } else {
       for (let k = 0; k <= D.start + 4; k++) {
         if (need(k) <= accAt(k) + 1e-9) continue;
@@ -522,6 +523,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
           want = true;
           keep = true;
         }
+        if (!p.on && p.onAt != null && Math.floor(p.onAt / 24) === ucPlan.day && row[Math.floor((p.onAt % 24) / 2)]) keep = true;
       }
       const wasOn = !!p.on, wasStarting = p.onAt != null;
       if (wasOn && !keep && !o.assume && stage5 && isEdThermal(p) && ctrlLinked5(G, 'plant', p, o.ctrlReach)) {
@@ -574,10 +576,11 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     if (on || onAt != null) addCommitted(p, cap, on ? t : onAt);
     if (on) online.push(p);
   }
-  // 腕試し採用日：実際の需要で足りなくなる時間は、計画で停止にしていた火力も今の決め方で足す
+  // 腕試し採用日：実際の需要で足りなくなる時間は、計画で停止にしていた火力も今の決め方で足す（既に運転・起動中のものを優先して維持）
   if (ucActiveDay && ucPlannedOff.length && !o.assume) {
     let addedHere = false;
-    for (const { p, D, cap } of ucPlannedOff) {
+    const offOrdered = [...ucPlannedOff].sort((a, b) => (Number(b.wasOn) - Number(a.wasOn)) || (Number(b.wasStarting) - Number(a.wasStarting)));
+    for (const { p, D, cap, wasOn, wasStarting, prevOnAt } of offOrdered) {
       if (p.on || p.onAt != null) continue;
       let needMore = false, wantMore = false, bareMore = false, wantBare = false;
       for (let k = 0; k <= D.start + 4; k++) {
@@ -591,6 +594,15 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         }
       }
       if (!needMore) continue;
+      if (wasOn || (wasStarting && prevOnAt != null)) {
+        const onNow = wasOn || prevOnAt <= t;
+        const onAtNew = onNow ? null : prevOnAt;
+        if (!o.dry) (p.on = onNow), (p.onAt = onAtNew), (p.offAt = null);
+        addCommitted(p, cap, onNow ? t : onAtNew);
+        if (onNow) online.push(p);
+        commit.set(p.id, { want: wantMore, keep: true, wantShort: wantBare, keepShort: bareMore, minDown: 0, ucKeep: false });
+        continue;
+      }
       const md = minDownLeft(p, t);
       if (md > 0) continue;
       const onNow = D.start === 0;

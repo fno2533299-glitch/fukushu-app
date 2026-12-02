@@ -1181,6 +1181,11 @@ export function missionHour(G, last, bad) {
   // 1.15.2 M32：その日のすべての時間で dispatch === 'econ' かつ対象の火力が 2 台以上
   if (G.ctrl?.dispatch !== 'econ') d.edOff = true;
   if ((last.nets || []).some((n) => n.ed && n.ed.n >= 2)) d.ed2 = true;
+  // 1.15.3 M33：段 5 が完成し、ctrlLinked5 の発電所が 5 か所以上
+  if (reach && ctrlStage(G, last.t) >= 5) {
+    const sites5 = new Set(G.plants.filter((p) => plantReady(p, last.t) && ctrlLinked5(G, 'plant', p, reach)).map((p) => p.site));
+    if (sites5.size >= (Ms.missionOf('M33')?.cond?.plants || 5)) d.cdtFive = true;
+  }
   if (!missionDone(G, 'M28')) {
     const up = new Map();
     const find = (v) => {
@@ -1230,6 +1235,7 @@ function missionDaily(G) {
     if (day.microLink) G.microLinkDays = (G.microLinkDays || 0) + 1;
     G.afcStreak = (day.afcH || 0) >= AFC_DAY_H && !day.afcBad ? (G.afcStreak || 0) + 1 : 0;
     if (!day.edOff && day.ed2) G.edDays = (G.edDays || 0) + 1;
+    if (day.cdtFive) G.cdtFiveDays = (G.cdtFiveDays || 0) + 1;
   }
   // 石油危機の終了チェック（M20：危機の間に負荷遮断・全域停電なし）
   for (const oe of G.events) {
@@ -1438,6 +1444,9 @@ export function missionCheck(G, m, day) {
     case 'edDays':
       // 1.15.2 M32：経済負荷配分で、対象の火力が 2 台以上の日（その日のすべての時間で dispatch === 'econ'）が 30 日
       return (G.edDays || 0) >= (c.days || 30) ? { info: { days: G.edDays } } : null;
+    case 'cdtFive':
+      // 1.15.3 M33：段 5 が完成し、ctrlLinked5 の発電所が 5 か所以上の日が 1 日
+      return (G.cdtFiveDays || 0) >= (c.days || 1) ? { info: { days: G.cdtFiveDays } } : null;
     default:
       return null;
   }
@@ -1575,6 +1584,13 @@ export function missionProgress(G, m) {
       if (!((G.ctrl.stage || 0) >= 4)) return G.ctrl.readyAt > G.t ? '給電指令所は工事中' : '指令所を段 4「経済運用計算機」に改造する';
       if (G.ctrl.dispatch !== 'econ') return '運転のパネルで給電を「経済負荷配分」に切り替える';
       return `経済負荷配分（対象の火力 2 台以上） ${G.edDays || 0} / ${c.days || 30} 日`;
+    case 'cdtFive': {
+      if (!G.ctrl) return '給電指令所 0 / 1（変電所のある町に建てる）';
+      if (ctrlStage(G, G.t) < 5) return G.ctrl.readyAt > G.t ? '給電指令所は工事中' : '指令所を段 5「総合自動給電」に改造する';
+      const reach = G.last?.ctrlReach || ctrlReach(G, G.t);
+      const n = new Set(G.plants.filter((p) => plantReady(p, G.t) && ctrlLinked5(G, 'plant', p, reach)).map((p) => p.site)).size;
+      return `マイクロ波でつながった発電所 ${n} / ${c.plants || 5} か所 ・ ${G.cdtFiveDays || 0} / ${c.days || 1} 日`;
+    }
     default:
       return '';
   }
