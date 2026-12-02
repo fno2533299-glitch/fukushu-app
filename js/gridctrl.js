@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.0_給電指令所と保安通信.md、設計図 1.11.4〜1.11.8。数値のうち「ゲームの値」は史実ではない
 
-import { closedWhy, coinOf, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, rnd, yenValue } from './griddata.js';
+import { closedWhy, coinOf, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, PLANTS, rnd, yenValue } from './griddata.js';
 import { evOn, lineCircuits } from './gridnet.js';
 import { addReport, fmtKw, INCIDENTS, note, raise } from './gridevents.js';
 import { canSpend, gateCheck, perfNow, roundYen, spend, spendBase } from './gridbuild.js';
@@ -35,6 +35,10 @@ export const MICRO = { name: 'マイクロ波の回線', short: 'マイクロ波
 export const FADE = { rate: 0.002, hours: 12, typhoonK: 5, diversK: 0.5 };
 export const CARRIER_WHY = '電力線搬送は送電線そのものに信号を乗せるので、線が止まると通信も止まる。だから大事な回線は、送電線と別の道（マイクロ波など）でも結ぶ';
 export const FADING_WHY = '大気の層の具合で電波の曲がり方が変わったり、地面や水面で反射した電波と打ち消し合ったりして、受ける強さが大きく落ちる（フェージング）。大雨でも電波は弱まる（降雨減衰）。打ち消し合いには、高さの違う 2 つのアンテナで受ける（スペースダイバーシティ）と効く';
+// 符号の誤り（1.15.3 段 5）：1 日あたり 0.5%（ゲームの値）×（1 − 0.5 × 性能 cdt）。誤答で 2 時間停止、+0.5 Hz 乱れ
+export const BADCODE = { rate: 0.005, holdHours: 2, freqX: 0.5 };
+export const BADCODE_WHY = '指令は符号（0 と 1）で送るので、雑音で 1 ビットでも変わると別の指令になる。パリティで誤りを見つけ、同じ指令を 2 回送って照らし合わせる（2 連送照合）。1968年の関西電力の CDT は、2 回目の極性を反転して送り、見逃しを 10⁻¹⁰ 以下にした（S51）';
+export const badCodeRate = (G, lc) => BADCODE.rate * (1 - 0.5 * (lc ? perfNow(G, lc, 'cdt') : 0));
 
 const subOk = (G, town, t) => G.subs.some((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
 export const ctrlReady = (G, t = G.t) => !!G?.ctrl && G.ctrl.readyAt <= t;
@@ -245,6 +249,20 @@ export function ctrlHour(G, lc, t) {
     const inc = raise(G, lc, 'fading', { link: k.id, dur: FADE.hours, cost: 0, what, cool: 6 });
     if (!inc) addReport(G, { title: `${name}のフェージング`, what: `${what}${FADE.hours}時間止まる。`, why: FADING_WHY, units: INCIDENTS.fading.units });
     note(G, `${name}でフェージング（${FADE.hours}時間停止）`);
+  }
+  // 1.15.3 段 5：マイクロ波でつながった火力があるとき、まれに「指令の符号の誤り」
+  if (ctrlStage(G, t) >= 5) {
+    const reach = ctrlReach(G, t);
+    const big = G.plants
+      .filter((p) => PLANTS[p.type].ac && PLANTS[p.type].coal && p.type !== 'nuclear' && p.readyAt <= t && p.downUntil <= t && !p.idle && !(p.hold > t) && ctrlLinked5(G, 'plant', p, reach))
+      .sort((a, b) => b.kw - a.kw)[0];
+    if (big && rnd(G) < badCodeRate(G, lc) / 24) {
+      const name = `${nodeOf(G, big.site).name}の${PLANTS[big.type].short}（${fmtKw(big.kw)}）`;
+      const what = `${name}へ送った総合自動給電の指令に、符号の誤りが紛れ込んだ。`;
+      const inc = raise(G, lc, 'badCode', { plant: big.id, what, cool: 24 });
+      if (!inc) addReport(G, { title: '指令の符号の誤り', what: `${what}（問題データがまだないため報告書のみ）`, why: BADCODE_WHY, units: INCIDENTS.badCode.units });
+      note(G, `${name}で指令の符号の誤り`);
+    }
   }
 }
 

@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
-import { DAM_HOURS, LINES, LOADS, nodeOf, POND_HOURS } from './griddata.js';
+import { DAM_HOURS, LOADS, nodeOf, POND_HOURS } from './griddata.js';
 import { capNow, commitNet, convAvgEff, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
 import { HZCONV } from './gridevents.js';
 import { perfNow } from './gridbuild.js';

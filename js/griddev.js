@@ -272,6 +272,14 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
       k.downWhy = 'フェージング';
       Object.assign(info, { link: k.id, dur: Gm.FADE.hours, cost: 0, what: `${Gm.linkName(G, k)}で受ける電波が弱まり、回線が止まった（${tag}）。` });
     } else info.what = `マイクロ波の回線で受ける電波が弱まり、止まった（${tag}）。`;
+  } else if (key === 'badCode') {
+    // 1.15.3 符号の誤り：段 5 のマイクロ波でつながった最大の火力（なければ交流火力）
+    const reach = Gm.ctrlReach(G, t);
+    const ps = G.plants.filter((x) => Gm.PLANTS[x.type].ac && Gm.PLANTS[x.type].coal && x.type !== 'nuclear' && x.readyAt <= t).sort((a, b) => b.kw - a.kw);
+    const p = ps.find((x) => Gm.ctrlLinked5(G, 'plant', x, reach)) || ps[0];
+    if (p) {
+      Object.assign(info, { plant: p.id, what: `${Gm.nodeOf(G, p.site).name}の${Gm.PLANTS[p.type].short}（${Gm.fmtKw(p.kw)}）へ送った総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。` });
+    } else info.what = `総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。`;
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';

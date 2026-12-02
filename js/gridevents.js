@@ -14,7 +14,7 @@ import {
   RESTRICT_ERA, restrictOn, townForecast, townVNode,
 } from './gridnet.js';
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, perfNow } from './gridbuild.js';
-import { CARRIER_WHY, carrierLost, ctrlDurK, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
+import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { updateAutoGamma } from './gridecon.js';
 
 // ---- 報告書・事故 ----
@@ -51,9 +51,10 @@ export const INCIDENTS = {
   cableCut: { q: ['Q30', 'Q31', 'Q32'], title: '海底ケーブルの損傷', units: ['transmission-1-U03', 'denken2-denryoku-U07', 'denken3-denryoku-U07'] }, // 1.14.1
   carrierDown: { q: ['Q33', 'Q34', 'Q35'], title: '搬送の途絶', units: ['telecom-1-U01', 'telecom-1-U05'] }, // 1.15.0
   fading: { q: ['Q36', 'Q37', 'Q38'], title: 'フェージング', units: ['rikugi1-a-U03', 'telecom-1-U04'] }, // 1.15.0
+  badCode: { q: ['Q39', 'Q40', 'Q41'], title: '指令の符号の誤り', units: ['telecom-1-U08', 'telecom-1-U09'] }, // 1.15.3
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : {});
+export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
@@ -243,6 +244,20 @@ export function resolveIncident(G, id, correct) {
       }
       ok('高さの違う 2 つのアンテナで受けるようにした（スペースダイバーシティ）。回線はすぐ戻り、これからのフェージングは半分になる。', '原因がつかめず、回線が 12 時間止まった。');
       break;
+    case 'badCode': {
+      // 1.15.3 符号の誤り：正解で被害なし、誤答で 1 台が定格まで上がって保護で外れ 2 時間停止・周波数 +0.5 Hz 乱れ
+      const reach = ctrlReach(G, G.t);
+      const tgt = x || G.plants.filter((p) => PLANTS[p.type].ac && PLANTS[p.type].coal && p.type !== 'nuclear' && plantReady(p, G.t) && ctrlLinked5(G, 'plant', p, reach)).sort((a, b) => b.kw - a.kw)[0];
+      if (!correct && tgt) {
+        tgt.on = false;
+        tgt.onAt = null;
+        tgt.offAt = null;
+        tgt.hold = Math.max(tgt.hold || 0, G.t + BADCODE.holdHours);
+        (G._badCodeX ||= []).push({ site: tgt.site, vnode: plantVNode(G, tgt), x: BADCODE.freqX });
+      }
+      ok('誤りを見つけて、その指令を捨てた（被害なし）。', '誤った指令が届いて出力が定格まで跳ね上がり、保護で外れて 2 時間止まった。その網の周波数が +0.5 Hz 乱れた。');
+      break;
+    }
     default:
       text = '';
   }
@@ -1005,16 +1020,28 @@ function tripHz(G, lc, t, { l, va, vb, ha, hb, side }) {
 // 切れた刻み：両側の網（50 Hz・60 Hz）の周波数の乱れ。高い周波数の網は下がり、低い網は上がる向き
 export function oosDisturb(G, sol) {
   const list = G._oos;
-  if (!list?.length) return;
-  delete G._oos;
-  for (const r of sol.results) {
-    if (r.net.dc || !r.net.plants.length) continue;
-    const vs = r.net.vnodes || r.net.nodes;
-    const hit = list.find((o) => vs.includes(o.va) || vs.includes(o.vb));
-    if (!hit) continue;
-    const sign = r.hz === Math.max(hit.ha, hit.hb) ? -1 : 1;
-    r.x = sign * Math.max(Math.abs(r.x || 0), OOS_X);
-    r.oos = true;
+  if (list?.length) {
+    delete G._oos;
+    for (const r of sol.results) {
+      if (r.net.dc || !r.net.plants.length) continue;
+      const vs = r.net.vnodes || r.net.nodes;
+      const hit = list.find((o) => vs.includes(o.va) || vs.includes(o.vb));
+      if (!hit) continue;
+      const sign = r.hz === Math.max(hit.ha, hit.hb) ? -1 : 1;
+      r.x = sign * Math.max(Math.abs(r.x || 0), OOS_X);
+      r.oos = true;
+    }
+  }
+  const bcList = G._badCodeX;
+  if (bcList?.length) {
+    delete G._badCodeX;
+    for (const r of sol.results) {
+      if (r.net.dc) continue;
+      const vs = r.net.vnodes || r.net.nodes;
+      const hit = bcList.find((b) => vs.includes(b.vnode) || r.net.nodes.includes(b.site));
+      if (!hit) continue;
+      if (Math.abs(hit.x) >= Math.abs(r.x || 0)) r.x = hit.x;
+    }
   }
 }
 // 線の詳細の「入れ直す」：周波数が違うままなら、すぐにまた切れる（事故は同じ線で 24 時間に1回まで）。そろっていれば入る
