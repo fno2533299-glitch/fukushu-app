@@ -7,6 +7,7 @@ import {
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
+import { applyAfc } from './gridctrl.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -659,6 +660,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
     } else {
       ratio = 1 - fo.shed;
       alive.forEach((u, i) => out.set(u.p.id, out.get(u.p.id) + fo.up[i]));
+      // 1.15.0 AFC（指令所の段 3）：負荷遮断の判定（x0）のあと、残ったずれをつながった調整池式・ダムで戻す
+      applyAfc(G, lc, t, net, res, alive, out, { ups: fo.up, reach: o.ctrlReach });
     }
   } else {
     // 余り：出力を下げる（優先順位の低い順。1.12.0 原子力はいちばん最後に下げる）。下げきれない分は蒸気を逃がす・水を流す
@@ -668,9 +671,11 @@ function runNet(G, lc, t, net, dem, fc, o) {
     res.x = Math.min(sur, room) / Math.max(K, 1e-9);
     res.K = K;
     const downOrder = [...alive.filter((u) => u.p.type !== 'nuclear').reverse(), ...alive.filter((u) => u.p.type === 'nuclear').reverse()];
+    const cut = new Map();
     for (const u of downOrder) {
       const d = Math.min(sur, out.get(u.p.id) - Math.min(u.min, u.cap));
       out.set(u.p.id, out.get(u.p.id) - d);
+      if (d > 0) cut.set(u.p.id, d);
       sur -= d;
     }
     const dump = alive.reduce((s, u) => s + (P(u.p).coal ? (u.p.type === 'nuclear' ? u.cap : 0.1 * u.kw) : u.cap), 0) + plan.waste;
@@ -681,7 +686,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
       const last = alive[alive.length - 1];
       if (!o.dry) (last.p.on = false), (last.p.onAt = null);
       res.tripped.push(last.p.id);
-    }
+    } else applyAfc(G, lc, t, net, res, alive, out, { cut, reach: o.ctrlReach }); // 1.15.0 AFC（上がる側）
   }
   // 1.12.0 揚水のくみ上げ：発電していない揚水に、①余剰（捨てる分）を最優先でくみ上げ、②夜（22〜6時）は系統の余力（予備力を除いた分）でくみ上げる。売電はしない
   res.pump = new Map();
@@ -1337,7 +1342,7 @@ export function explainStep(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
   if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });

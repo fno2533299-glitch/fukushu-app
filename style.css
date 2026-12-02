@@ -1571,3 +1571,19 @@ details.imp-row > summary { cursor: pointer; }
 .gh-reactor, .gh-anchor { fill: none; stroke: var(--ghcoast); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .gterbox i.kcable { height: 5px; border: 0; border-top: 1.8px solid var(--gline); border-bottom: 1.8px solid var(--gline); background: var(--sea); border-radius: 0; }
 .gterbox i.khvdc { height: 0; border: 0; border-top: 4.5px solid var(--ghvdc); border-radius: 0; }
+/* 1.15.0 保安通信（電力線搬送・マイクロ波）と給電指令所 */
+:root { --gcomm: #2f9e57; }
+@media (prefers-color-scheme: dark) { :root { --gcomm: #5fd08a; } }
+.gh-phone { fill: var(--gcomm); stroke: none; }
+.gterbox i.kcomm { height: 0; border: 0; border-top: 2px dashed var(--gcomm); border-radius: 0; }
+.gcomm path { fill: none; stroke: var(--gcomm); stroke-linecap: round; pointer-events: none; }
+.gcomm .gcommbg { stroke: var(--bg, #fff); stroke-width: 4; opacity: .75; }
+.gcomm .gcarrier { stroke-width: 2.2; stroke-dasharray: 1.5 3.5; }
+.gcomm .gmicro { stroke-width: 2; stroke-dasharray: 7 4; }
+.gcomm .gmicro.down, .gcomm .gcarrier.down { stroke: var(--ng); }
+.gcomm .gnoreach { stroke: var(--ng); stroke-width: 1.8; }
+.gcomm .gctrlmk { fill: var(--gcomm); stroke: var(--bg, #fff); stroke-width: 1; }
+.gctrlrows { margin: 6px 0; }
+.gctrlrows .row { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.gctrlrows .row.now b { color: var(--primary); }
+.gctrlrows .row small { display: block; color: var(--muted); }

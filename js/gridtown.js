@@ -71,6 +71,11 @@ export const TOWN_OBJECTS = {
     name: '記念の建物',
     units: [],
   },
+  // 1.15.0 給電指令所（マイクロ波のアンテナ）
+  ctrl: {
+    name: '給電指令所',
+    units: ['power-system-U01', 'power-system-U02', 'telecom-1-U01', 'telecom-1-U05', 'telecom-1-U03', 'rikugi1-a-U03'],
+  },
 };
 
 // 建物の最大数と種別ごとの上限（スマホで滑らかに動く上限＝合計 10）
@@ -164,6 +169,8 @@ export function townSceneState(g, townId) {
   const convActiveKw = convs.filter((c) => c.downUntil <= t).reduce((a, c) => a + c.kw, 0);
   const fcs = (g.fcs || []).filter((f) => f.site === townId && f.readyAt <= t);
   const hvdcs = (g.hvdcs || []).filter((h) => (h.a === townId || h.b === townId) && h.readyAt <= t);
+  // 1.15.0 給電指令所（建物ができてから）と、この町から出るマイクロ波の回線
+  const ctrl = g.ctrl?.site === townId && g.ctrl.readyAt <= t ? { stage: g.ctrl.stage || 0, micro: (g.links || []).filter((k) => (k.a === townId || k.b === townId) && k.readyAt <= t).length } : null;
   const fcKw = fcs.reduce((a, f) => a + f.kw, 0) + hvdcs.reduce((a, h) => a + h.kw, 0);
   const fcActiveKw = fcs.filter((f) => f.downUntil <= t).reduce((a, f) => a + f.kw, 0) + hvdcs.filter((h) => h.downUntil <= t).reduce((a, h) => a + h.kw, 0);
   const fcFlow = g.last?.fcs?.[townId] || null;
@@ -210,6 +217,7 @@ export function townSceneState(g, townId) {
     hasCool ? 1 : 0,
     buildings.map((b) => b.id).join(','),
     decors.map((d) => d.kind).join(','),
+    ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
   ].join('|');
 
   return {
@@ -255,6 +263,7 @@ export function townSceneState(g, townId) {
     tramRunning,
     hasCool,
     coolRunning,
+    ctrl,
     structKey,
   };
 }
@@ -338,6 +347,12 @@ export function townObjectInfo(g, townId, key) {
       const names = st.decors.map((d) => Gm.DECOR[d.kind]?.name).filter(Boolean).join('・');
       title = names ? `記念の建物（${names}）` : '記念の建物';
       text = '収益で建てた町の飾り。性能や需要は変えず、町の景色をにぎやかにする。';
+      break;
+    }
+    case 'ctrl': {
+      const S = Gm.CTRL_STAGES[st.ctrl?.stage || 0];
+      title = `給電指令所（段 ${st.ctrl?.stage || 0}「${S.name}」）`;
+      text = `系統の発電所・変電所に、電話（電力線搬送）やマイクロ波で指令を出す所。効くのは回線でつながった設備だけ。${st.ctrl?.micro ? `屋上のアンテナで、マイクロ波の回線 ${st.ctrl.micro} 本を結んでいる（送電線の事故では切れない）。` : '電力線搬送は送電線そのものに信号を乗せるので、線が止まると通信も止まる。'}非常用の電源があり、町が停電しても止まらない。`;
       break;
     }
   }
@@ -483,6 +498,15 @@ export function townSvgHtml(st) {
       <text x="178" y="320" text-anchor="middle" font-size="11" fill="#fff">変電所 ${st.subMva} MVA</text>
       <text x="178" y="334" text-anchor="middle" font-size="10" fill="#cfd6e8">${vText}</text>
       <g data-salert style="display:${st.subAlert ? '' : 'none'}"><circle cx="216" cy="192" r="11" fill="#e8452c"/><text x="216" y="197" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">!</text></g>
+    </g>`;
+  }
+  // 1.15.0 給電指令所（鉄塔と変電所の間の地面。変電所の建屋の色違い）とマイクロ波のアンテナ
+  if (st.ctrl) {
+    s += `<g data-k="ctrl" class="tobj"><rect x="82" y="222" width="44" height="80" fill="transparent"/>
+      <rect x="84" y="262" width="38" height="38" rx="3" fill="#3f6b55" stroke="#9fd6b8" stroke-width="1.4"/>
+      ${[0, 1].map((i) => `<rect x="${90 + i * 15}" y="269" width="10" height="9" rx="1" fill="${st.nightLvl > 0 ? '#ffe08a' : '#cfeadb'}"/>`).join('')}
+      <text x="103" y="294" text-anchor="middle" font-size="8.5" font-weight="700" fill="#eafff3">給電</text>
+      ${st.ctrl.micro ? '<path d="M114 262 V238" stroke="#cfd6e8" stroke-width="1.6"/><path d="M106 238 Q114 228 122 238 Z" fill="#e6ecf5" stroke="#9aa4bd" stroke-width="1"/><path d="M124 234 q4 3 0 7 M128 231 q6 6 0 13" stroke="#9fd6b8" stroke-width="1.2" fill="none"/>' : ''}
     </g>`;
   }
   // 1.10.4 電鉄用の変換所（変電所の横。交流 → 直流 600 V）

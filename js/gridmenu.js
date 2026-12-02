@@ -8,7 +8,16 @@ import * as Ms from './gridmission.js';
 const eraName = (n) => Gm.ERAS[Math.min(n, Gm.ERAS.length) - 1].name;
 
 // 種類ごとの「建てられるか」（場所によらない条件：時代・学習の単元・設計図）。kind：plant・line・sub・conv・fc・hvdc
-export function typeStatus(lc, kind, key) {
+export function typeStatus(lc, kind, key, g = null) {
+  // 1.15.0 給電指令所・マイクロ波：時代は系統の時代（G.era）で見る。試作はない
+  if (kind === 'ctrl' || kind === 'link') {
+    const D = kind === 'ctrl' ? Gm.CTRL : Gm.MICRO;
+    if ((g?.era ?? lc.era) < D.era) return { ok: false, era: true, why: `まだ先の時代の設備（${eraName(D.era)}から）` };
+    const gc = Gm.gateCheck(lc, D.gates);
+    if (gc) return gc;
+    if (kind === 'ctrl' && g?.ctrl) return { ok: false, why: `指令所は系統に 1 か所（もう${Gm.ctrlName(g)}がある）`, one: true };
+    return { ok: true, proto: false };
+  }
   const D = kind === 'plant' ? Gm.PLANTS[key] : kind === 'line' ? Gm.LINES[key] : kind === 'conv' ? Gm.CONVS[key] : kind === 'fc' ? Gm.FCS[key] : kind === 'hvdc' ? Gm.HVDC : Gm.TR;
   const level = kind === 'line' ? D.level || 0 : 0;
   const st = Gm.eraStatus(lc, D.era, level);
@@ -55,6 +64,9 @@ export function buildChoices(g, lc, id) {
     const caps = capLoads(g, id);
     const cst = Gm.gateCheck(lc, ['pf'], true) || { ok: true };
     for (const ld of caps) out.push({ kind: 'cap', key: ld.id, name: '進相コンデンサ', tag: caps.length > 1 ? `工場 ${Gm.fmtKw(ld.kw)}` : '', st: cst });
+    // 1.15.0 給電指令所（系統に 1 か所。動いている変圧器のある町）
+    const kst = typeStatus(lc, 'ctrl', 'ctrl', g);
+    if (!kst.era && !g.ctrl) out.push({ kind: 'ctrl', key: 'ctrl', name: '給電指令所', st: kst.ok ? (Gm.quoteCtrl(g, lc, { town: id }).ok ? kst : { ok: false, why: Gm.quoteCtrl(g, lc, { town: id }).why }) : kst });
   }
   return out;
 }
@@ -72,6 +84,9 @@ export function lineChoices(g, lc, id) {
   }
   const hst = typeStatus(lc, 'hvdc', 'hvdc');
   if (!hst.era) out.push({ kind: 'hvdc', key: 'hvdc', name: Gm.HVDC.short, st: hst });
+  // 1.15.0 マイクロ波の回線（送電線と別。どの 2 地点でも）
+  const kst = typeStatus(lc, 'link', 'micro', g);
+  if (!kst.era) out.push({ kind: 'link', key: 'micro', name: 'マイクロ波', st: kst });
   return out;
 }
 // その地点で撤去できる設備（発電所・変圧器・電鉄用の変換所・FC・直流送電）
@@ -82,6 +97,8 @@ export function removables(g, id) {
     ...(g.convs || []).filter((c) => c.town === id).map((c) => ({ kind: 'conv', id: c.id, name: `${Gm.CONVS[c.type].short} ${Gm.fmtKw(c.kw)}` })),
     ...(g.fcs || []).filter((f) => f.site === id).map((f) => ({ kind: 'fc', id: f.id, name: `${Gm.FCS[f.type].short} ${Gm.fmtKw(f.kw)}` })),
     ...(g.hvdcs || []).filter((h) => h.a === id || h.b === id).map((h) => ({ kind: 'hvdc', id: h.id, name: `${Gm.hvdcName(g, h)} ${Gm.fmtKw(h.kw)}` })),
+    ...(g.ctrl?.site === id ? [{ kind: 'ctrl', id: g.ctrl.id, name: '給電指令所' }] : []),
+    ...(g.links || []).filter((k) => k.a === id || k.b === id).map((k) => ({ kind: 'link', id: k.id, name: `${Gm.linkName(g, k)}` })),
   ];
 }
 export function incidentsAt(g, id) {
@@ -90,7 +107,8 @@ export function incidentsAt(g, id) {
   const convs = new Set((g.convs || []).filter((c) => c.town === id).map((c) => c.id));
   const fcs = new Set((g.fcs || []).filter((f) => f.site === id).map((f) => f.id));
   const hvdcs = new Set((g.hvdcs || []).filter((h) => h.a === id || h.b === id).map((h) => h.id));
-  return g.incidents.filter((i) => i.town === id || plants.has(i.plant) || subs.has(i.sub) || convs.has(i.conv) || fcs.has(i.fc) || hvdcs.has(i.hvdc));
+  const links = new Set((g.links || []).filter((k) => k.a === id || k.b === id).map((k) => k.id));
+  return g.incidents.filter((i) => i.town === id || plants.has(i.plant) || subs.has(i.sub) || convs.has(i.conv) || fcs.has(i.fc) || hvdcs.has(i.hvdc) || links.has(i.link));
 }
 // 地点を押したときのメニュー：建設・線を引く・町を見る（町だけ）・詳細・撤去・事故（あるものだけ）
 export function nodeMenu(g, lc, id) {
@@ -98,6 +116,7 @@ export function nodeMenu(g, lc, id) {
   if (buildChoices(g, lc, id).length) items.push({ k: 'build', label: '建設', branch: true });
   if (lineChoices(g, lc, id).length) items.push({ k: 'line', label: '線を引く', branch: true });
   if (Gm.nodeOf(g, id)?.town) items.push({ k: 'town', label: '町を見る' });
+  if (g.ctrl?.site === id) items.push({ k: 'ctrl', label: '指令所' }); // 1.15.0
   items.push({ k: 'detail', label: '詳細' });
   const rm = removables(g, id);
   if (rm.length) items.push({ k: 'rm', label: '撤去', branch: rm.length > 1 });
@@ -236,6 +255,18 @@ export function actText(g, kind, x = {}) {
       return `${Gm.hvdcName(g, x)}（${Gm.fmtKw(x.kw)}）の建設を始めた（開通まであと${hoursText(x.readyAt - g.t)}）`;
     case 'dualHz':
       return `${nodeName(g, x.plant.site)}の${plantText(x.plant)}で両サイクルの追加工事を始めた（完成まであと${hoursText(x.hours)}）`;
+    case 'buildCtrl': // 1.15.0 給電指令所・マイクロ波・段の改造
+      return `${nodeName(g, x.site)}に給電指令所の建設を始めた（完成まであと${hoursText(x.readyAt - g.t)}）`;
+    case 'buildLink':
+      return `${Gm.linkName(g, x)}（${Math.round(x.km)} km・無人中継所 ${x.relays}か所）の建設を始めた（開通まであと${hoursText(x.readyAt - g.t)}）`;
+    case 'ctrlStage':
+      return `指令所を段 ${x.stage}「${Gm.CTRL_STAGES[x.stage].name}」に改造し始めた（${x.days}日・${yenText(x.cost)}）`;
+    case 'doneCtrl':
+      return `${nodeName(g, x.site)}の給電指令所が完成した`;
+    case 'doneLink':
+      return `${Gm.linkName(g, x)}が開通した`;
+    case 'doneCtrlStage':
+      return `指令所が段 ${x.stage}「${Gm.CTRL_STAGES[x.stage].name}」になった`;
     case 'donePlant':
       return `${nodeName(g, x.site)}の${plantText(x)}が完成した`;
     case 'doneLine':
@@ -321,6 +352,9 @@ export function underWork(g) {
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (at > g.t) s.add(`${h.id}#${o}`);
   for (const a of g.apps) if (a.held) s.add(`app:${a.id}`); // 1.6.4 保留の申し込み（取り下げられたら帯で知らせる）
   for (const w of g.hzWork || []) s.add(`hz:${w.id}`); // 1.10.0 周波数をそろえる工事
+  for (const k of g.links || []) if (k.readyAt > g.t) s.add(k.id); // 1.15.0 マイクロ波の回線
+  if (g.ctrl?.readyAt > g.t) s.add(g.ctrl.id); // 1.15.0 給電指令所の建物
+  if (g.ctrl?.doing) s.add(`ctrlst:${g.ctrl.doing.stage}`); // 1.15.0 指令所の段の改造
   return s;
 }
 // 前に工事中だったもののうち、完成したもの。[{ kind: 'plant'|'line'|'sub'|'conv'|'fc'|'dualHz'|'opt'|'hvdcOpt'|'circ', x }]
@@ -343,9 +377,12 @@ export function finished(g, before) {
   for (const w of g.withdrawn || []) if (before.has(`app:${w.id}`) && !g.apps.some((a) => a.id === w.id)) out.push({ kind: 'withdraw', x: w }); // 1.6.4
   // 1.10.0 周波数をそろえる工事：終わった工事（hzWork から消えたもの）。中身は最後に終わった工事（g.hzConvLast）
   for (const k of before) if (k.startsWith('hz:') && !(g.hzWork || []).some((w) => `hz:${w.id}` === k) && g.hzConvLast) out.push({ kind: 'hz', x: g.hzConvLast });
+  add('link', g.links || []); // 1.15.0
+  if (g.ctrl && before.has(g.ctrl.id) && g.ctrl.readyAt <= g.t) out.push({ kind: 'ctrl', x: g.ctrl });
+  for (const k of before) if (k.startsWith('ctrlst:') && g.ctrl && (g.ctrl.stage || 0) >= Number(k.slice(7))) out.push({ kind: 'ctrlStage', x: { stage: Number(k.slice(7)) } });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
 
 // ---- 1.6.4 再現した史実の年表 ----
 // 史実と同じ区間を結んだとき、系統の保存データ（g.facts：[{ id, t, era }]）に残す。同じ史実は1回だけ。古い保存データは空から
@@ -470,7 +507,7 @@ export function tutorialAction(g, lc, name, advance) {
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：見出し・絵・新しく起きたものの見つけ方 ----
 // 事故の絵は7つにまとめる（I01〜I07。試作/系統ゲーム_画像プロンプト.md）。渇水は出来事の絵（G18）。絵がない間は fallback の G の絵
-export const INC_PIC = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'I06', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', outOfStep: 'I04', arcBack: 'G42', commFail: 'G42' };
+export const INC_PIC = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'I06', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', outOfStep: 'I04', arcBack: 'G42', commFail: 'G42', carrierDown: 'I06', fading: 'G14' };
 export const PIC_FALLBACK = { I01: 'G11', I02: 'G11', I03: 'G15', I04: 'G06', I05: 'G10', I06: 'G11', I07: 'G01', L01: 'G11', L02: 'G11', L03: 'G11', G42: 'G10' };
 // 1.6.1 線の階級ごとの絵：町の電柱（L01）・木柱の送電線（L02）・中くらいの鉄塔（L03）・大きな鉄塔（G11）。L の絵がない間は G11
 export const LINE_PIC = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac66: 'L03', ac110: 'L03', ac154: 'G11', ac275: 'G11', ac500: 'G11' };
@@ -478,7 +515,7 @@ export const LINE_PIC = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac
 export const isReport = (key) => !/発生$/.test(INC_HEAD[key] || '');
 export const EV_PIC = { heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18' };
 // 赤い太字の見出し（「◯◯発生」。起きたことではなく判断を求めるものは、それに合う言い方）
-export const INC_HEAD = { dcDrop: '電圧低下発生', parallelIn: '並列投入の判断', salt: '塩害発生', gallop: 'ギャロッピング発生', genTrip: '発電機故障発生', genShort: '発電機故障・予備力不足', reserve: '予備力不足', trLoss: '変圧器の損失報告', trParallel: '循環電流発生', trShare: '変圧器過負荷発生', lineOver: '送電線過負荷発生', factoryPf: '低力率の申し込み', motor: '電灯のちらつき発生', lightning: '落雷事故発生', backFlash: '逆フラッシオーバ発生', arc: '地絡アーク発生', catenary: '架線短絡・火災発生', drought: '渇水発生', outOfStep: '脱調発生', arcBack: '逆弧発生', commFail: '転流失敗発生', cableCut: '海底ケーブル損傷' };
+export const INC_HEAD = { dcDrop: '電圧低下発生', parallelIn: '並列投入の判断', salt: '塩害発生', gallop: 'ギャロッピング発生', genTrip: '発電機故障発生', genShort: '発電機故障・予備力不足', reserve: '予備力不足', trLoss: '変圧器の損失報告', trParallel: '循環電流発生', trShare: '変圧器過負荷発生', lineOver: '送電線過負荷発生', factoryPf: '低力率の申し込み', motor: '電灯のちらつき発生', lightning: '落雷事故発生', backFlash: '逆フラッシオーバ発生', arc: '地絡アーク発生', catenary: '架線短絡・火災発生', drought: '渇水発生', outOfStep: '脱調発生', arcBack: '逆弧発生', commFail: '転流失敗発生', cableCut: '海底ケーブル損傷', carrierDown: '搬送の途絶発生', fading: 'フェージング発生' };
 export const EV_HEAD = { heat: '猛暑到来', cold: '厳冬到来', typhoon: '台風発生', snowstorm: '大雪発生', coalSpike: '石炭価格高騰', oilShock: '石油危機発生', priceWar: '電力戦勃発', drought: '渇水発生' };
 const evId = (e) => `${e.key}@${e.at}`;
 // いまある事故と出来事の印（これと比べて、新しく起きたものを見つける）

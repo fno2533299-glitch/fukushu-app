@@ -15,12 +15,14 @@ import {
   note, oosDisturb, raise,
 } from './gridevents.js';
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
+import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
   const t = G.t;
   if (t % 24 === 0) daily(G, lc);
   researchHour(G); // 1.8.2 研究開発の完成
+  ctrlFinish(G, t); // 1.15.0 給電指令所の建物と段の完成
   hzConvHour(G); // 1.10.0 周波数をそろえる工事の完成（hzCheck より前に）
   // 運転開始（建設が終わった）：交流の発電機は並列投入、変圧器の2台目は並行運転
   for (const p of G.plants) {
@@ -60,7 +62,9 @@ export function step(G, lc) {
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
   const trip = failures(G, lc, G.last);
-  const sol = solve(G, lc, t, { trip });
+  ctrlHour(G, lc, t); // 1.15.0 マイクロ波の開通・フェージング
+  const reach = ctrlReach(G, t); // 1.15.0 指令所から回線でたどって届く地点（この 1 時間の AFC・ミッション。故障の停止時間と保守費は前の 1 時間の分）
+  const sol = solve(G, lc, t, { trip, ctrlReach: reach });
   oosDisturb(G, sol);
   const tripNet = new Map();
   for (const r of sol.results) for (const id of r.tripped) tripNet.set(id, r);
@@ -83,6 +87,7 @@ export function step(G, lc) {
   // お金と記録
   const quality = new Map();
   let fuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
+  let afcNet = false, afcBad = false; // 1.15.0 M31：AFC の網があったか・その網で品質の低下があったか
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
   const gen = { dc: 0, coal: 0, hydro: 0 };
   const ec = (G.econCur ||= newEconDay());
@@ -92,6 +97,7 @@ export function step(G, lc) {
     const bad = !net.dc && Math.abs(r.x) > FREQ.ok;
     for (const n of net.nodes) if (bad) quality.set(n, 0.95);
     if (bad && r.load > 0) anyBad = true;
+    if (r.afc && r.load > 0) (afcNet = true), bad && (afcBad = true);
     if (r.shed > 0) anyShed = true;
     if (r.black) anyBlack = true;
     // 上の帯の周波数：いちばん乱れている網（同じなら需要の大きい網）。網ごとに 50 Hz／60 Hz が違うことがある（1.6.0）
@@ -356,7 +362,7 @@ export function step(G, lc) {
   if (anyBlack) y.blackH = (y.blackH || 0) + 1;
   if (anyShed) y.shedH = (y.shedH || 0) + 1;
   if (!anyBad && !anyShed && !anyBlack) y.okH++;
-  Object.assign(last, { x: worst, demand, served, loss, rev, fuel, shed: anyShed, black: anyBlack }, explainStep(G, sol, t));
+  Object.assign(last, { x: worst, demand, served, loss, rev, fuel, shed: anyShed, black: anyBlack, ctrlReach: reach, ...(afcNet ? { afcNet, afcBad } : {}) }, explainStep(G, sol, t));
   G.last = last;
   if (missionsOn(G)) missionHour(G, last, anyShed || anyBlack);
   if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * (loss / Math.max(served, 1e-9)));

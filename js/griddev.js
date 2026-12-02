@@ -16,7 +16,7 @@ export function settleIncident(G, id) {
   const i = G.incidents.findIndex((x) => x.id === id);
   if (i < 0) return false;
   const [inc] = G.incidents.splice(i, 1);
-  Gm.addReport(G, { title: Gm.INCIDENTS[inc.key].title, what: `${inc.what || ''}標準の被害で片づいた（デモ）。`, units: Gm.INCIDENTS[inc.key].units });
+  Gm.addReport(G, { title: Gm.INCIDENTS[inc.key].title, what: `${inc.what || ''}標準の被害で片づいた（デモ）。`, ...Gm.incWhy(inc.key), units: Gm.INCIDENTS[inc.key].units });
   return true;
 }
 export const SPEEDS = [0, 1, 10, 100]; // 一時停止・×1・×10・×100
@@ -252,6 +252,26 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
     } else {
       info.what = `海底ケーブルが船の錨や漁具で傷つき、止まった（${tag}）。`;
     }
+  } else if (key === 'carrierDown') {
+    // 1.15.0 搬送の途絶：電力線搬送の付いた線（なければ動いている線）を全回線止める
+    const ls = G.lines.filter((x) => x.readyAt <= t && !x.hzTrip && Gm.lineCircuits(x, t) > 0 && !Gm.LINES[x.kind].dc);
+    const l = ls.find((x) => Gm.carrierOn(x, t)) || ls[0];
+    if (l) {
+      const dur = 24;
+      const cost = Gm.repairCost(l);
+      l.downUntil = t + dur;
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      Object.assign(info, { line: l.id, dur, cost, circuit: false, what: `${Gm.lineName(G, l)}が止まり、電力線搬送も途切れた（${tag}）。` });
+    } else info.what = `送電線が止まり、電力線搬送も途切れた（${tag}）。`;
+  } else if (key === 'fading') {
+    // 1.15.0 フェージング：マイクロ波の回線を 12 時間止める
+    const k = (G.links || []).find((x) => x.readyAt <= t && !(x.downUntil > t));
+    if (k) {
+      k.downUntil = t + Gm.FADE.hours;
+      k.downWhy = 'フェージング';
+      Object.assign(info, { link: k.id, dur: Gm.FADE.hours, cost: 0, what: `${Gm.linkName(G, k)}で受ける電波が弱まり、回線が止まった（${tag}）。` });
+    } else info.what = `マイクロ波の回線で受ける電波が弱まり、止まった（${tag}）。`;
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';

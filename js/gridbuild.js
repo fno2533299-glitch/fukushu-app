@@ -6,8 +6,8 @@ import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
   BLUEPRINTS, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
   FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
-  hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, LINES, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, peakHour, PERF, PLANTS, removeBack, RETRO_K, routeInfo, seasonOf, startId, SUB_SIZES, subCost, subSizeEra, TERRAINS, townActive, TR,
+  hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
+  OPT_K, optCostK, peakHour, PERF, PLANTS, removeBack, RETRO_K, routeInfo, seasonOf, startId, SUB_SIZES, subCost, subSizeEra, TERRAINS, townActive, TR,
 } from './griddata.js';
 import {
   assignSplitSides, capNow, evOn, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantReady, plantVNode, sideOfVNode,
@@ -272,6 +272,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   for (const o of Object.keys(opts)) {
     if (!opts[o]) continue;
     if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: `${LINE_OPTS[o].name}は海底ケーブルのある交流の線だけ` };
+    if (LINE_OPTS[o].minKv && (K.dc || (as275 ? 275 : K.kv) < LINE_OPTS[o].minKv)) return { ok: false, why: `${LINE_OPTS[o].name}は ${LINE_OPTS[o].minKv} kV 以上の交流の線だけ` };
     const og = gateCheck(lc, LINE_OPTS[o].gates, !!LINE_OPTS[o].masteredGate);
     if (og) return og;
     const no = optBlocked(lc, o);
@@ -284,10 +285,11 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
   const proto = st === 'proto';
-  const nOpts = Object.values(opts).filter(Boolean).length;
+  // 1.15.0 対策の費用は対策ごと（ふつうは線の費用の 20%、電力線搬送は 5%。optCostK）
+  const optK = Object.keys(opts).filter((o) => opts[o]).reduce((a, o) => a + optCostK(o), 0);
   // 1.10.0 海峡・1.14.0 海底ケーブル：海の上の部分は 1 km あたり陸の 10 倍
   const seaMul = strait?.cableKm != null ? (CABLE_K - 1) * strait.cableKm : strait?.seaKm != null ? (STRAIT_K - 1) * strait.seaKm : 0;
-  let cost = K.cost * (r.km * (1 + OPT_K * nOpts) + seaMul) * (proto ? 3 : 1);
+  let cost = K.cost * (r.km * (1 + optK) + seaMul) * (proto ? 3 : 1);
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
   const base = Math.max(50, Math.round(cost));
@@ -443,7 +445,7 @@ export function optChoices(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return [];
   return Object.entries(LINE_OPTS)
-    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || l.cableKm > 0))
+    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || l.cableKm > 0) && (!O.minKv || lineKv(l) >= O.minKv))
     .map(([o, O]) => ({ key: o, name: O.name, q: quoteLineOpt(G, lc, id, o) }));
 }
 export function quoteLineOpt(G, lc, id, o) {
@@ -453,16 +455,18 @@ export function quoteLineOpt(G, lc, id, o) {
   const K = LINES[l.kind];
   if (K.dc) return { ok: false, why: '直流の配電線には付けられない' };
   if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある交流の線だけ` };
+  if (O.minKv && lineKv(l) < O.minKv) return { ok: false, why: `${O.name}は ${O.minKv} kV 以上の交流の線だけ` };
   if (l.opts[o]) return { ok: false, why: l.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
   const no = optBlocked(lc, o);
   if (no) return no;
   const proto = eraStatus(lc, K.era, K.level) === 'proto';
-  const one = K.cost * l.km * OPT_K * (proto ? 3 : 1); // 建設のときに足す場合の費用（1回線あたり）
+  const ok = optCostK(o);
+  const one = K.cost * l.km * ok * (proto ? 3 : 1); // 建設のときに足す場合の費用（1回線あたり）
   const base = Math.max(50, Math.round(one * l.n * RETRO_K));
   const hours = buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G);
-  return { ok: true, cost: coinOf(base), base, hours, line: l, opt: o, readyAt: Math.max(l.readyAt, G.t + hours), unit: Math.round(K.cost * l.km * OPT_K * (l.proto ? 3 : 1)) };
+  return { ok: true, cost: coinOf(base), base, hours, line: l, opt: o, readyAt: Math.max(l.readyAt, G.t + hours), unit: Math.round(K.cost * l.km * ok * (l.proto ? 3 : 1)) };
 }
 export function addLineOpt(G, lc, id, o) {
   const q = quoteLineOpt(G, lc, id, o);
@@ -693,7 +697,15 @@ export function addCap(G, lc, loadId) {
 }
 // 手放す（撤去）：円の側の値打ち（建設費 × YEN_K）の 30% が収益に戻る
 export function removeAsset(G, kind, id) {
-  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [], hvdc: G.hvdcs || [] }[kind];
+  // 1.15.0 指令所（段の改造費は戻らない）
+  if (kind === 'ctrl') {
+    if (!G.ctrl || (id && G.ctrl.id !== id && G.ctrl.site !== id)) return 0;
+    const back = removeBack(G.ctrl);
+    G.ctrl = null;
+    G.yen += back;
+    return back;
+  }
+  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [], hvdc: G.hvdcs || [], link: G.links || [] }[kind];
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return 0;
   const [x] = list.splice(i, 1);
@@ -832,7 +844,7 @@ export function spendBase(G) {
   const avg = d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0;
   return Math.max(100, avg, dailyMaint(G, 'normal'));
 }
-const roundYen = (v) => (v >= 1e5 ? Math.round(v / 1000) * 1000 : v >= 1e3 ? Math.round(v / 10) * 10 : Math.round(v));
+export const roundYen = (v) => (v >= 1e5 ? Math.round(v / 1000) * 1000 : v >= 1e3 ? Math.round(v / 10) * 10 : Math.round(v));
 // 払えるか：収益がマイナス・経営再建中・借入れ返済中は使えない。払ったあと収益が 0 を下回る額も使えない
 export function canSpend(G, cost) {
   if (G.rebuild) return { ok: false, why: '経営再建中は使えない' };
@@ -842,7 +854,7 @@ export function canSpend(G, cost) {
   if (G.yen - cost < 0) return { ok: false, why: `収益が足りない（あと ${roundYen(cost - G.yen).toLocaleString('ja-JP')} 円）` };
   return { ok: true };
 }
-function spend(G, cost, what) {
+export function spend(G, cost, what) {
   G.yen -= cost;
   G.acc.spend = (G.acc.spend || 0) + cost;
   G.spent = (G.spent || 0) + cost;

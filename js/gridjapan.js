@@ -104,6 +104,14 @@ export const ERA_FACTS = {
   ],
 };
 
+// 1.15.0 地点の史実の 2 行目（地点の詳細に出す。japan.js の fact とは別）：{ 地点: [{ year, text, src }] }
+export const NODE_FACTS = {
+  shimotaki: [{ year: 1918, text: '1918年、下滝から尾久への鬼怒川線で、世界最初の電力線搬送電話の実験', src: 'S44' }],
+  sendai: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
+  aizu: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
+};
+export const nodeFacts = (id) => NODE_FACTS[id] || [];
+
 // ---- 出典（Code依頼_1.6.0_日本列島.md の出典） ----
 export const SOURCES = [
   ['S1', '電気学会 電気技術史研究会ニュースレター No.83', 'http://www2.iee.or.jp/~fms/tech_a/ahee/newsletters/pdf/n83.pdf'],
@@ -149,6 +157,10 @@ export const SOURCES = [
   ['S41', '安田正行ほか「東京電力株式会社新信濃変電所周波数変換設備の概要」日立評論 61巻2号（1979）（1.13.0。佐久間 300 MW・新信濃 300 MW サイリスタ 1977年12月運転開始・国産初実用、系統容量 1965年約 26 GW→1977年約 82 GW）', 'https://www.hitachihyoron.com/jp/pdf/1979/02/1979_02_01.pdf'],
   ['S42', '中村悦幸「佐久間発電所及び佐久間周波数変換所の概要と構造」『建設の施工企画』2012年4月号（1.13.0。佐久間 3・4 号機 50/60 Hz 両用、1956年4月22日運転開始）', 'https://ieeemilestones.ethw.org/w/images/6/62/Nakamura_1.pdf'],
   ['S43', '送配電網協議会「地域間連系線の歴史・整備状況」（1.14.0。1962-10 中四幹線 220 kV・1972-01 中四幹線 2回線化・1979-12 北本連系・北海道〜九州の全国連系）', 'https://www.tdgc.jp/information/docs/d84f725789d911c2ac874d6e495685d4952d6aab.pdf'],
+  ['S44', '東京電力 電気の史料館「鬼怒川線鉄塔」（1.15.0。鬼怒川線 下滝〜尾久 66 kV・2回線・124 km、1918年 世界最初の電力線搬送電話の実験）', 'https://www.tepco.co.jp/shiryokan/floor/kinu-j.html'],
+  ['S45', '電気学会「でんきの礎」第12回（1.15.0。1953年3月 東北電力 仙台〜会津若松 マイクロ波の保安通信 2 GHz 帯・144 km・23回線、無人中継所 3 か所は国内初）', 'https://www.iee.jp/file/foundation/data05/ishi12.pdf'],
+  ['S46', '『日立評論』1954年10月（1.15.0。四国電力 松尾川第一・第二発電所の AFC、1954年3月 営業運転、本邦最初の製品）', 'https://www.hitachihyoron.com/jp/pdf/1954/10/1954_10_03.pdf'],
+  ['S47', '中部電力『中部電力70年史』（1.15.0。1957年2月 平岡水力に AFC）', 'https://www.chuden.co.jp/resource/corporate/company/history/70yearshistory_02.pdf'],
   ['G1', 'Gemini の調査（1回目、2026-11-15）。出典を Claude が確かめていない行は「未確認」', ''],
   ['G2', 'Gemini の調査（2回目、2026-11-16）。出典を Claude が確かめていない行は「未確認」', ''],
 ];

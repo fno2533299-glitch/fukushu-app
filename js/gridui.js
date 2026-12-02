@@ -213,6 +213,10 @@ export function headPic(g, kind, id) {
     if (!h) return null;
     const inc = g.incidents.find((i) => i.hvdc === h.id);
     k = inc ? Mn.INC_PIC[inc.key] : 'G42';
+  } else if (kind === 'ctrl' || kind === 'link') {
+    // 1.15.0 指令所・マイクロ波：今ある変電所の絵（新しい絵は作らない）。フェージングの事故があればその絵
+    const inc = kind === 'link' && g.incidents.find((i) => i.link === id);
+    k = inc ? Mn.INC_PIC[inc.key] : PIC.sub;
   } else {
     const l = g.lines.find((x) => x.id === id);
     if (!l) return null;
@@ -476,7 +480,7 @@ export function drawPanel(keep = false) {
 // ---- 1.14.2 共通の下シート（詳細・建設カード・場所を選ぶ帯・下のボタンのパネル） ----
 function wantedSheetMode() {
   if (U.B) {
-    const ready = U.B.kind === 'plant' || U.B.kind === 'fc' ? U.B.site : U.B.kind === 'line' || U.B.kind === 'hvdc' ? U.B.from && U.B.to : U.B.town;
+    const ready = U.B.kind === 'plant' || U.B.kind === 'fc' ? U.B.site : U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link' ? U.B.from && U.B.to : U.B.town;
     return ready ? 'bcard' : 'bbar';
   }
   if (U.panel) return 'panel';

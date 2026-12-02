@@ -18,6 +18,7 @@ import { mapAnimOn, markOf, marks, still, terrainOn, waveOf } from './gridfx.js'
 import { buildTap, candidates, closeSel, drawMenu, goUnit, openSel, pick, sheet, unitButtons } from './gridsel.js';
 import { bindOutlook, outlookHtml, townSupplyText } from './griddetail.js';
 import { tutEv, tutFollow } from './gridquiz.js';
+import * as Cu from './gridctrlui.js';
 
 export let panTimer = 0;
 // ---- 1.10.3 町を見る（案1）：地図を描き直さずに隠して切り替え、SVG は差分更新 ----
@@ -370,7 +371,7 @@ function terrainKeyHtml() {
   const sw = (cls, name) => `<span><i class="${cls}"></i>${name}</span>`;
   const coalKey = '<span><svg class="gtercoal" viewBox="-10 -7 20 14" aria-hidden="true"><path d="M-8.5,6 L-4,-2 L0,-5.5 L4,-1.5 L8.5,6Z" class="gcoalbody"/></svg>炭田</span>';
   const fcKeySvg = '<span><svg class="gterfc" viewBox="-10 -8 20 16" aria-hidden="true"><rect x="-8" y="-6.5" width="16" height="13" rx="2.5" class="gfcbody"/><path d="M-4.5-1.5h9M2.5-3.5l2 2-2 2M4.5 2H-4.5M-2.5 0l-2 2 2 2" class="gfcar"/></svg>変換所（FC）</span>';
-  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}${fcKeySvg}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜90%')}${sw('ku1', '90% 超で注意')}${sw('ku2', '100% 超')}${sw('ku3', '120% 超')}${sw('kht', '切れている（周波数違い）')}<small>線の太さ（電圧）・海</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}${sw('kcable', '海底ケーブル')}${sw('khvdc', '直流送電')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
+  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}${fcKeySvg}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜90%')}${sw('ku1', '90% 超で注意')}${sw('ku2', '100% 超')}${sw('ku3', '120% 超')}${sw('kht', '切れている（周波数違い）')}<small>線の太さ（電圧）・海</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}${sw('kcable', '海底ケーブル')}${sw('khvdc', '直流送電')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}${sw('kcomm', '保安通信（電力線搬送・マイクロ波。指令所・回線の詳細と、回線を建てる間だけ）')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
 }
 // 表示の細かさ（1.6.0）：縮めたときは「大」の町の名前だけ。中・小の町・水力の地点は拡大すると出す。東京の区は町の中まで拡大したときだけ
 // （それより縮めたときは、いちばん目立つ区に「東京」とだけ出す）。建設モードで光る地点・選んだ地点はいつも出す
@@ -483,10 +484,11 @@ function topInner(g) {
   }
   s += `<g class="gflows${U.B ? ' gdim' : ''}" aria-hidden="true">${flows}</g>`;
   // 建設モードの仮の線（点線）
-  if ((U.B?.kind === 'line' || U.B?.kind === 'hvdc') && U.B.from && U.B.to) {
-    const L2 = linePath(P.get(U.B.from), P.get(U.B.to), U.B.kind === 'hvdc' ? 'direct' : U.B.route, U.B.kind === 'hvdc' || Gm.LINES[U.B.lk].dc);
+  if ((U.B?.kind === 'line' || U.B?.kind === 'hvdc' || U.B?.kind === 'link') && U.B.from && U.B.to) {
+    const L2 = linePath(P.get(U.B.from), P.get(U.B.to), U.B.kind === 'line' ? U.B.route : 'direct', U.B.kind !== 'line' || Gm.LINES[U.B.lk].dc);
     s += `<path d="${L2.d}" class="gtemp" fill="none"/>`;
   }
+  s += Cu.commSvg(g, P); // 1.15.0 保安通信の回線（詳細と建設の間だけ）
   // 地点：目立つ順に置き、近すぎるものは点にする。文字は重ならないものだけ
   const has = (n) => g.plants.some((p) => p.site === n.id) || g.subs.some((v) => v.town === n.id) || (g.convs || []).some((v) => v.town === n.id) || (g.fcs || []).some((v) => v.site === n.id) || (g.hvdcs || []).some((h) => h.a === n.id || h.b === n.id) || g.loads.some((l) => l.town === n.id);
   const start = Gm.startId(g);
@@ -662,16 +664,17 @@ const HAZ_ICON = {
   ground: '<path d="M0,-4.8 V-0.6 M-4.2,-0.6 H4.2 M-2.7,1.7 H2.7 M-1.2,4 H1.2"/>',
   reactor: '<path d="M-4.2,-1.6 H3.6 M1.8,-3.5 L3.8,-1.6 L1.8,0.3 M4.2,1.8 H-3.6 M-1.8,-0.1 L-3.8,1.8 L-1.8,3.7"/>',
   anchor: '<circle cx="0" cy="-3.6" r="1.2"/><path d="M0,-2.4 V4.5 M-2.4,-0.8 H2.4 M-4.2,1.6 C-3.8,3.9 -1.8,4.6 0,4.6 C1.8,4.6 3.8,3.9 4.2,1.6 M-4.8,2.2 L-4.2,1.4 L-3.2,2.2 M4.8,2.2 L4.2,1.4 L3.2,2.2"/>',
+  phone: '<path d="M-4.6,-2.6 C-4.6,-4.4 -3.4,-4.8 -2.4,-4.6 L-1.2,-2.4 C-1,-2 -1.2,-1.6 -1.6,-1.3 L-2.2,-0.9 C-1.5,0.7 -0.4,1.9 1.1,2.5 L1.6,1.9 C1.9,1.5 2.3,1.4 2.7,1.6 L4.7,2.8 C4.9,3.8 4.4,4.8 2.7,4.8 C-1.3,4.6 -4.6,1.4 -4.6,-2.6Z"/>', // 1.15.0 電力線搬送（保安通信）
 };
-const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具' };
+const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信' };
 // 1.6.5 送電線の対策の印：その対策で防ぐ危険の絵に、右下の小さな ✓（緑）。架空地線＝雷・耐塩がいし＝塩害・相間スペーサ＝雪・消弧リアクトル＝地絡・分路リアクトル＝充電電流・埋設＝錨
-const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor' };
+const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor', carrier: 'phone' };
 const CHECK = '<path class="gchkb" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/><path class="gchk" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/>';
 const optGlyph = (o) => `<g class="gh-${OPT_HAZ[o]}" transform="translate(-1.1,-1.1) scale(.78)">${HAZ_ICON[OPT_HAZ[o]]}</g>${CHECK}`;
 // 文字の前に添える小さな絵（HTML）
 export const hazIcon = (h) => (HAZ_ICON[h] ? `<svg class="ghazi" viewBox="-6 -6 12 12" aria-hidden="true"><g class="gh-${h}">${HAZ_ICON[h]}</g></svg>` : '');
 export const optIcon = (o) => `<svg class="ghazi" viewBox="-6.5 -6.5 13 13" aria-hidden="true">${optGlyph(o)}</svg>`;
-export const optKey = (o) => `${optIcon(o)}＝${HAZ_WORD[OPT_HAZ[o]]}の対策（${Gm.LINE_OPTS[o].name}）`;
+export const optKey = (o) => (o === 'carrier' ? `${optIcon(o)}＝${HAZ_WORD.phone}（${Gm.LINE_OPTS[o].name}）` : `${optIcon(o)}＝${HAZ_WORD[OPT_HAZ[o]]}の対策（${Gm.LINE_OPTS[o].name}）`);
 // 7px の文字の幅（おおよそ。半角 4px・全角 7px）
 const textW7 = (str) => [...str].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 4 : 7), 0);
 // x・y：left なら左端の印の中心（線の名前の右に並べる）、そうでなければ真ん中
@@ -859,6 +862,13 @@ function targetPointForSheet(g) {
       const P = linePath(at(Gm.nodeOf(g, h.a)), at(Gm.nodeOf(g, h.b)), 'direct', true);
       return { x: P.lx, y: P.ly };
     }
+    if (U.sel.kind === 'ctrl') return g.ctrl ? at(Gm.nodeOf(g, g.ctrl.site)) : null; // 1.15.0
+    if (U.sel.kind === 'link') {
+      const k = (g.links || []).find((x) => x.id === U.sel.id);
+      if (!k) return null;
+      const pa = at(Gm.nodeOf(g, k.a)), pb = at(Gm.nodeOf(g, k.b));
+      return { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+    }
     const l = g.lines.find((x) => x.id === U.sel.id);
     if (!l) return null;
     const P = linePath(at(Gm.nodeOf(g, l.a)), at(Gm.nodeOf(g, l.b)), l.route, Gm.LINES[l.kind].dc);
@@ -866,7 +876,7 @@ function targetPointForSheet(g) {
   }
   if (sheetMode === 'bcard' && U.B) {
     if (U.B.kind === 'plant' || U.B.kind === 'fc') return U.B.site ? at(Gm.nodeOf(g, U.B.site)) : null;
-    if (U.B.kind === 'sub' || U.B.kind === 'conv') return U.B.town ? at(Gm.nodeOf(g, U.B.town)) : null;
+    if (U.B.kind === 'sub' || U.B.kind === 'conv' || U.B.kind === 'ctrl') return U.B.town ? at(Gm.nodeOf(g, U.B.town)) : null;
     if (U.B.from && U.B.to) {
       const pa = at(Gm.nodeOf(g, U.B.from)), pb = at(Gm.nodeOf(g, U.B.to));
       return { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };

@@ -294,6 +294,7 @@ export function netsHtml(g, { inNow = false } = {}) {
         if (n.fcFlows.outPlan > 0.5) fcParts.push(`${fcLabel} へ −${kw(n.fcFlows.outPlan)}（計画）`);
       }
       if (n.reserveCut > 0.5) fcParts.push(`予備力目標 −${kw(n.reserveCut)}（${fcLabel}）`);
+      if (n.afc?.kw > 0.5) fcParts.push(A.esc(Gm.afcText(n.afc, n.hz))); // 1.15.0 AFC（指令所の段 3）
       return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}</div>`;
     })
     .join('');
@@ -342,6 +343,7 @@ export function nowSheet() {
     ${dim.length ? `<h3>電圧の低下（${dim.length}）</h3>${dim.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), '届いている', A.esc(Gm.whyText(g, r.w)))).join('')}` : ''}
     ${trips.length ? `<h3>周波数違いで切れている線（${trips.length}）</h3>${trips.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), '切れている', `${x.hzPair ? `${A.esc(x.hzPair[0])} ${x.hzPair[1]} Hz と ${A.esc(x.hzPair[2])} ${x.hzPair[3]} Hz。` : ''}つないだ瞬間に脱調して、保護装置で切れた`)).join('')}` : ''}
     ${over.length ? `<h3>使用率が 100% を超えている線（${over.length}）</h3>${over.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), `使用率 ${pct(l.lines[x.id].util)}`, '120% を2時間超えると保護装置で切れる。回線を増やすか、別の道を作る')).join('')}` : ''}
+    ${(l.nets || []).filter((n) => n.afc?.kw > 0.5).map((n) => `<h3>AFC（給電指令所）</h3><p class="small">AFC で周波数を ${(n.hz || 50).toFixed(1)} Hz に${Math.abs(n.afc.x || 0) < 0.005 ? '戻している' : 'できるだけ戻している（余裕が足りず、一部だけ）'}（${A.esc(Gm.nodeOf(g, n.main)?.name || '')}の網・${kw(n.afc.kw)}）。${A.esc(Gm.AFC_WHY)}</p>`).join('')}
     ${netsHtml(g, { inNow: true })}`,
     ({ onAll, close }) => {
       onAll('[data-focus]', 'click', (e) => {
@@ -530,6 +532,9 @@ export function announceDone(g, before) {
     else if (f.kind === 'plant' || f.kind === 'dualHz') mark(f.x.site, rich ? 'doneplant' : 'done');
     else if (f.kind === 'fc') mark(f.x.site, rich ? 'donesub' : 'done');
     else if (f.kind === 'sub' || f.kind === 'conv') mark(f.x.town, rich ? 'donesub' : 'done');
+    else if (f.kind === 'ctrl') mark(f.x.site, rich ? 'donesub' : 'done'); // 1.15.0
+    else if (f.kind === 'link') mark(f.x.a, 'done');
+    else if (f.kind === 'ctrlStage') g.ctrl && mark(g.ctrl.site, 'done');
     else mark(f.x.node, 'done');
   }
   if (done.length && onGrid() && !U.townView) drawMap();

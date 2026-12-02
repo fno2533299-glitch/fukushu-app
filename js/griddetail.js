@@ -18,6 +18,7 @@ import {
 } from './gridsel.js';
 import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf, plantFuelText } from './gridpanels.js';
 import { T } from './gridquiz.js';
+import * as Cu from './gridctrlui.js';
 
 // 1.7.4 町に、どこから届いているか（直流・交流・届いていない）
 // ---- 1.8.1 町の次の24時間の需給（申し込みのカード・町の詳細）----
@@ -284,7 +285,7 @@ export function nodePanel(g, lc, id) {
       const qd = Gm.quoteDualHz(g, lc, p.id);
       dualLine = `<p><button class="btn small" data-dualhz="${p.id}">両サイクルにする${qd.ok ? `（${A.num(qd.cost)} コイン）` : ''}</button></p>`;
     }
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${fuelLine}${inspLine}${dualLine}${wasteLine}</div>`;
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${Cu.plantCtrlLine(g, p)}${fuelLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subRows = n.town
     ? `<h3>変電所</h3>${subs.length ? subs.map((x) => `<p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.subs[id] || 0)}`}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p>`).join('') : '<p class="small">なし（11 kV 以上の送電線をつなぐには変電所が要る）</p>'}
@@ -302,7 +303,7 @@ export function nodePanel(g, lc, id) {
   const splitRows = Gm.isSplitSite(g, id) ? splitLinesHtml(g, id) : '';
   const hzRows = hzConvHtml(g, lc, id);
   const facilSum = [plants.length ? `発電所 ${plants.length}` : '', subs.length ? `変電所 ${subs.length}` : '', convs.length ? `変換所 ${convs.length}` : '', fcs.length ? `FC ${fcs.length}` : '', hvdcs.length ? `直流 ${hvdcs.length}` : ''].filter(Boolean).join('・') || 'なし';
-  h += dSec('facil', '設備', facilSum, `<h3>発電所</h3>${plantRows}${subRows}${fcRows}${hvdcRows}${splitRows}${hzRows}`);
+  h += dSec('facil', '設備', facilSum, `<h3>発電所</h3>${plantRows}${subRows}${fcRows}${hvdcRows}${Cu.nodeCtrlRows(g, id)}${splitRows}${hzRows}`);
 
   // 畳める見出し：需要・投資・記念の建物（町のみ）
   if (n.town) {
@@ -361,6 +362,7 @@ export function nodePanel(g, lc, id) {
       onAll('[data-cap]', 'click', (e) => capDialog(e.currentTarget.dataset.cap));
       onAll('[data-rm]', 'click', (e) => removeDialog(...e.currentTarget.dataset.rm.split(':')));
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
+      Cu.bindCtrlLinks(onAll); // 1.15.0 指令所・マイクロ波の詳細へ
       onAll('[data-hzconv]', 'click', () => hzConvDialog(id));
       onAll('[data-dualhz]', 'click', (e) => dualHzDialog(e.currentTarget.dataset.dualhz));
       onAll('[data-swdual]', 'click', async (e) => {
@@ -564,6 +566,7 @@ function historyInnerHtml(n) {
   if (n.game) rows.push('<p class="small">ゲームの地点（実在の川の名前を使った、史実ではない地点）</p>');
   else if (n.fact) rows.push(`<p class="small">${n.year && !n.fact.startsWith(String(n.year)) ? `${n.year}年 ` : ''}${A.esc(n.fact)}</p>`);
   else if (n.year) rows.push(`<p class="small">${n.hydro ? `運転開始 ${n.year}年` : `${n.year}年`}</p>`);
+  for (const f of J.nodeFacts(n.id)) rows.push(`<p class="small">${A.esc(f.text)}（出典 ${A.esc(f.src)}・確かめた）</p>`); // 1.15.0
   if (n.hydro) rows.push(`<p class="small">使える水の上限 ${kw(n.hydro)}：${n.limitBy === 'ゲーム' ? 'ゲームの値' : '今の最大出力（運転開始のころの値ではない。その川の力の目安）'}</p>`);
   const conf = confOf(n.conf);
   rows.push(`<p class="small gsrc">${n.src ? `出典 ${A.esc(n.src)}${conf ? `（${conf}）` : ''} ・ ` : ''}位置はおおよそ <button class="link" data-sources>出典の一覧</button></p>`);
@@ -617,9 +620,9 @@ export function capDialog(loadId) {
 
 export function removeDialog(kind, id) {
   const g = G();
-  const x = { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [], fc: g.fcs || [], hvdc: g.hvdcs || [] }[kind].find((v) => v.id === id);
+  const x = kind === 'ctrl' ? g.ctrl : { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [], fc: g.fcs || [], hvdc: g.hvdcs || [], link: g.links || [] }[kind].find((v) => v.id === id);
   if (!x) return;
-  const name = kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'hvdc' ? `${Gm.hvdcName(g, x)} ${kw(x.kw)}` : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : kind === 'fc' ? `${Gm.FCS[x.type].short} ${kw(x.kw)}` : `変圧器 ${x.mva} MVA`;
+  const name = kind === 'ctrl' || kind === 'link' ? Cu.ctrlRemoveName(g, kind, x) : kind === 'plant' ? `${Gm.PLANTS[x.type].short} ${kw(x.kw)}` : kind === 'line' ? Gm.lineName(g, x) : kind === 'hvdc' ? `${Gm.hvdcName(g, x)} ${kw(x.kw)}` : kind === 'conv' ? `${Gm.CONVS[x.type].short} ${kw(x.kw)}` : kind === 'fc' ? `${Gm.FCS[x.type].short} ${kw(x.kw)}` : `変圧器 ${x.mva} MVA`;
   sheet(
     `<h2>撤去する</h2>
     <p>${A.esc(name)} を手放しますか。建設費の 30%（${yen(Gm.removeBack(x))}）が<b>収益</b>に戻ります（コインは戻りません）。</p>
@@ -629,7 +632,7 @@ export function removeDialog(kind, id) {
         const back = Gm.removeAsset(g, kind, id);
         await save();
         close();
-        if (U.sel?.id === id || (U.sel && kind !== 'line' && kind !== 'hvdc' && !Mn.removables(G(), U.sel.id).length)) U.sel = null;
+        if (U.sel?.id === id || U.sel?.kind === 'ctrl' || U.sel?.kind === 'link' || (U.sel && kind !== 'line' && kind !== 'hvdc' && !Mn.removables(G(), U.sel.id).length)) U.sel = null;
         screen();
         act('remove', { name, back });
       }),
@@ -710,6 +713,7 @@ export function linePanel(g, lc, id) {
       ${hop ? '<p class="small gstrait">島づたいの長い径間で四国へ渡る（最長径間 2,357 m。鉄塔の高さで船の通り道を空けた。1962年10月）</p>' : l.seaKm != null ? `<p class="small gstrait">海峡を渡る線（海の上 ${l.seaKm.toFixed(1)} km。高い鉄塔）</p>` : ''}
       <div class="gchips-d">${chips.join('')}</div>
       ${alertHtml}
+      ${Cu.lineCtrlLine(g, l)}
       <div class="gsrow2">${actBtns.join('')}</div>
       ${dSec('lstat', '状態と設備', stTxt, statBody)}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
@@ -729,6 +733,7 @@ export function linePanel(g, lc, id) {
       onAll('[data-addopts]', 'click', () => optDialog(id));
       onAll('[data-sources]', 'click', sourcesSheet);
       onAll('[data-rm]', 'click', () => removeDialog('line', id));
+      Cu.bindCtrlLinks(onAll);
     },
   };
 }

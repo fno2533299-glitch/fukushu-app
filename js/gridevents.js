@@ -14,6 +14,7 @@ import {
   RESTRICT_ERA, restrictOn, townForecast, townVNode,
 } from './gridnet.js';
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, perfNow } from './gridbuild.js';
+import { CARRIER_WHY, carrierLost, ctrlDurK, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -47,9 +48,11 @@ export const INCIDENTS = {
   arcBack: { q: ['Q24', 'Q25', 'Q26'], title: '水銀整流器の逆弧', units: ['denken3-kikai-U05', 'denken2-kikai-U05', 'transmission-1-U11'] }, // 1.13.0
   commFail: { q: ['Q27', 'Q28', 'Q29'], title: '転流失敗', units: ['transmission-1-U11', 'transmission-1-U12', 'denken2-kikai-U05'] }, // 1.14.0
   cableCut: { q: ['Q30', 'Q31', 'Q32'], title: '海底ケーブルの損傷', units: ['transmission-1-U03', 'denken2-denryoku-U07', 'denken3-denryoku-U07'] }, // 1.14.1
+  carrierDown: { q: ['Q33', 'Q34', 'Q35'], title: '搬送の途絶', units: ['telecom-1-U01', 'telecom-1-U05'] }, // 1.15.0
+  fading: { q: ['Q36', 'Q37', 'Q38'], title: 'フェージング', units: ['rikugi1-a-U03', 'telecom-1-U04'] }, // 1.15.0
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : {});
+export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
@@ -70,7 +73,7 @@ export function raise(G, lc, key, info = {}) {
   }
   return inc;
 }
-export const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : inc.conv ? (G.convs || []).find((c) => c.id === inc.conv) : inc.fc ? (G.fcs || []).find((f) => f.id === inc.fc) : inc.hvdc ? (G.hvdcs || []).find((h) => h.id === inc.hvdc) : null);
+export const targetOf = (G, inc) => (inc.plant ? G.plants.find((p) => p.id === inc.plant) : inc.line ? G.lines.find((l) => l.id === inc.line) : inc.sub ? G.subs.find((s) => s.id === inc.sub) : inc.conv ? (G.convs || []).find((c) => c.id === inc.conv) : inc.fc ? (G.fcs || []).find((f) => f.id === inc.fc) : inc.hvdc ? (G.hvdcs || []).find((h) => h.id === inc.hvdc) : inc.link ? (G.links || []).find((k) => k.id === inc.link) : null);
 const repHit = (G, towns, d) => {
   for (const n of towns) G.rep[n] = Math.max(0.2, (G.rep[n] ?? 1) - d);
 };
@@ -223,6 +226,20 @@ export function resolveIncident(G, id, correct) {
         recordRepair(G, inc.cost * 0.5);
       }
       ok('修理の船を早く手配でき、止まる日数が 20 日に縮んだ。', '手配が遅れて 30 日止まり、修理費が 1.5 倍かかった。');
+      break;
+    case 'carrierDown':
+      // 1.15.0 搬送の途絶：正解でその線の停止時間を半分に（別の道で連絡がつき、復旧が早い）、誤答は被害なし（今のまま）
+      if (correct) scaleOutage(G, inc, 0.5, 1);
+      ok('別の道（電話・ほかの回線）で連絡がつき、復旧が早まった。この線の停止が半分になった。', '連絡の道を探すのに手間取り、ふだんどおりの時間で復旧した（被害は増えない）。');
+      break;
+    case 'fading':
+      // 1.15.0 フェージング：正解でその回の停止を 0 に＋スペースダイバーシティ（以後の起きやすさ半分）、誤答は 12 時間停止
+      if (correct && x) {
+        x.downUntil = Math.min(x.downUntil || 0, G.t);
+        delete x.downWhy;
+        x.divers = true;
+      }
+      ok('高さの違う 2 つのアンテナで受けるようにした（スペースダイバーシティ）。回線はすぐ戻り、これからのフェージングは半分になる。', '原因がつかめず、回線が 12 時間止まった。');
       break;
     default:
       text = '';
@@ -669,7 +686,7 @@ export function failures(G, lc, prev) {
     if (!p.on || p.downUntil > t) continue;
     if (rnd(G) >= plantFailRate(G, p, t, lc) / 24) continue;
     if (shielded()) continue;
-    const dur = Math.round((24 + 48 * rnd(G)) * prot);
+    const dur = Math.round((24 + 48 * rnd(G)) * prot * ctrlDurK(G, 'plant', p)); // 1.15.0 指令所の段 1：つながった設備は −20%
     const cost = repairCost(p);
     recordRepair(G, cost);
     G.acc.fails++;
@@ -704,7 +721,7 @@ export function failures(G, lc, prev) {
     if (rnd(G) >= hz.perDay / 24) continue;
     if (shielded()) continue;
     const cause = pickWeighted(G, [['other', 1], ['thunder', hz.m.thunder - 1], ['coast', hz.m.coast - 1], ['snow', hz.m.snow - 1]]);
-    const dur = Math.round((12 + 36 * rnd(G)) * prot * (optOn(l, 'petersen', t) && cause === 'other' ? LINE_OPTS.petersen.k : 1));
+    const dur = Math.round((12 + 36 * rnd(G)) * prot * (optOn(l, 'petersen', t) && cause === 'other' ? LINE_OPTS.petersen.k : 1) * ctrlDurK(G, 'line', l));
     const cost = repairCost(l);
     const circuit = lineCircuits(l, t) >= 2; // 2回線以上あれば、止まるのは1回線
     if (circuit) l.c1Until = t + dur;
@@ -716,8 +733,16 @@ export function failures(G, lc, prev) {
     const why = { other: '設備の故障', thunder: '雷', coast: '塩害（がいしの汚れ）', snow: '着雪・ギャロッピング' }[cause];
     const info = { line: l.id, dur, cost, circuit, what: `${name}が${why}で止まった（${circuit ? '1回線' : '全回線'}）。` };
     const key = cause === 'thunder' ? (optOn(l, 'gw', t) ? 'backFlash' : 'lightning') : cause === 'coast' ? 'salt' : cause === 'snow' ? 'gallop' : G.era >= 4 && l.km >= 50 && !optOn(l, 'petersen', t) ? 'arc' : null;
-    const inc = key && raise(G, lc, key, { ...info, cool: 6 });
-    if (!inc) addReport(G, { title: `${name}の故障`, what: `${info.what}修理に ${dur}時間。`, why, units: INCIDENTS[key || 'lightning'].units });
+    // 1.15.0 搬送の途絶：今の事故（key）がないときだけ。電力線搬送の付いた線が全回線止まり、指令所から届かなくなった発電所があるとき
+    const lost = key ? [] : carrierLost(G, l, t);
+    if (lost.length) {
+      const cWhat = `${info.what}この線の電力線搬送も途切れ、${lostNames(G, lost)}へ指令所から連絡がつかない。`;
+      const cinc = raise(G, lc, 'carrierDown', { ...info, what: cWhat, cool: 6 });
+      if (!cinc) addReport(G, { title: `${name}の故障（搬送の途絶）`, what: `${cWhat}修理に ${dur}時間。`, why: CARRIER_WHY, units: INCIDENTS.carrierDown.units });
+    } else {
+      const inc = key && raise(G, lc, key, { ...info, cool: 6 });
+      if (!inc) addReport(G, { title: `${name}の故障`, what: `${info.what}修理に ${dur}時間。`, why, units: INCIDENTS[key || 'lightning'].units });
+    }
     note(G, `${name}が${why}で止まった`);
     // 1.14.0 転流失敗：交流の線が故障したとき、その地点につながる他励式の変換器（FC・直流送電）も 1 時間止まる
     if (!LINES[l.kind].dc) {
@@ -747,7 +772,7 @@ export function failures(G, lc, prev) {
     const rate = 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (G.maint === 'defer' ? 2.5 : 1);
     if (rnd(G) >= rate / 24) continue;
     if (shielded()) continue;
-    const dur = Math.round((24 + 48 * rnd(G)) * prot);
+    const dur = Math.round((24 + 48 * rnd(G)) * prot * ctrlDurK(G, 'sub', s));
     const cost = repairCost(s);
     s.downUntil = t + dur;
     recordRepair(G, cost);
@@ -1093,6 +1118,17 @@ export function missionHour(G, last, bad) {
   const chushiL = G.lines.find((l) => isChushi(l.a, l.b) && !LINES[l.kind].dc && lineActive(G, l, last.t));
   if (chushiL && (last.lines[chushiL.id] || G.plants.some((p) => P(p).ac && plantReady(p, last.t) && acComponent(G, chushiL.a).has(p.site)))) d.chushi = true;
   if ((G.hvdcs || []).some((x) => isHokuhon(x.a, x.b) && (last.hvdcs?.[x.id]?.totalKw || 0) > 1e-3)) d.hokuhon = true;
+  // 1.15.0 M29（電力線搬送だけで指令所と発電所がつながった）・M30（100 km 以上のマイクロ波を通って発電所に届く）・M31（AFC の網で品質の低下なし）
+  const reach = last.ctrlReach;
+  if (reach && G.ctrl) {
+    const ps = G.plants.filter((p) => p.readyAt <= last.t);
+    if (ps.some((p) => p.site !== G.ctrl.site && reachOf(reach, p.site) & REACH.carrier)) d.carrierLink = true;
+    if (ps.some((p) => reachOf(reach, p.site) & REACH.long)) d.microLink = true;
+  }
+  if (last.afcNet) {
+    d.afcH = (d.afcH || 0) + 1;
+    if (last.afcBad) d.afcBad = true;
+  }
   if (!missionDone(G, 'M28')) {
     const up = new Map();
     const find = (v) => {
@@ -1138,6 +1174,9 @@ function missionDaily(G) {
     if (day.chushi) G.chushiDays = (G.chushiDays || 0) + 1;
     if (day.hokuhon) G.hokuhonDays = (G.hokuhonDays || 0) + 1;
     if (day.allIslands) G.allIslandsDays = (G.allIslandsDays || 0) + 1;
+    if (day.carrierLink) G.carrierLinkDays = (G.carrierLinkDays || 0) + 1;
+    if (day.microLink) G.microLinkDays = (G.microLinkDays || 0) + 1;
+    G.afcStreak = (day.afcH || 0) >= AFC_DAY_H && !day.afcBad ? (G.afcStreak || 0) + 1 : 0;
   }
   // 石油危機の終了チェック（M20：危機の間に負荷遮断・全域停電なし）
   for (const oe of G.events) {
@@ -1153,6 +1192,8 @@ function missionDaily(G) {
     if (r) achieveMission(G, m, r);
   }
 }
+// 1.15.0 M31：AFC の網があった時間がその日 12 時間以上で、その網で品質の低下（±0.2 Hz 超）が 1 時間もない日
+export const AFC_DAY_H = 12;
 const servedDay = (day, n, k = 0.9) => {
   const v = day?.towns[n];
   return !!v && v[0] > 1e-9 && v[1] >= k * v[0] - 1e-9;
@@ -1332,6 +1373,15 @@ export function missionCheck(G, m, day) {
     case 'allIslands':
       // 1.14.0 M28：4島すべてに通電した町があり、交流線・FC・直流線でたどってすべてつながった日が 7 日
       return (G.allIslandsDays || 0) >= (c.days || 7) ? { info: { days: G.allIslandsDays } } : null;
+    case 'carrierLink':
+      // 1.15.0 M29：指令所（段 1 以上）と発電所 1 か所以上が、電力線搬送だけでつながった日が 1 日
+      return (G.carrierLinkDays || 0) >= (c.days || 1) ? { info: { days: G.carrierLinkDays } } : null;
+    case 'microLink':
+      // 1.15.0 M30：長さ 100 km 以上のマイクロ波の回線で、指令所と発電所がつながった日が 7 日
+      return (G.microLinkDays || 0) >= (c.days || 7) ? { info: { days: G.microLinkDays } } : null;
+    case 'afcWeek':
+      // 1.15.0 M31：AFC を受け持つ発電所があり、その網で品質の低下のなかった日が 7 日続く
+      return (G.afcStreak || 0) >= (c.days || 7) ? { info: { days: G.afcStreak } } : null;
     default:
       return null;
   }
@@ -1453,6 +1503,17 @@ export function missionProgress(G, m) {
       if (closed.length) return `${closed.join('・')}のエリアを開くと始められる`;
       return `4 島の全国連系 ${G.allIslandsDays || 0} / ${c.days || 7} 日`;
     }
+    case 'carrierLink':
+      if (!G.ctrl) return '給電指令所 0 / 1（変電所のある町に建てる）';
+      if (!((G.ctrl.stage || 0) >= 1)) return G.ctrl.readyAt > G.t ? '給電指令所は工事中' : '指令所を段 1「給電所」に改造する（収益で）';
+      return `電力線搬送だけで発電所とつながった日 ${G.carrierLinkDays || 0} / ${c.days || 1} 日`;
+    case 'microLink':
+      if (!G.ctrl) return '給電指令所 0 / 1';
+      if (!((G.links || []).some((k) => k.km >= 100))) return '100 km 以上のマイクロ波の回線 0 / 1';
+      return `100 km 以上のマイクロ波で発電所とつながった日 ${G.microLinkDays || 0} / ${c.days || 7} 日`;
+    case 'afcWeek':
+      if (!((G.ctrl?.stage || 0) >= 3)) return '指令所を段 3「AFC」に改造する';
+      return `AFC の網で周波数の品質を守った日 ${G.afcStreak || 0} / ${c.days || 7} 日（続けて）`;
     default:
       return '';
   }

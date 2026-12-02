@@ -6,6 +6,7 @@ import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
 import { addReport } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
+import { ctrlMaintBase } from './gridctrl.js';
 
 // ---- 時間 ----
 export const HOUR_MS = 150000; // ゲームの1時間＝現実の2.5分（1日＝1時間）
@@ -118,7 +119,10 @@ export const LINE_OPTS = {
   petersen: { name: '消弧リアクトル', hazard: null, k: 0.6, era: 4, gates: ['prot'], masteredGate: true, blueprint: 'petersen' },
   reactor: { name: '分路リアクトル（両端）', hazard: null, cableOnly: true, era: 6, gates: ['reactor'], masteredGate: true },
   bury: { name: 'ケーブルの埋設と外装', hazard: 'anchor', cableOnly: true, k: 0.5, gates: ['cable'] },
+  // 1.15.0 保安通信の電力線搬送：66 kV 以上の交流の線だけ。費用は線の費用の 5%（costK。ゲームの値）×回線数。線が止まると回線も止まる（gridctrl.js）
+  carrier: { name: '電力線搬送', hazard: null, era: 3, minKv: 66, gates: ['comm'], costK: 0.05 },
 };
+export const optCostK = (o) => LINE_OPTS[o]?.costK ?? OPT_K;
 // 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。
 // 工期は線の建設と同じ式。工事の間も線は止めない（1回線ずつ・短い停止で済む工事とみなす）。効くのは工事が終わってから（l.optAt）
 export const OPT_K = 0.2;
@@ -195,7 +199,8 @@ export const DEBT_RATE = 0.2; // 借入れ返済（収入に対する割合）
 export const coinOf = (base) => Math.round(base * COIN_K);
 export const yenValue = (baseCost) => (baseCost || 0) * YEN_K;
 export function dailyMaint(G, maint = G.maint) {
-  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0);
+  // 1.15.0 指令所とマイクロ波の回線を足し、指令所の段 2 でつながった水力を −30%（ctrlMaintBase）
+  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0) + ctrlMaintBase(G);
   return yenValue(assets) * MAINT_RATE * (maint === 'defer' ? 0.5 : 1);
 }
 export const repairCost = (x) => yenValue(x?.cost || 0) * REPAIR_RATE;
@@ -274,6 +279,12 @@ export const GATES = {
   fc: ['transmission-1-U11', 'transmission-1-U12', 'denken3-kikai-U05', 'denken2-kikai-U05'], // 1.13.0 周波数変換所 FC
   cable: ['transmission-1-U03', 'transmission-1-U04', 'denken2-denryoku-U07', 'denken3-denryoku-U07'], // 1.14.0 交流の海底ケーブル
   reactor: ['transmission-1-U07', 'denken2-denryoku-U05', 'power-system-U07'], // 1.14.0 分路リアクトル
+  // 1.15.0 給電指令所と保安通信（afc は 1 問定着で開く）
+  ctrl: ['power-system-U01', 'power-system-U02'],
+  comm: ['telecom-1-U01', 'telecom-1-U05', 'rikugi1-a-U01'],
+  tele: ['telecom-1-U02', 'telecom-1-U11', 'digital-U01'],
+  afc: ['power-system-U02', 'power-system-U04', 'control-1-U07', 'control-1-U08'],
+  micro: ['telecom-1-U03', 'telecom-1-U04', 'rikugi1-a-U03'],
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -295,8 +306,9 @@ export const PERF = {
   fc: ['transmission-1-U11', 'transmission-1-U12', 'power-system-U14'], // 1.13.0 周波数変換所 FC
   cable: ['transmission-1-U03', 'transmission-1-U04', 'transmission-1-U05'], // 1.14.0 海底ケーブル
   hvdc: ['transmission-1-U11', 'transmission-1-U12'], // 1.14.0 直流送電
+  micro: ['telecom-1-U03', 'telecom-1-U04', 'telecom-1-U05', 'rikugi1-a-U01', 'rikugi1-a-U03'], // 1.15.0 マイクロ波（フェージングの起きにくさ）
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
@@ -530,6 +542,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     priority: ['P1'], nextId: 2,
     plants: [{ id: 'P1', type: 'dcCoal', kw: 25, site: home, cost: 3000, proto: false, builtAt: 0, readyAt: 0, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: true }],
     lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, hvdcs: [], hvdcCtrl: {}, // 1.10.4 電鉄用の変換所、1.13.0 FC・分割地点の町の側、1.14.0 直流送電
+    ctrl: null, links: [], // 1.15.0 給電指令所・マイクロ波の回線
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -581,6 +594,9 @@ export function upgrade(G) {
   if (!G.townSide || typeof G.townSide !== 'object') G.townSide = {};
   if (!Array.isArray(G.hvdcs)) G.hvdcs = []; // 1.14.0 直流の線と交直変換所
   if (!G.hvdcCtrl || typeof G.hvdcCtrl !== 'object') G.hvdcCtrl = {};
+  // 1.15.0 給電指令所・マイクロ波の回線（古い保存は null・空で始まる）。ミッション M29〜M31 の日数（carrierLinkDays・microLinkDays・afcStreak）はないとき 0 として読む
+  if (G.ctrl === undefined || (G.ctrl && typeof G.ctrl !== 'object')) G.ctrl = null;
+  if (!Array.isArray(G.links)) G.links = [];
   for (const l of G.lines || []) {
     if (!Array.isArray(l.cDown)) l.cDown = []; // 1.14.1 回線ごとの停止
     if (l.cableKm > 0 && Array.isArray(l.hazards) && !l.hazards.includes('anchor')) l.hazards.push('anchor');

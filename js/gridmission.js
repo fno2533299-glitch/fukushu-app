@@ -13,6 +13,9 @@
 //   { kind: 'chushiN2', n }                        1.14.0 広島〜松山の線が n 回線以上
 //   { kind: 'hokuhon', days }                      1.14.0 函館〜上北の直流の線が送電した日が days 日
 //   { kind: 'allIslands', days }                   1.14.0 4島それぞれに通電した町があり、交流線・FC・直流線でたどってすべてつながった日が days 日
+//   { kind: 'carrierLink', days }                  1.15.0 指令所（段 1 以上）と発電所 1 か所以上が、電力線搬送だけでつながった日が days 日
+//   { kind: 'microLink', days }                    1.15.0 長さ 100 km 以上のマイクロ波の回線を通って、指令所と発電所がつながった日が days 日
+//   { kind: 'afcWeek', days }                      1.15.0 AFC を受け持つ発電所があり、その網で品質の低下（±0.2 Hz 超）のなかった日が days 日続く
 import * as J from './gridjapan.js';
 
 export const MISSIONS = [
@@ -215,6 +218,28 @@ export const MISSIONS = [
     hint: '九州は関門、四国は中四、北海道は北本、東と西は FC',
     year: 1979, short: '北海道から九州までの全国連系', text: '1979年12月、北本連系により北海道から九州までの全国の電力連系がそろった',
     src: 'S43', conf: true,
+  },
+  // ---- 1.15.0 給電指令所と保安通信（E3・E5）。出典 S44〜S47 ----
+  {
+    id: 'M29', era: 3, name: '電力線で話す', goal: '給電指令所（段 1 以上）と発電所 1 か所以上が、電力線搬送だけでつながった日を 1 日つくる',
+    cond: { kind: 'carrierLink', days: 1 }, units: ['telecom-1-U05', 'power-system-U02'],
+    hint: '指令所を建て、発電所へ向かう 66 kV 以上の線に電力線搬送を付ける',
+    year: 1918, short: '鬼怒川線の電力線搬送電話（世界最初の実験）', text: '1918年、鬼怒川線（下滝水力発電所〜尾久変電所、66 kV・2回線・124 km）で、世界最初の電力線搬送電話の実験が行われた',
+    src: 'S44', conf: true,
+  },
+  {
+    id: 'M30', era: 6, name: 'マイクロ波で結ぶ', goal: '長さ 100 km 以上のマイクロ波の回線で、指令所と発電所がつながった日を 7 日つくる',
+    cond: { kind: 'microLink', days: 7 }, units: ['telecom-1-U03', 'rikugi1-a-U03'],
+    hint: '東北なら仙台から会津若松へ（史実の道）',
+    year: 1953, short: '仙台〜会津若松のマイクロ波の保安通信', text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化した（2 GHz 帯・144 km・23回線）。羽山・霊山・五万堂山の無人中継所は国内初',
+    src: 'S45', conf: true,
+  },
+  {
+    id: 'M31', era: 6, name: 'AFC で周波数を守る', goal: 'AFC を受け持つ発電所があり、その網で品質の低下（±0.2 Hz 超）のなかった日を 7 日続ける',
+    cond: { kind: 'afcWeek', days: 7 }, units: ['power-system-U02', 'control-1-U07'],
+    hint: 'AFC は調整池式かダムが受け持つ。回線がないと届かない',
+    year: 1954, short: 'AFC の営業運転（松尾川・平岡）', text: '1954年3月、四国電力の松尾川第一・第二発電所で AFC が営業運転に入った（日立は「本邦におけるこの種装置の最初の製品」と書く）。1957年2月には中部電力が平岡水力に置いた',
+    src: 'S46・S47', conf: true,
   },
 ];
 export const missionOf = (id) => MISSIONS.find((m) => m.id === id) || null;
