@@ -27,6 +27,7 @@ const FILES = [
   './js/gridquiz.js',
   './js/gridctrlui.js',
   './js/grideconui.js',
+  './js/griduc.js',
   './js/griddev.js',
   './js/gridmenu.js',
   './js/gridimg.js',

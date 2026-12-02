@@ -2,8 +2,8 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
-import { DAM_HOURS, LOADS, nodeOf, POND_HOURS } from './griddata.js';
-import { capNow, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
+import { DAM_HOURS, LINES, LOADS, nodeOf, POND_HOURS } from './griddata.js';
+import { capNow, commitNet, convAvgEff, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
 import { HZCONV } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
@@ -517,4 +517,214 @@ export function edSummary(G) {
     spillYesterday: yest?.spill || 0,
     hasHydroData: yHy !== 0 || avgHy !== 0 || peakCutKw > 0.5 || !!G?.ctrl?.hydroCo,
   };
+}
+
+// ---- 1.15.3 起動停止計画の腕試し（2 時間刻み 12 列 × 指令所接続火力） ----
+export const ucTargetDay = (G) => Math.floor((G?.t || 0) / 24) + 1;
+export const ucUnlocked = (G, lc, t = G.t) => ctrlStage(G, t) >= 4 && !!lc?.gate?.uc;
+
+export function ucTargetPlants(G, lc, t = G.t) {
+  const reach = ctrlReach(G, t);
+  if (!reach) return [];
+  return G.plants
+    .filter((p) => isEdThermal(p) && plantReady(p, t) && ctrlLinked(G, 'plant', p, reach))
+    .sort((a, b) => ratedUnitCost(G, lc, a, t) - ratedUnitCost(G, lc, b, t) || a.id.localeCompare(b.id));
+}
+
+// 翌日の交流網ごとの予測需要（kW。直流分と電鉄変換所効率を考慮）と 12 列の棒用データ
+function ucForecastCtx(G, lc, day) {
+  const t0 = day * 24;
+  const reach = ctrlReach(G, G.t);
+  const acNets = networks(G, G.t, false).filter((n) => n.plants.length);
+  const dcNets = networks(G, G.t, true).filter((n) => n.plants.length);
+  const dcOf = new Map();
+  for (const dn of dcNets) for (const nid of dn.nodes) dcOf.set(nid, dn);
+  const acCan = new Set();
+  for (const an of acNets) if (an.plants.some((p) => plantReady(p, G.t))) for (const nid of an.nodes) acCan.add(nid);
+
+  const splitCache = new Map();
+  const splitAt = (tt) => {
+    if (!splitCache.has(tt)) {
+      const gen = new Map(), tram = new Map();
+      for (const ld of G.loads) {
+        const v = loadKw(G, ld, tt);
+        if (ld.type === 'tram') tram.set(ld.town, (tram.get(ld.town) || 0) + v);
+        else gen.set(ld.town, (gen.get(ld.town) || 0) + v);
+      }
+      splitCache.set(tt, { gen, tram });
+    }
+    return splitCache.get(tt);
+  };
+  const dcShareCache = new Map();
+  const dcShareAt = (dn, tt) => {
+    if (!dn) return null;
+    const key = `${dn.nodes[0]}|${tt}`;
+    if (!dcShareCache.has(key)) {
+      const cap = dn.plants.filter((p) => plantReady(p, tt)).reduce((s, p) => s + p.kw, 0) * 0.95;
+      const sp = splitAt(tt).gen;
+      const m = new Map();
+      let left = cap;
+      for (const grp of [dn.nodes.filter((n) => (sp.get(n) || 0) > 0 && !acCan.has(n)), dn.nodes.filter((n) => (sp.get(n) || 0) > 0 && acCan.has(n))]) {
+        const sum = grp.reduce((a, n) => a + (sp.get(n) || 0), 0);
+        const k = sum > 0 ? Math.min(1, left / sum) : 0;
+        for (const n of grp) m.set(n, k);
+        left -= sum * k;
+      }
+      dcShareCache.set(key, m);
+    }
+    return dcShareCache.get(key);
+  };
+  const netIdx = new Map(acNets.map((n, i) => [n, i]));
+  const fcDemand = (net, tt) => {
+    const sp = splitAt(tt);
+    let x = 0;
+    for (const nid of net.nodes) {
+      const vg = sp.gen.get(nid) || 0;
+      if (vg) x += vg * (1 - (dcShareAt(dcOf.get(nid), tt)?.get(nid) || 0));
+      const vt = sp.tram.get(nid) || 0;
+      if (vt && !((G.tramDown?.[nid] || 0) > tt)) {
+        const { cap, eff } = convAvgEff(G, nid, tt, lc);
+        if (cap > 0) x += Math.min(vt, cap) / eff;
+      }
+    }
+    return x;
+  };
+  const hourDem = Array.from({ length: 24 }, (_, h) => acNets.map((n) => fcDemand(n, t0 + h)));
+  const bars = Array.from({ length: 12 }, (_, c) => {
+    const s0 = hourDem[2 * c].reduce((a, b) => a + b, 0);
+    const s1 = hourDem[2 * c + 1].reduce((a, b) => a + b, 0);
+    return Math.max(s0, s1);
+  });
+  return { t0, reach, acNets, netIdx, fcDemand, hourDem, bars };
+}
+
+export function ucForecast24(G, lc, day = ucTargetDay(G)) {
+  const ctx = ucForecastCtx(G, lc, day);
+  return { day, bars: ctx.bars, hours: ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0)) };
+}
+
+// セルの「起動できない」判定（最小停止時間・起動時間が間に合わない）
+export function ucCellLocks(G, p, row, day = ucTargetDay(G)) {
+  const t0 = day * 24;
+  const start = P(p)?.start || 0;
+  const readyBy = p.on ? G.t : p.onAt != null ? p.onAt : Math.max(G.t, p.offAt != null ? p.offAt + start : G.t) + start;
+  const stops = [];
+  if (p.on && row[0] === 0) stops.push(t0);
+  for (let c = 1; c < 12; c++) {
+    if (row[c - 1] === 1 && row[c] === 0) stops.push(t0 + c * 2);
+  }
+  return Array.from({ length: 12 }, (_, c) => {
+    const tCol = t0 + c * 2;
+    if (tCol < readyBy) return true;
+    return stops.some((ts) => tCol > ts && tCol < ts + 2 * start);
+  });
+}
+
+export function ucNormalizeRow(G, p, row, day = ucTargetDay(G)) {
+  const r = row.map((v) => (v ? 1 : 0));
+  for (let pass = 0; pass < 12; pass++) {
+    const locks = ucCellLocks(G, p, r, day);
+    let changed = false;
+    for (let c = 0; c < 12; c++) {
+      if (locks[c] && r[c]) (r[c] = 0), (changed = true);
+    }
+    if (!changed) break;
+  }
+  return r;
+}
+
+// 自動の計画：同じ見込みの需要で commitNet（段 5 なら 2.3 も）を 24 時間ぶん回して 2 時間刻みに丸める（G は変えない）
+export function ucAutoPlan(G, lc, day = ucTargetDay(G), ctx = null) {
+  ctx ||= ucForecastCtx(G, lc, day);
+  const targets = ucTargetPlants(G, lc, G.t);
+  const simPlants = G.plants.map((p) => ({ ...p }));
+  const simMap = new Map(simPlants.map((p) => [p.id, p]));
+  const simG = { ...G, ucPlan: null, plants: simPlants };
+  const simNets = ctx.acNets.map((net) => ({ ...net, plants: net.plants.map((p) => simMap.get(p.id)).filter(Boolean) }));
+  const onHours = new Map(targets.map((p) => [p.id, new Uint8Array(24)]));
+  for (let tt = G.t; tt < ctx.t0 + 24; tt++) {
+    for (const sNet of simNets) {
+      commitNet(simG, lc, tt, sNet, ctx.fcDemand, { dry: false, noUcPlan: true, ctrlReach: ctx.reach });
+    }
+    const h = tt - ctx.t0;
+    if (h >= 0 && h < 24) {
+      for (const p of targets) if (simMap.get(p.id)?.on) onHours.get(p.id)[h] = 1;
+    }
+  }
+  const rows = {};
+  for (const p of targets) {
+    const hr = onHours.get(p.id);
+    const raw = Array.from({ length: 12 }, (_, c) => (hr[2 * c] || hr[2 * c + 1] ? 1 : 0));
+    rows[p.id] = ucNormalizeRow(G, p, raw, day);
+  }
+  return { day, rows, targets };
+}
+
+// 計画の見込み燃料費（起動費込み）と足りない時間帯を軽く計算する（runNet は回さず dispatch ＋ 1.15.1 の配分関数のみ）
+export function ucEvalPlan(G, lc, day, rows, ctx = null) {
+  ctx ||= ucForecastCtx(G, lc, day);
+  const targets = ucTargetPlants(G, lc, G.t);
+  const targetSet = new Set(targets.map((p) => p.id));
+  const simStore = new Map(G.plants.map((p) => [p.id, p.store || 0]));
+  const shortCols = Array(12).fill(false);
+  let runFuel = 0;
+
+  for (let h = 0; h < 24; h++) {
+    const tk = ctx.t0 + h;
+    const col = Math.floor(h / 2);
+    for (let ni = 0; ni < ctx.acNets.length; ni++) {
+      const net = ctx.acNets[ni];
+      const dem = ctx.hourDem[h][ni];
+      const needH = dem * (1 + G.lossRatio);
+      const needResH = needH * (1 + G.reserve);
+      const ready = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || (rows[p.id]?.[col] ?? 0) === 1));
+      const ordered = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
+      const units = ordered.map((p) => {
+        const sp = simStore.get(p.id) ?? 0;
+        const cap = !P(p).coal && (p.type === 'pond' || p.type === 'dam')
+          ? Math.min(p.kw, sp + hydroInflow(G, p, tk)) * (p.convUntil > tk ? 0.8 : 1)
+          : capNow(G, { ...p, store: sp }, tk, false, lc);
+        return { p, kw: p.kw, cap, min: P(p).min * p.kw };
+      });
+      const capSum = units.reduce((a, u) => a + u.cap, 0);
+      if (needResH > 1e-6 && capSum < needResH - 1e-6) shortCols[col] = true;
+      if (!units.length) continue;
+      const plan = dispatch(units, needH);
+      applyEconDispatch(G, lc, tk, net, units, plan, ctx.reach);
+      for (const u of units) {
+        const out = plan.out.get(u.p.id) || 0;
+        if (P(u.p).coal) runFuel += plantFuelCost(G, lc, u.p, out, tk);
+        else if (u.p.type === 'pond' || u.p.type === 'dam') {
+          const maxS = hydroMaxStore(u.p);
+          simStore.set(u.p.id, Math.max(0, Math.min(maxS, (simStore.get(u.p.id) ?? 0) + hydroInflow(G, u.p, tk) - out)));
+        }
+      }
+    }
+  }
+
+  let startCost = 0;
+  for (const p of targets) {
+    const row = rows[p.id];
+    if (!row) continue;
+    for (let c = 0; c < 12; c++) {
+      const prev = c === 0 ? (p.on || p.onAt != null) : row[c - 1] === 1;
+      if (!prev && row[c] === 1) startCost += plantStartCost(G, lc, p, ctx.t0 + c * 2);
+    }
+  }
+  return { runFuel, startCost, totalFuel: runFuel + startCost, shortCols };
+}
+
+export function adoptUcPlan(G, lc, day, rows) {
+  const ctx = ucForecastCtx(G, lc, day);
+  const auto = ucAutoPlan(G, lc, day, ctx);
+  const cleanRows = {};
+  for (const p of auto.targets) cleanRows[p.id] = ucNormalizeRow(G, p, rows[p.id] || auto.rows[p.id], day);
+  const autoEval = ucEvalPlan(G, lc, day, auto.rows, ctx);
+  const userEval = ucEvalPlan(G, lc, day, cleanRows, ctx);
+  G.ucPlan = { day, rows: cleanRows, autoFuel: autoEval.totalFuel, userFuelEst: userEval.totalFuel, autoAdded: 0 };
+  return { ucPlan: G.ucPlan, autoEval, userEval };
+}
+
+export function clearUcPlan(G) {
+  if (G) G.ucPlan = null;
 }

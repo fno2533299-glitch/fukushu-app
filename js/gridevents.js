@@ -347,6 +347,23 @@ export function daily(G, lc) {
     G.econCur = newEconDay();
     checkDeficit(G, lc);
   } else G.econCur ||= newEconDay();
+  // 1.15.3 起動停止計画（腕試し）：採用した翌日が終わったら結果の報告と最高記録（コインは付けない）
+  if (G.ucPlan && day > G.ucPlan.day) {
+    const actual = G.econDays?.length ? G.econDays[G.econDays.length - 1].fuel || 0 : 0;
+    const auto = G.ucPlan.autoFuel || 0;
+    const added = G.ucPlan.autoAdded || 0;
+    const diff = auto - actual;
+    const best = diff > 0.5 && (!G.ucBest || diff > G.ucBest.diff);
+    if (best) G.ucBest = { day: G.ucPlan.day, diff: Math.round(diff), actual: Math.round(actual), auto: Math.round(auto), t };
+    addReport(G, {
+      title: '運転計画（腕試し）の結果',
+      what: `計画どおりの燃料費 ${Math.round(actual).toLocaleString('ja-JP')} 円（自動の計画なら ${Math.round(auto).toLocaleString('ja-JP')} 円の見込み）・自動で足した ${added}回。${diff > 0.5 ? `自動より ${Math.round(diff).toLocaleString('ja-JP')} 円安かった${best ? '（最高記録）' : ''}。` : '（実際の需要で足りなくなる時間は自動で足す）'}`,
+      units: ['power-system-U06'],
+      ok: diff > 0.5,
+    });
+    note(G, `運転計画の結果：燃料費 ${Math.round(actual).toLocaleString('ja-JP')} 円`);
+    G.ucPlan = null;
+  }
   updateAutoGamma(G, lc, t); // 1.15.3 段 5：今日入る水を使い切る γ を自動更新
   // 1.8.2 日ごとの利益（収益の使い道の値段の元。直近 30 日）。前の日の 0 時からの G.yr.profit の差（年の変わり目の日は数えない）
   if (G.dayMark && G.dayMark.idx === G.yr.idx) G.profDays = [...(G.profDays || []), Math.round(G.yr.profit - G.dayMark.profit)].slice(-30);

@@ -454,7 +454,7 @@ export function freqOutcome(units, dP, load, f0) {
 
 // 1つの網の1時間分。dem：node → { f（予測）, a（実際）, q（実際の無効電力） }。o.dry：状態を変えない（見込みの計算）
 // 1.13.0 FC 用オプション：fcReserveHelp（予備力目標の節減上限 kW）、fcPlanDelta（予測の送受 kW）、fcHelpOut（応援送出 kW）、fcIn/fcOut（実際の受電・送出 kW）、fcInj（vnode → p kW）、alreadyCommitted、onlineOverride
-function commitNet(G, lc, t, net, fc, o) {
+export function commitNet(G, lc, t, net, fc, o = {}) {
   const ready = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
   const orderedReady = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
   const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
@@ -481,52 +481,78 @@ function commitNet(G, lc, t, net, fc, o) {
   };
   const accAt = (k) => (acc24 && k <= 24 ? acc24[k] : committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0));
   const histLam = stage5 ? (G.lamHist || []).filter((x) => x && x.lam > 0).slice(-1)[0]?.lam ?? null : null;
+  const ucPlan = !net.dc && !o.assume && !o.noUcPlan && G.ucPlan?.rows ? G.ucPlan : null;
+  const dayNow = Math.floor(t / 24);
+  const ucActiveDay = !!ucPlan && dayNow === ucPlan.day;
+  const ucPreDay = !!ucPlan && dayNow === ucPlan.day - 1;
   const online = [];
   const commit = new Map();
   const started = [];
   const ucSaved = [];
+  const ucPlannedOff = [];
   for (const p of orderedReady) {
     const D = P(p);
     const cap = capNow(G, p, t, true, lc);
     let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false;
-    for (let k = 0; k <= D.start + 4; k++) {
-      if (need(k) <= accAt(k) + 1e-9) continue;
-      keep = true;
-      const bare = needBare(k) > accAt(k) + 1e-9;
-      if (bare) keepShort = true;
-      if (k >= D.start && k <= D.start + 1) {
-        want = true;
-        if (bare) wantShort = true;
+    const row = ucPlan && (ucActiveDay || ucPreDay) ? ucPlan.rows[p.id] : null;
+    if (row && ucActiveDay) {
+      const col = Math.floor((t % 24) / 2);
+      const planOn = !!row[col];
+      keep = planOn;
+      want = planOn;
+      if (!planOn && D.start > 0) {
+        const tf = t + D.start;
+        if (Math.floor(tf / 24) === ucPlan.day && row[Math.floor((tf % 24) / 2)]) want = true;
       }
-    }
-    const wasOn = !!p.on, wasStarting = p.onAt != null;
-    if (wasOn && !keep && !o.assume && stage5 && isEdThermal(p) && ctrlLinked5(G, 'plant', p, o.ctrlReach)) {
-      let kHit = -1;
-      for (let k = 0; k <= 24; k++) {
-        if (need24[k] > acc24[k] + 1e-9) {
-          kHit = k;
-          break;
+      if (!planOn) ucPlannedOff.push({ p, D, cap });
+    } else {
+      for (let k = 0; k <= D.start + 4; k++) {
+        if (need(k) <= accAt(k) + 1e-9) continue;
+        keep = true;
+        const bare = needBare(k) > accAt(k) + 1e-9;
+        if (bare) keepShort = true;
+        if (k >= D.start && k <= D.start + 1) {
+          want = true;
+          if (bare) wantShort = true;
         }
       }
-      if (kHit >= 0) {
-        const minKw = D.min * p.kw;
-        let lamUse = histLam;
-        if (lamUse == null) {
-          const margC = [...committed].reverse().find((c) => isEdThermal(c.p));
-          lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, D.min, t);
-        }
-        const keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
-        const sc = plantStartCost(G, lc, p, t);
-        if (keepExtra < sc) {
+      if (row && ucPreDay && D.start > 0) {
+        const tf = t + D.start;
+        if (Math.floor(tf / 24) === ucPlan.day && row[Math.floor((tf % 24) / 2)]) {
+          want = true;
           keep = true;
-          ucKeep = true;
-          if (!o.dry && !p._ucKept) {
-            ucSaved.push({ p, save: sc - keepExtra });
-            p._ucKept = true;
+        }
+      }
+      const wasOn = !!p.on, wasStarting = p.onAt != null;
+      if (wasOn && !keep && !o.assume && stage5 && isEdThermal(p) && ctrlLinked5(G, 'plant', p, o.ctrlReach)) {
+        let kHit = -1;
+        for (let k = 0; k <= 24; k++) {
+          if (need24[k] > acc24[k] + 1e-9) {
+            kHit = k;
+            break;
+          }
+        }
+        if (kHit >= 0) {
+          const minKw = D.min * p.kw;
+          let lamUse = histLam;
+          if (lamUse == null) {
+            const margC = [...committed].reverse().find((c) => isEdThermal(c.p));
+            lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, D.min, t);
+          }
+          const keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
+          const sc = plantStartCost(G, lc, p, t);
+          if (keepExtra < sc) {
+            keep = true;
+            ucKeep = true;
+            if (!o.dry && !p._ucKept) {
+              ucSaved.push({ p, save: sc - keepExtra });
+              p._ucKept = true;
+            }
           }
         }
       }
     }
+    const wasOn = !!p.on, wasStarting = p.onAt != null;
     if (!ucKeep && !o.dry && p._ucKept) p._ucKept = false;
     const md = !wasOn && !wasStarting ? minDownLeft(p, t) : 0;
     commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md, ucKeep });
@@ -547,6 +573,37 @@ function commitNet(G, lc, t, net, fc, o) {
     if (!o.dry) (p.on = on), (p.onAt = on ? null : onAt), (p.offAt = on ? null : offAt);
     if (on || onAt != null) addCommitted(p, cap, on ? t : onAt);
     if (on) online.push(p);
+  }
+  // 腕試し採用日：実際の需要で足りなくなる時間は、計画で停止にしていた火力も今の決め方で足す
+  if (ucActiveDay && ucPlannedOff.length && !o.assume) {
+    let addedHere = false;
+    for (const { p, D, cap } of ucPlannedOff) {
+      if (p.on || p.onAt != null) continue;
+      let needMore = false, wantMore = false, bareMore = false, wantBare = false;
+      for (let k = 0; k <= D.start + 4; k++) {
+        if (need(k) <= accAt(k) + 1e-9) continue;
+        needMore = true;
+        const bare = needBare(k) > accAt(k) + 1e-9;
+        if (bare) bareMore = true;
+        if (k >= D.start && k <= D.start + 1) {
+          wantMore = true;
+          if (bare) wantBare = true;
+        }
+      }
+      if (!needMore) continue;
+      const md = minDownLeft(p, t);
+      if (md > 0) continue;
+      const onNow = D.start === 0;
+      const onAtNew = onNow ? null : t + D.start;
+      if (!o.dry) (p.on = onNow), (p.onAt = onAtNew), (p.offAt = null);
+      const sc = plantStartCost(G, lc, p, t);
+      if (sc > 0) started.push({ p, cost: sc });
+      addCommitted(p, cap, onNow ? t : onAtNew);
+      if (onNow) online.push(p);
+      commit.set(p.id, { want: wantMore, keep: true, wantShort: wantBare, keepShort: bareMore, minDown: 0, ucKeep: false });
+      addedHere = true;
+    }
+    if (addedHere && !o.dry) ucPlan.autoAdded = (ucPlan.autoAdded || 0) + 1;
   }
   for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null), (p._ucKept = false);
   const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
@@ -809,7 +866,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
 
 // 1時間分を解く（直流の網 → 残りを交流の網）。o.dry：状態を変えない。o.assume：使える発電機はすべて運転中とみなす
 // 1.10.4 電鉄（tram）：交流の網から電鉄用の変換所（G.convs）を通してのみ届く。変換所の容量までしか届かず、損失（電鉄 kW ÷ 効率 − 電鉄 kW）を交流側の需要に足す
-function convAvgEff(G, town, t, lc) {
+export function convAvgEff(G, town, t, lc) {
   const cs = convsAt(G, town, t);
   if (!cs.length) return { cap: 0, eff: 0.9 };
   const cap = cs.reduce((a, c) => a + c.kw, 0);

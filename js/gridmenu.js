@@ -331,6 +331,8 @@ export function actText(g, kind, x = {}) {
       return `水火力協調の γ を ${Number(x.value ?? 0).toFixed(1)} 円/kWh にした`;
     case 'gammaAuto':
       return x.value ? `γ の自動を入れた（${Number(x.gamma ?? 0).toFixed(1)} 円/kWh）` : `γ の自動を切った（${Number(x.gamma ?? 0).toFixed(1)} 円/kWh）`;
+    case 'ucAdopt':
+      return `明日（${(x.day ?? 0) + 1}日目）の運転計画を採用した`;
     case 'idle':
       return `${nodeName(g, x.site)}の${plantText(x)}を${x.idle ? '休止した' : '動かせるようにした'}`;
     case 'hz':

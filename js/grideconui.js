@@ -6,6 +6,7 @@ import { A, drawPanel, kw, learningNow, save, yen } from './gridui.js';
 import { act } from './gridfx.js';
 import { haulShort, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf } from './gridpanels.js';
+import { openUcSheet } from './griduc.js';
 
 const CHART_COLS = ['#2563eb', '#d97706', '#059669', '#dc2626', '#7c3aed', '#0891b2'];
 
@@ -180,7 +181,15 @@ export function runDispatchHtml(g, lc) {
     }
     body = `<div class="gedbox">${chart}${unitButtons(Gm.ED_UNITS)}</div>${hydroBlock}`;
   }
-  return `<h3>給電のしかた</h3>${seg}${!lc.gate.econ ? `<p class="small">「経済負荷配分」を使うには、電力系統工学「燃料費特性と等増分燃料費の法則」で 1 問正解が要る。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.econ)}` : ''}${body}`;
+  let ucBlock = '';
+  if (!lc.gate.uc) {
+    ucBlock = `<div class="gedbox"><h4>起動停止計画の腕試し</h4><p class="small">電力系統工学「送電損失・起動停止計画・水火力協調・燃料制約」を 1 問正解すると、明日の運転計画を組めるようになります。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.uc)}</div>`;
+  } else {
+    const planNote = g.ucPlan ? `<p class="small">明日（${g.ucPlan.day + 1}日目）の運転計画を採用中</p>` : '';
+    const bestNote = g.ucBest ? `<p class="small">最高記録：自動より <b>−${yen(g.ucBest.diff)}</b></p>` : '';
+    ucBlock = `<div class="gedbox"><div class="spread grow"><h4>起動停止計画（腕試し・任意）</h4><button class="btn small primary" data-openuc>明日の運転計画を組む</button></div>${planNote}${bestNote}</div>`;
+  }
+  return `<h3>給電のしかた</h3>${seg}${!lc.gate.econ ? `<p class="small">「経済負荷配分」を使うには、電力系統工学「燃料費特性と等増分燃料費の法則」で 1 問正解が要る。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.econ)}` : ''}${body}${ucBlock}`;
 }
 
 export function bindRunDispatch({ $, onAll, g: gg }) {
@@ -231,6 +240,7 @@ export function bindRunDispatch({ $, onAll, g: gg }) {
     drawPanel(true);
     act('gamma', { value: r.gamma });
   });
+  onAll('[data-openuc]', 'click', () => openUcSheet());
 }
 
 // 運転のパネルの優先順位リスト行に付ける札

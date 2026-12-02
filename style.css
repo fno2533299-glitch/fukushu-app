@@ -1613,3 +1613,17 @@ details.imp-row > summary { cursor: pointer; }
 .gedsave small { display: block; color: var(--muted); }
 .gappmc { margin: 4px 0 2px; }
 .gappmwhy { margin: 0 0 4px; color: var(--muted); font-size: 0.78rem; }
+/* 1.15.3 起動停止計画の腕試し */
+.gucsvg { margin-bottom: 6px; }
+.gucbar { fill: var(--ok); opacity: .82; }
+.gucbar.short { fill: var(--ng); opacity: .9; }
+.gucrow { margin: 6px 0; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 75%, transparent); }
+.gucrow .spread { margin: 0 0 4px; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
+.gucgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
+.guccell { min-height: 36px; padding: 0; border-radius: 5px; border: 1px solid var(--line); font-size: 0.68rem; font-weight: 700; cursor: pointer; text-align: center; }
+.guccell.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+.guccell.off { background: var(--bg); color: var(--muted); }
+.guccell.lock { background: repeating-linear-gradient(135deg, var(--bg), var(--bg) 3px, var(--line) 3px, var(--line) 6px); color: var(--muted); opacity: .7; cursor: not-allowed; }
+.guccell.short { box-shadow: 0 0 0 1.5px var(--ng) inset; }
+.gucbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.gucbtns .btn { flex: 1 1 auto; min-height: 44px; margin: 0; }
