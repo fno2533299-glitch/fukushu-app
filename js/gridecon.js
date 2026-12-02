@@ -6,7 +6,7 @@ import { DAM_HOURS, LOADS, nodeOf, POND_HOURS } from './griddata.js';
 import { capNow, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
 import { HZCONV } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
-import { AFC_TYPES, ctrlLinked, ctrlReach, ctrlStage } from './gridctrl.js';
+import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 
 // 部分負荷の燃料費（ゲームの値）：F(x) = 定格の燃料費 × (a + b x + c x^2)、x = 出力 / 定格、出力 0 で 0
 // a + b + c = 1、最低出力 x = 0.3 で効率が定格の 85%（試作/検算_系統_経済負荷配分_v1.py）
@@ -76,6 +76,8 @@ export function xAtLambda(G, lc, p, lam, t = G.t, capKw = p.kw) {
 export const isEdThermal = (p) => !!P(p)?.ac && !!P(p)?.coal && p.type !== 'nuclear';
 export const edEnabled = (G, t = G.t) => ctrlStage(G, t) >= 4 && G.ctrl?.dispatch === 'econ';
 export const hydroCoEnabled = (G, lc, t = G.t) => edEnabled(G, t) && !!G.ctrl?.hydroCo && !!lc?.gate?.hydroTh && G.ctrl?.gamma != null;
+export const gammaAutoEnabled = (G, lc, t = G.t) => ctrlStage(G, t) >= 5 && hydroCoEnabled(G, lc, t) && (G.ctrl?.gammaAuto ?? true);
+export const effectiveGamma = (G, lc, t = G.t) => (gammaAutoEnabled(G, lc, t) && G.ctrl?.gammaAutoVal != null ? G.ctrl.gammaAutoVal : G.ctrl?.gamma);
 
 // γ つまみの範囲（対象の火力の増分燃料費の最小〜最大、0.1 円/kWh 刻み）
 export function gammaRange(G, lc, t = G.t) {
@@ -116,17 +118,80 @@ export function setHydroCo(G, lc, on) {
       if (AFC_TYPES.includes(p.type)) p.store0 = p.store || 0;
     }
     if (G.ctrl.gamma == null) G.ctrl.gamma = defaultGamma(G, lc);
+    if (ctrlStage(G) >= 5 && G.ctrl.gammaAuto === undefined) G.ctrl.gammaAuto = true;
+    if (gammaAutoEnabled(G, lc)) updateAutoGamma(G, lc, G.t);
   }
   return { ok: true, on: G.ctrl.hydroCo, gamma: G.ctrl.gamma };
 }
 
 export function setGamma(G, lc, val) {
   if (!G.ctrl) return { ok: false, why: '指令所がない' };
+  if (gammaAutoEnabled(G, lc)) return { ok: false, why: 'γ を自動で合わせているため動かせない（切にすると手動で動かせる）' };
   const r = gammaRange(G, lc);
   const v = Math.max(r.min, Math.min(r.max, Math.round(Number(val) * 10) / 10));
   if (!Number.isFinite(v)) return { ok: false, why: '数値が不正' };
   G.ctrl.gamma = v;
   return { ok: true, gamma: v };
+}
+
+export function setGammaAuto(G, lc, on) {
+  if (ctrlStage(G) < 5) return { ok: false, why: '指令所を段 5 にする必要がある' };
+  if (!hydroCoEnabled(G, lc)) return { ok: false, why: '水火力協調を入れる必要がある' };
+  if (on) {
+    G.ctrl.gammaAuto = true;
+    updateAutoGamma(G, lc, G.t);
+  } else {
+    if (G.ctrl.gammaAutoVal != null) G.ctrl.gamma = G.ctrl.gammaAutoVal;
+    G.ctrl.gammaAuto = false;
+  }
+  return { ok: true, auto: G.ctrl.gammaAuto, gamma: effectiveGamma(G, lc) };
+}
+
+// 毎日 0 時（段 5・水火力協調 入・γ 自動）：マイクロ波でつながった調整池式・ダムの「今日入る水＋（今の池−半分）」をちょうど使い切る γ を二分法で求める
+export function updateAutoGamma(G, lc, t = G.t) {
+  if (ctrlStage(G, t) < 5 || !hydroCoEnabled(G, lc, t) || !(G.ctrl?.gammaAuto ?? true)) return null;
+  const reach = ctrlReach(G, t);
+  const microHy = G.plants.filter((p) => AFC_TYPES.includes(p.type) && plantReady(p, t) && ctrlLinked5(G, 'plant', p, reach));
+  if (!microHy.length) return null;
+  let targetKwh = 0;
+  for (const p of microHy) {
+    let inflow24 = 0;
+    for (let k = 0; k < 24; k++) inflow24 += hydroInflow(G, p, t + k);
+    targetKwh += inflow24 + ((p.store || 0) - hydroMaxStore(p) / 2);
+  }
+  targetKwh = Math.max(0, targetKwh);
+  const hist = (G.lamHist || []).filter((x) => x && x.lam > 0).slice(-24).sort((a, b) => b.lam - a.lam);
+  const r = gammaRange(G, lc, t);
+  if (!hist.length) {
+    const v = G.ctrl.gamma ?? defaultGamma(G, lc, t);
+    G.ctrl.gammaAutoVal = v;
+    return v;
+  }
+  const thList = G.plants.filter((p) => isEdThermal(p) && plantReady(p, t) && ctrlLinked(G, 'plant', p, reach));
+  const H_cap = microHy.reduce((a, p) => a + p.kw, 0);
+  const allHyCap = G.plants.filter((p) => AFC_TYPES.includes(p.type) && plantReady(p, t) && ctrlLinked(G, 'plant', p, reach)).reduce((a, p) => a + p.kw, 0);
+  const share = allHyCap > 1e-6 ? H_cap / allHyCap : 1;
+  const TAt = (gam) => thList.reduce((a, p) => a + Math.max(P(p).min * p.kw, Math.min(p.kw, xAtLambda(G, lc, p, gam, t, p.kw) * p.kw)), 0);
+  const useAt = (gam) => {
+    const tg = TAt(gam);
+    let sum = 0;
+    for (const rec of hist) {
+      if (!(rec.lam > gam)) break; // 降順なので打ち切り可
+      const S_rec = (rec.th || 0) + (rec.hydro || 0);
+      const h = S_rec > 1e-6 ? Math.min(H_cap, Math.max(0, S_rec - tg) * share) : H_cap;
+      sum += h;
+    }
+    return sum;
+  };
+  let lo = r.min, hi = r.max;
+  for (let i = 0; i < 32; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (useAt(mid) > targetKwh) lo = mid;
+    else hi = mid;
+  }
+  const gam = Math.max(r.min, Math.min(r.max, Math.round(((lo + hi) * 0.5) * 10) / 10));
+  G.ctrl.gammaAutoVal = gam;
+  return gam;
 }
 
 // 対象火力 thUnits で合計 targetKw を等増分燃料費 λ（二分法）で配分する
@@ -181,16 +246,41 @@ export function applyEconDispatch(G, lc, t, net, units, plan, reach) {
   let H = 0;
   const H_cap = edHy.reduce((a, u) => a + u.cap, 0);
   if (edHy.length > 0) {
-    const gamma = G.ctrl.gamma;
-    const T_gamma = edTh.reduce((a, u) => {
-      const min = Math.min(u.min, u.cap);
-      return a + Math.max(min, Math.min(u.cap, xAtLambda(G, lc, u.p, gamma, t, u.cap) * u.kw));
-    }, 0);
-    if (S > T_gamma) H = Math.min(H_cap, S - T_gamma);
-    S_th = Math.max(T_min, Math.min(T_max, S - H));
-    H = Math.max(0, Math.min(H_cap, S - S_th));
+    const autoOn = gammaAutoEnabled(G, lc, t) && G.ctrl.gammaAutoVal != null;
+    const hyGroups = new Map();
     for (const u of edHy) {
-      plan.out.set(u.p.id, H_cap > 1e-12 ? H * (u.cap / H_cap) : 0);
+      const gVal = autoOn && ctrlLinked5(G, 'plant', u.p, reach) ? G.ctrl.gammaAutoVal : G.ctrl.gamma;
+      if (!hyGroups.has(gVal)) hyGroups.set(gVal, []);
+      hyGroups.get(gVal).push(u);
+    }
+    const T_at = (gam) => edTh.reduce((a, u) => {
+      const min = Math.min(u.min, u.cap);
+      return a + Math.max(min, Math.min(u.cap, xAtLambda(G, lc, u.p, gam, t, u.cap) * u.kw));
+    }, 0);
+    // 低い方の γ から順に、λ > γ の分の水力を割り当てる
+    for (const [gam, grp] of [...hyGroups.entries()].sort((a, b) => a[0] - b[0])) {
+      const tg = T_at(gam);
+      const grpCap = grp.reduce((a, u) => a + u.cap, 0);
+      const needMore = Math.max(0, S - tg - H);
+      const take = Math.min(grpCap, needMore);
+      H += take;
+      for (const u of grp) plan.out.set(u.p.id, grpCap > 1e-12 ? take * (u.cap / grpCap) : 0);
+    }
+    // 火力が全機上限を切るときは γ に関わらず水力を足す
+    S_th = Math.max(T_min, Math.min(T_max, S - H));
+    const needExtra = Math.max(0, Math.min(H_cap, S - S_th) - H);
+    if (needExtra > 1e-9 && H_cap - H > 1e-9) {
+      const remCap = H_cap - H;
+      for (const u of edHy) {
+        const cur = plan.out.get(u.p.id) || 0;
+        const head = Math.max(0, u.cap - cur);
+        plan.out.set(u.p.id, cur + needExtra * (head / remCap));
+      }
+      H += needExtra;
+    } else if (S - S_th < H - 1e-9 && H > 1e-9) {
+      const k = Math.max(0, S - S_th) / H;
+      for (const u of edHy) plan.out.set(u.p.id, (plan.out.get(u.p.id) || 0) * k);
+      H *= k;
     }
   }
 
@@ -224,11 +314,11 @@ export function applyEconDispatch(G, lc, t, net, units, plan, reach) {
   };
 }
 
-function hydroInflow(G, p, t) {
+export function hydroInflow(G, p, t) {
   const f = flowFactor(G, t);
   return p.type === 'dam' ? p.kw * f * 0.4 : p.kw * f * (POND_HOURS / 24);
 }
-function hydroMaxStore(p) {
+export function hydroMaxStore(p) {
   return p.kw * (p.type === 'dam' ? DAM_HOURS : POND_HOURS);
 }
 
@@ -388,7 +478,7 @@ export function appMarginalCost(G, lc, appId) {
     const diffs = units.filter((u) => (plan1.out.get(u.p.id) || 0) - (plan0.out.get(u.p.id) || 0) > 1e-6);
     if (ed1) {
       if (ed1.hydroCo && ed1.hydroKw > 1e-6 && ed1.hydroKw < ed1.hydroCap - 1e-6 && ed1.hydroKw - (ed0?.hydroKw || 0) > 1e-6) {
-        return { kind: 'gamma', cost: G.ctrl.gamma, hour, rate };
+        return { kind: 'gamma', cost: effectiveGamma(G, lc, tPeak) ?? G.ctrl.gamma, hour, rate };
       }
       if (ed1.kw - (ed0?.kw || 0) > 1e-6) {
         return { kind: 'lambda', cost: ed1.lambda, hour, rate };
@@ -422,6 +512,7 @@ export function edSummary(G) {
     yearEd: avgEd * 365,
     yesterdayHydro: yHy,
     yearHydro: avgHy * 365,
+    yesterdayUc: yest?.ucSave || 0,
     peakCutKw,
     spillYesterday: yest?.spill || 0,
     hasHydroData: yHy !== 0 || avgHy !== 0 || peakCutKw > 0.5 || !!G?.ctrl?.hydroCo,

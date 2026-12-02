@@ -15,6 +15,7 @@ import {
 } from './gridnet.js';
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, perfNow } from './gridbuild.js';
 import { CARRIER_WHY, carrierLost, ctrlDurK, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
+import { updateAutoGamma } from './gridecon.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -346,6 +347,7 @@ export function daily(G, lc) {
     G.econCur = newEconDay();
     checkDeficit(G, lc);
   } else G.econCur ||= newEconDay();
+  updateAutoGamma(G, lc, t); // 1.15.3 段 5：今日入る水を使い切る γ を自動更新
   // 1.8.2 日ごとの利益（収益の使い道の値段の元。直近 30 日）。前の日の 0 時からの G.yr.profit の差（年の変わり目の日は数えない）
   if (G.dayMark && G.dayMark.idx === G.yr.idx) G.profDays = [...(G.profDays || []), Math.round(G.yr.profit - G.dayMark.profit)].slice(-30);
   const s = seasonOf(t);

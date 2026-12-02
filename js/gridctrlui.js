@@ -44,7 +44,11 @@ export function ctrlPanel(g, lc) {
     else if (isNext) right = `${A.esc(q.why || '')}${q.cost ? `（${yen(q.cost)} ・ ${s.days}日）` : ''}`;
     else right = `${ERA_NAME(s.era)}〜`;
     const units = isNext && !q.ok && q.gates ? unitButtons(stageUnits(lc, s)) : '';
-    const hist = n === 4 && Gm.modeOf(g) === 'history' ? '<small class="gfact">史実：1960〜1962年</small>' : '';
+    const hist = n === 4 && Gm.modeOf(g) === 'history'
+      ? '<small class="gfact">史実：1960〜1962年</small>'
+      : n === 5 && Gm.modeOf(g) === 'history'
+        ? '<small class="gfact">史実：1967年12月末、東北電力の総合自動給電装置が運用に入った。AFC（昭和38・39・41年）と経済負荷配分（ELD、昭和40年）をオンラインで一体にした（S50）</small>'
+        : '';
     return `<div class="row${n === stage ? ' now' : ''}"><span><b>段 ${n}「${A.esc(s.name)}」</b>${s.what ? `<small>${A.esc(s.what)}</small>` : ''}${hist}${units}</span><small>${right}</small></div>`;
   }).join('');
   const stageBtn = !building && !c.doing && q.ok ? `<button class="btn primary gwide" data-ctrlstage>段 ${q.stage}「${A.esc(S[q.stage].name)}」に改造する（${yen(q.cost)}・${S[q.stage].days}日）</button>` : '';
@@ -54,7 +58,16 @@ export function ctrlPanel(g, lc) {
   const plantRows = ps.length
     ? ps.map((p) => {
         const via = Gm.linkVia(g, p.site, reach);
-        if (via) return `<p class="spread grow"><span>${plantName(g, p)}</span><small>${stage >= 1 ? 'つながっている' : '回線あり（段 1 から効く）'}（${via}）</small></p>`;
+        if (via) {
+          const m5 = Gm.ctrlLinked5(g, 'plant', p, reach);
+          const s5Txt = stage >= 5 || c.doing?.stage === 5
+            ? `・${m5 ? '段 5：マイクロ波でつながっている' : '電力線搬送だけ（段 5 は届かない）'}`
+            : '';
+          const addM = !m5 && (stage >= 5 || c.doing?.stage === 5) && (g.era || 1) >= Gm.MICRO.era
+            ? `<p class="gunits"><button class="btn small" data-addmicro="${p.site}">マイクロ波を建てる（指令所から）</button></p>`
+            : '';
+          return `<div class="gnodeplant"><p class="spread grow"><span>${plantName(g, p)}</span><small>${stage >= 1 ? 'つながっている' : '回線あり（段 1 から効く）'}（${via}${s5Txt}）</small></p>${addM}</div>`;
+        }
         const btns = noReachButtons(g, lc, p);
         return `<div class="gnodeplant"><p class="spread grow"><span>${plantName(g, p)}</span><small class="gneg">回線がない</small></p>${btns}</div>`;
       }).join('')
@@ -165,7 +178,7 @@ export function plantCtrlLine(g, p) {
   if (!g.ctrl) return '';
   const stage = Gm.ctrlStage(g);
   const via = Gm.linkVia(g, p.site);
-  let s = stage < 1 ? '指令所：まだ効いていない（段 1「給電所」から）' : via ? `指令所：つながっている（${via}）` : '指令所：つながっていない（回線がない）';
+  let s = stage < 1 ? '指令所：まだ効いていない（段 1「給電所」から）' : via ? `指令所：つながっている（${via}${stage >= 5 && !Gm.ctrlLinked5(g, 'plant', p) ? '・段 5 は届かない' : ''}）` : '指令所：つながっていない（回線がない）';
   const role = Gm.afcRole(g, p);
   if (role === 'on') s += ' ・ AFC を受け持つ（指令所とつながっている）';
   else if (role === 'off') s += ' ・ AFC は受け持てない（回線がない）';
@@ -205,7 +218,7 @@ export function ctrlBuildCard(g, lc, { costRowHtml }) {
     price: q.ok ? costRowHtml(q) : whyHtml(q),
     notes: '',
     perf: `<p class="small">系統に 1 か所。完成すると段 0（建物だけ）。収益（円）で段を上げると、<b>回線（電力線搬送・マイクロ波）でつながった設備にだけ</b>効く。</p>
-      <p class="small">段 1「給電所」：故障の停止時間 −20% ・ 段 2「遠方監視制御」（戦後復興〜）：水力の保守費 −30% ・ 段 3「AFC」（高度成長〜）：調整池式・ダムが周波数のずれを 0 に戻す ・ 段 4「経済運用計算機」（高度成長〜）：等増分燃料費で配分・水火力協調。</p>
+      <p class="small">段 1「給電所」：故障の停止時間 −20% ・ 段 2「遠方監視制御」（戦後復興〜）：水力の保守費 −30% ・ 段 3「AFC」（高度成長〜）：調整池式・ダムが周波数のずれを 0 に戻す ・ 段 4「経済運用計算機」（高度成長〜）：等増分燃料費で配分・水火力協調 ・ 段 5「総合自動給電」（高度成長〜）：マイクロ波でつながった設備に、起動費を見る起動停止・γ の自動・停電の復旧短縮。</p>
       <p class="small">指令所には非常用の電源があるので、町が停電しても止まらない。保守費は 1 日に建設費の 0.08%（ほかの設備と同じ）。</p>`,
     what: '給電指令所',
     doBuild: () => Gm.buildCtrl(g, lc, { town: U.B.town }),

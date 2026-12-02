@@ -154,14 +154,25 @@ export function runDispatchHtml(g, lc) {
     } else {
       const hyOn = !!g.ctrl?.hydroCo;
       const range = Gm.gammaRange(g, lc);
-      const gamma = g.ctrl?.gamma ?? Gm.defaultGamma(g, lc);
+      const isStage5 = Gm.ctrlStage(g) >= 5;
+      const autoOn = isStage5 && (g.ctrl?.gammaAuto ?? true);
+      const manGamma = g.ctrl?.gamma ?? Gm.defaultGamma(g, lc);
+      const gamma = autoOn && g.ctrl?.gammaAutoVal != null ? g.ctrl.gammaAutoVal : manGamma;
       const outl = hyOn ? Gm.gammaOutlook(g, lc, gamma) : null;
       const sum = Gm.edSummary(g);
+      const reach = g.last?.ctrlReach ?? Gm.ctrlReach(g);
+      const nonMicroHy = isStage5 && hyOn
+        ? g.plants.filter((p) => Gm.AFC_TYPES.includes(p.type) && Gm.plantReady(p, g.t) && Gm.ctrlLinked(g, 'plant', p, reach) && !Gm.ctrlLinked5(g, 'plant', p, reach)).length
+        : 0;
+      const autoSeg = isStage5 && hyOn
+        ? `<div class="spread grow"><span class="small">γ を自動で合わせる（段 5）</span><div class="gseg">${[['off', '切'], ['on', '入']].map(([k, lb]) => `<button class="btn small ${(autoOn ? 'on' : 'off') === k ? 'on' : ''}" data-gammaauto="${k}">${lb}</button>`).join('')}</div></div>`
+        : '';
       hydroBlock = `<div class="gedbox">
         <div class="spread grow"><h4>水火力協調（調整池式・ダム）</h4><div class="gseg">${[['off', '切'], ['on', '入']].map(([k, lb]) => `<button class="btn small ${(hyOn ? 'on' : 'off') === k ? 'on' : ''}" data-hydroco="${k}">${lb}</button>`).join('')}</div></div>
         <p class="small">水 1 kWh の値打ちを γ とし、λ が γ より高い時間だけ水を使う（揚水・流れ込みは今のまま）。</p>
-        ${hyOn ? `${lamDayChartSvg(g, gamma)}
-          <label class="row"><span class="small">γ（円/kWh）</span><input type="range" min="${range.min}" max="${range.max}" step="${range.step}" value="${gamma}" data-gamma><b data-gammav>${gamma.toFixed(1)} 円</b></label>
+        ${hyOn ? `${autoSeg}${lamDayChartSvg(g, gamma)}
+          <label class="row"><span class="small">γ（円/kWh）</span><input type="range" min="${range.min}" max="${range.max}" step="${range.step}" value="${gamma}" data-gamma ${autoOn ? 'disabled' : ''}><b data-gammav>${autoOn ? `自動 ${gamma.toFixed(1)} 円/kWh` : `${gamma.toFixed(1)} 円`}</b></label>
+          ${nonMicroHy > 0 && autoOn ? `<p class="small">マイクロ波でつながっていない水力（${nonMicroHy}か所）は、手動の γ（${manGamma.toFixed(1)} 円/kWh）のまま</p>` : ''}
           <p class="small" data-gammaout>${A.esc(outl.text)}</p>
           ${sum.spillYesterday > 0.5 ? `<p class="small warn">池があふれて捨てた水（昨日）${kwh(sum.spillYesterday)}。γ が高すぎるかも（水を使う時間が短い）</p>` : ''}
           ${unitButtons(Gm.HYDRO_TH_UNITS)}` : ''}
@@ -187,6 +198,14 @@ export function bindRunDispatch({ $, onAll, g: gg }) {
     await save();
     drawPanel(true);
     act('hydroCo', { value: r.on, gamma: r.gamma });
+  });
+  onAll('[data-gammaauto]', 'click', async (e) => {
+    const on = e.currentTarget.dataset.gammaauto === 'on';
+    const r = Gm.setGammaAuto(gg, learningNow(), on);
+    if (!r.ok) return A.toast(r.why);
+    await save();
+    drawPanel(true);
+    act('gammaAuto', { value: r.auto, gamma: r.gamma });
   });
   onAll('[data-gamma]', 'input', (e) => {
     const v = Number(e.target.value);
@@ -231,6 +250,9 @@ export function econSaveHtml(g) {
   if (s.hasHydroData) {
     const peakTxt = s.peakCutKw >= 500 ? `−${(s.peakCutKw / 1000).toFixed(1)} MW` : s.peakCutKw >= 1 ? `−${Math.round(s.peakCutKw)} kW` : '0 MW';
     html += `<p class="small">水火力協調の得：昨日 <b>${fmtSave(s.yesterdayHydro)}</b> ・ 1年で <b>${fmtSave(s.yearHydro)}</b> ・ ピークの火力 <b>${peakTxt}</b><small>（見込み・水を優先順位の順に使った場合と比べて。いまの運転が続いた場合）</small></p>`;
+  }
+  if (Gm.ctrlStage(g) >= 5) {
+    html += `<p class="small">総合自動給電の得：昨日 <b>${s.yesterdayUc >= 0.5 ? `−${yen(s.yesterdayUc)}` : '0 円'}</b><small>（起動費より安く最低出力で回して節約した見込み）</small></p>`;
   }
   html += '</div>';
   return html;
@@ -281,7 +303,9 @@ export function plantDetailEconHtml(g, lc, p) {
     const inc = Gm.incCost(g, lc, p, Math.max(D.min, x), g.t);
     html += `<p class="small gctrlline">λ で配分（増分燃料費 ${inc.toFixed(1)} 円/kWh）</p>`;
   } else if (Gm.hydroCoEnabled(g, lc) && Gm.AFC_TYPES.includes(p.type) && Gm.ctrlLinked(g, 'plant', p)) {
-    html += `<p class="small gctrlline">γ ＝ ${g.ctrl.gamma.toFixed(1)} 円/kWh より λ が高い時間だけ水を使う</p>`;
+    const auto = Gm.gammaAutoEnabled(g, lc) && Gm.ctrlLinked5(g, 'plant', p);
+    const gam = auto && g.ctrl.gammaAutoVal != null ? g.ctrl.gammaAutoVal : g.ctrl.gamma;
+    html += `<p class="small gctrlline">γ ＝ ${auto ? '自動 ' : ''}${gam.toFixed(1)} 円/kWh より λ が高い時間だけ水を使う</p>`;
   }
   return html;
 }

@@ -117,6 +117,10 @@ export function step(G, lc) {
       ep.startCost = (ep.startCost || 0) + st.cost;
       ep.starts = (ep.starts || 0) + 1;
     }
+    for (const u of r.ucSaved || []) {
+      ec.ucSave = (ec.ucSave || 0) + u.save;
+      ec.ucKept = (ec.ucKept || 0) + 1;
+    }
     for (const p of net.plants) {
       const o = r.out.get(p.id) || 0;
       last.plants[p.id] = o;
@@ -202,7 +206,12 @@ export function step(G, lc) {
     }
     if (r.subs) for (const [n, s] of r.subs) last.subs[n] = s.util;
     if (r.black && !r.noGen && r.bs !== undefined) {
-      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${r.bs ? 'ブラックスタートできる電源から、6時間で復旧する。' : 'ブラックスタートできる電源がなく、復旧に3日かかる。'}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+      const recMsg = r.bsFast
+        ? '総合自動給電で復旧の手順を早めた（6 → 3 時間）。'
+        : r.bs
+          ? 'ブラックスタートできる電源から、6時間で復旧する。'
+          : 'ブラックスタートできる電源がなく、復旧に3日かかる。';
+      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${recMsg}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
       note(G, '全域停電が起きた');
       G.blackoutFx = true;
     } else if (r.shed > 0) {

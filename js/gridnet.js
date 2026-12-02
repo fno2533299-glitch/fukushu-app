@@ -7,8 +7,8 @@ import {
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
-import { applyAfc, ctrlReach } from './gridctrl.js';
-import { applyEconDispatch, minDownLeft, plantStartCost } from './gridecon.js';
+import { applyAfc, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
+import { applyEconDispatch, incCost, isEdThermal, minDownLeft, plantFuelCost, plantStartCost } from './gridecon.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -469,14 +469,26 @@ function commitNet(G, lc, t, net, fc, o) {
   };
   const reserveCut = Math.min(needBare(0) * reserve * 0.5, helpRes);
   const committed = [];
-  const accAt = (k) => committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0);
+  const stage5 = ctrlStage(G, t) >= 5 && !!o.ctrlReach;
+  const need24 = stage5 ? Array.from({ length: 25 }, (_, k) => need(k)) : null;
+  const acc24 = stage5 ? new Float64Array(25) : null;
+  const addCommitted = (pObj, cap, at) => {
+    committed.push({ p: pObj, cap, at });
+    if (acc24) {
+      const k0 = Math.max(0, at - t);
+      for (let k = k0; k <= 24; k++) acc24[k] += cap;
+    }
+  };
+  const accAt = (k) => (acc24 && k <= 24 ? acc24[k] : committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0));
+  const histLam = stage5 ? (G.lamHist || []).filter((x) => x && x.lam > 0).slice(-1)[0]?.lam ?? null : null;
   const online = [];
   const commit = new Map();
   const started = [];
+  const ucSaved = [];
   for (const p of orderedReady) {
     const D = P(p);
     const cap = capNow(G, p, t, true, lc);
-    let want = false, keep = false, wantShort = false, keepShort = false;
+    let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false;
     for (let k = 0; k <= D.start + 4; k++) {
       if (need(k) <= accAt(k) + 1e-9) continue;
       keep = true;
@@ -488,8 +500,36 @@ function commitNet(G, lc, t, net, fc, o) {
       }
     }
     const wasOn = !!p.on, wasStarting = p.onAt != null;
+    if (wasOn && !keep && !o.assume && stage5 && isEdThermal(p) && ctrlLinked5(G, 'plant', p, o.ctrlReach)) {
+      let kHit = -1;
+      for (let k = 0; k <= 24; k++) {
+        if (need24[k] > acc24[k] + 1e-9) {
+          kHit = k;
+          break;
+        }
+      }
+      if (kHit >= 0) {
+        const minKw = D.min * p.kw;
+        let lamUse = histLam;
+        if (lamUse == null) {
+          const margC = [...committed].reverse().find((c) => isEdThermal(c.p));
+          lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, D.min, t);
+        }
+        const keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
+        const sc = plantStartCost(G, lc, p, t);
+        if (keepExtra < sc) {
+          keep = true;
+          ucKeep = true;
+          if (!o.dry && !p._ucKept) {
+            ucSaved.push({ p, save: sc - keepExtra });
+            p._ucKept = true;
+          }
+        }
+      }
+    }
+    if (!ucKeep && !o.dry && p._ucKept) p._ucKept = false;
     const md = !wasOn && !wasStarting ? minDownLeft(p, t) : 0;
-    commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md });
+    commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md, ucKeep });
     let on = p.on, onAt = p.onAt, offAt = p.offAt ?? null;
     if (o.assume) on = true;
     else if (on && !keep) (on = false), (offAt = t);
@@ -505,12 +545,12 @@ function commitNet(G, lc, t, net, fc, o) {
       if (sc > 0) started.push({ p, cost: sc });
     }
     if (!o.dry) (p.on = on), (p.onAt = on ? null : onAt), (p.offAt = on ? null : offAt);
-    if (on || onAt != null) committed.push({ cap, at: on ? t : onAt });
+    if (on || onAt != null) addCommitted(p, cap, on ? t : onAt);
     if (on) online.push(p);
   }
-  for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null);
+  for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null), (p._ucKept = false);
   const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
-  return { ready, orderedReady, online, commit, readyCap, reserveCut, started };
+  return { ready, orderedReady, online, commit, readyCap, reserveCut, started, ucSaved };
 }
 
 function runNet(G, lc, t, net, dem, fc, o) {
@@ -531,6 +571,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.readyCap = cm.readyCap; // 1.7.4 網ごとの予備力（使える発電機の合計）
   res.reserveCut = cm.reserveCut || 0;
   res.started = cm.started || [];
+  res.ucSaved = cm.ucSaved || [];
   const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
   const fcOut = o.fcOut || 0;
   const fcIn = o.fcIn || 0;
@@ -664,12 +705,14 @@ function runNet(G, lc, t, net, dem, fc, o) {
       res.black = true;
       ratio = 0;
       if (!o.dry) {
-        // 発電機が保護で外れる → 全域停電。ブラックスタートできる電源があれば6時間、なければ3日で復旧
+        // 発電機が保護で外れる → 全域停電。ブラックスタートできる電源があれば 6 時間（段 5＋マイクロ波接続なら 3 時間）、なければ 3 日で復旧
         const bs = net.plants.some((p) => P(p).bs && plantReady(p, t));
-        const until = t + (bs ? 6 : 72);
+        const bsFast = bs && ctrlStage(G, t) >= 5 && net.plants.some((p) => P(p).bs && plantReady(p, t) && ctrlLinked5(G, 'plant', p, o.ctrlReach));
+        const until = t + (bsFast ? 3 : bs ? 6 : 72);
         for (const p of net.plants) (p.on = false), (p.onAt = until), (p.hold = until), (p.offAt = null);
         for (const n of towns) G.black[n] = until;
         res.bs = bs;
+        res.bsFast = bsFast;
       }
     } else {
       ratio = 1 - fo.shed;
@@ -1251,6 +1294,7 @@ function plantWhy(G, p, r, t) {
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
   if (out >= cap - 1e-6) return { k: 'water', cap };
   const min = Math.min(P(p).min * p.kw, cap);
+  if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep' };
   if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
   if (c && !c.keepShort && out <= min + 1e-6) return { k: 'reserve' };
   return { k: 'demand' };
@@ -1425,6 +1469,7 @@ export function plantWhyText(G, p, w) {
     case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
     case 'noLoad': return 'いまは需要がない時間';
     case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
+    case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';
     case 'reserve': return '予備力の目標のために、最低出力で運転中';
     case 'demand': return `つながった町の需要と損失の分だけ出している${to ? `（${to}）` : ''}`;
     default: return '';

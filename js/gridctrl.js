@@ -16,9 +16,9 @@ export const CTRL_STAGES = [
   { n: 2, name: '遠方監視制御', era: 5, gates: ['tele'], k: 28, days: 14, what: 'つながった水力（流れ込み・調整池式・ダム・揚水）の保守費 −30%（無人で動かせる）' },
   { n: 3, name: 'AFC（自動周波数調整）', era: 6, gates: ['afc'], master: true, k: 56, days: 21, what: 'つながった調整池式・ダムが、需要の読み違いで出た周波数のずれを受け持って 0 に戻す' },
   { n: 4, name: '経済運用計算機', era: 6, gates: ['econ'], k: 112, days: 28, what: 'つながった火力を等増分燃料費で配分できる（給電の切り替え）' },
-  { n: 5, name: '総合自動給電', era: 6, future: true },
+  { n: 5, name: '総合自動給電', era: 6, gates: ['cdt'], master: true, k: 224, days: 35, what: 'マイクロ波でつながった設備を、計算機がオンラインで動かす（起動停止が起動費を見る・γ の自動・全域停電の復旧が早い）' },
 ];
-export const CTRL_MAX = 4; // この版で上げられる段
+export const CTRL_MAX = 5; // この版で上げられる段
 export const CTRL_DUR_K = 0.8; // 段 1：つながった設備の故障の停止時間
 export const CTRL_HYDRO_MAINT_K = 0.7; // 段 2：つながった水力の保守費
 export const HYDRO_TYPES = ['ror', 'pond', 'dam', 'pumped'];
@@ -56,7 +56,7 @@ export function quoteCtrl(G, lc, { town }) {
 export function buildCtrl(G, lc, spec) {
   const q = quoteCtrl(G, lc, spec);
   if (!q.ok) return q;
-  G.ctrl = { id: `K${G.nextId++}`, site: spec.town, cost: q.base, builtAt: G.t, readyAt: G.t + q.hours, stage: 0, doing: null, done: false, dispatch: 'prio', hydroCo: false, gamma: null };
+  G.ctrl = { id: `K${G.nextId++}`, site: spec.town, cost: q.base, builtAt: G.t, readyAt: G.t + q.hours, stage: 0, doing: null, done: false, dispatch: 'prio', hydroCo: false, gamma: null, gammaAuto: true, gammaAutoVal: null };
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, ctrl: G.ctrl };
 }
@@ -99,13 +99,14 @@ export function ctrlFinish(G, t) {
   if (!d || t < d.until) return;
   c.stage = Math.max(c.stage || 0, d.stage);
   c.doing = null;
+  if (c.stage >= 5 && c.gammaAuto === undefined) c.gammaAuto = true;
   const S = CTRL_STAGES[c.stage];
   note(G, `指令所が「${S.name}」になった（段 ${c.stage}）`);
   addReport(G, {
     title: `給電指令所：段 ${c.stage}「${S.name}」`,
-    what: `${S.what}。効くのは、指令所と回線（電力線搬送・マイクロ波）でつながった設備だけ。`,
+    what: `${S.what}。${c.stage === 5 ? '届くのはマイクロ波だけでつながった設備（電力線搬送だけの道には届かない）。' : '効くのは、指令所と回線（電力線搬送・マイクロ波）でつながった設備だけ。'}`,
     ...(c.stage === 3 ? { why: AFC_WHY } : {}),
-    units: c.stage === 4 ? ['power-system-U05', 'power-system-U06'] : c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
+    units: c.stage === 5 ? ['power-system-U06', 'telecom-1-U08', 'telecom-1-U09'] : c.stage === 4 ? ['power-system-U05', 'power-system-U06'] : c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
     ok: true,
   });
 }
@@ -119,9 +120,9 @@ export const linkName = (G, k) => `マイクロ波 ${nodeOf(G, k.a)?.name || k.a
 export const relaysOf = (km) => Math.max(0, Math.ceil(km / MICRO.relayKm) - 1);
 
 // ---- つながり（毎時 1 回。step の初め、failures のあと） ----
-// 指令所の町から、使える搬送の線とマイクロ波をたどって届く地点。戻り値 { 地点: ビット }（1＝届く、2＝電力線搬送だけで届く、4＝100 km 以上のマイクロ波を通って届く）
+// 指令所の町から、使える搬送の線とマイクロ波をたどって届く地点。戻り値 { 地点: ビット }（1＝届く、2＝電力線搬送だけで届く、4＝100 km 以上のマイクロ波を通って届く、8＝マイクロ波だけで届く）
 // 2 側分割の地点は、線の両端の地点（50/60 の側によらない）でたどるので、どちらの側でも届いたら届いたとする。指令所の段が 0・工事中なら null
-export const REACH = { any: 1, carrier: 2, long: 4 };
+export const REACH = { any: 1, carrier: 2, long: 4, micro: 8 };
 // preview：画面用。段 0・工事中でも道だけたどる（効果は段 1 から）
 export function ctrlReach(G, t = G.t, { preview = false } = {}) {
   const c = G.ctrl;
@@ -151,6 +152,7 @@ export function ctrlReach(G, t = G.t, { preview = false } = {}) {
   };
   for (const v of walk(c.site)) mark(v, REACH.any);
   for (const v of walk(c.site, null, 'c')) mark(v, REACH.carrier);
+  for (const v of walk(c.site, null, 'm')) mark(v, REACH.micro);
   // 100 km 以上のマイクロ波 (x, y) を通る道：指令所から y を通らずに x へ届き、y から x を通らずに届く地点（行って戻る道は数えない）
   for (const k of G.links || []) {
     if (!linkUp(k, t) || !(k.km >= MICRO.longKm)) continue;
@@ -162,14 +164,20 @@ export function ctrlReach(G, t = G.t, { preview = false } = {}) {
   return out;
 }
 export const reachOf = (reach, site) => (reach && reach[site]) || 0;
-// 設備がつながっているか（発電所は site、変圧器は町、線は両端のどちらか、マイクロ波は両端のどちらか）
-export function ctrlLinked(G, kind, x, reach = G.last?.ctrlReach) {
+// 設備がつながっているか（bit で通常のつながり REACH.any と段 5 のマイクロ波のみ REACH.micro を共通処理）
+function linkedBy(G, kind, x, bit, reach = G.last?.ctrlReach) {
   if (!reach || !x) return false;
-  if (kind === 'plant') return !!(reachOf(reach, x.site) & REACH.any);
-  if (kind === 'sub') return !!(reachOf(reach, x.town) & REACH.any);
-  if (kind === 'line' || kind === 'link') return !!((reachOf(reach, x.a) | reachOf(reach, x.b)) & REACH.any);
-  if (kind === 'node') return !!(reachOf(reach, x) & REACH.any);
+  if (kind === 'plant') return !!(reachOf(reach, x.site) & bit);
+  if (kind === 'sub') return !!(reachOf(reach, x.town) & bit);
+  if (kind === 'line' || kind === 'link') return !!((reachOf(reach, x.a) | reachOf(reach, x.b)) & bit);
+  if (kind === 'node') return !!(reachOf(reach, x) & bit);
   return false;
+}
+export function ctrlLinked(G, kind, x, reach = G.last?.ctrlReach) {
+  return linkedBy(G, kind, x, REACH.any, reach);
+}
+export function ctrlLinked5(G, kind, x, reach = G.last?.ctrlReach) {
+  return linkedBy(G, kind, x, REACH.micro, reach);
 }
 // 届いた道の文（画面）：指令所の町／電力線搬送／マイクロ波
 export function linkVia(G, site, reach = G.last?.ctrlReach) {
