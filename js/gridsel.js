@@ -219,7 +219,7 @@ export function up500Dialog(id) {
   sheet(
     `<h2>500 kV に上げる</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}を 500 kV に上げる。工事の間も 275 kV のまま動き、終わると送れる量が 1回線 ${kw(Gm.LINES.ac500.cap)} になり、損失もさらに小さくなる。</p>
-    ${qu.ok ? `${costRowHtml(qu, g, lc)}<p class="small">残高 ${coinText(balance())}${qu.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（新設の 4 分の 1）</p>${yenPayHtml(qu, g, lc, '工事を始める')}` : whyHtml(qu)}`,
+    ${qu.ok ? `${costRowHtml(qu, g, lc)}<p class="small">残高 ${coinText(balance())}${qu.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（新設の ${Gm.UP500_HOURS_DIV} 分の 1）</p>${yenPayHtml(qu, g, lc, '工事を始める')}` : whyHtml(qu)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-bgo]', 'click', (e) => pay(qu, `${Gm.lineName(g, l)}の 500 kV 昇圧`, () => Gm.startUpgradeLine(G(), learningNow(), id), null, 'up500', e.currentTarget.dataset.bgo));
@@ -555,37 +555,7 @@ export function buildTap(id) {
 }
 // 光っていない地点を押したときの理由
 function whyNot(g, lc, id) {
-  const n = Gm.nodeOf(g, id);
-  if (U.B.kind === 'plant') {
-    if (!Gm.siteAllows(g, U.B.type, id)) return Gm.PLANTS[U.B.type].at === 'coast' ? '重油はタンカーで運ぶので、海沿いだけ' : `${n.name}には${Gm.PLANTS[U.B.type].short}を建てられません`;
-    return Gm.quotePlant(g, lc, { type: U.B.type, kw: Gm.PLANTS[U.B.type].sizes[0][0], site: id }).why || 'ここには建てられません';
-  }
-  if (U.B.kind === 'line') {
-    if (!U.B.from) return `${n.name}から引ける相手がありません`;
-    return Gm.quoteLine(g, lc, { a: U.B.from, b: id, kind: U.B.lk }).why || 'ここには引けません';
-  }
-  if (U.B.kind === 'hvdc') {
-    if (!U.B.from) {
-      if (Gm.modeOf(g) === 'history' && Gm.isJapan(g) && !Gm.HVDC_HISTORY.includes(id)) return '史実モードで直流送電を建てられるのは北本連系（函館〜上北）だけ';
-      if (!Gm.hvdcSiteAllows(g, id)) return !g.subs.some((s) => s.town === id) && !n.fc ? `${n.name}に変電所がない（先に変圧器を置く）` : `${n.name}に交流の線を引いてから`;
-      return `${n.name}から引ける相手がありません`;
-    }
-    return Gm.quoteHvdc(g, lc, { a: U.B.from, b: id, kw: U.B.kw }).why || 'ここには引けません';
-  }
-  if (U.B.kind === 'conv') {
-    if (!n.town) return '電鉄用の変換所は町に置きます';
-    return Gm.quoteConv(g, lc, { type: U.B.type, kw: Gm.CONV_SIZES[0], town: id }).why || 'ここには置けません';
-  }
-  if (U.B.kind === 'fc') {
-    return Gm.quoteFc(g, lc, { type: U.B.type, kw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
-  }
-  if (U.B.kind === 'ctrl') return Gm.quoteCtrl(g, lc, { town: id }).why || 'ここには建てられません'; // 1.15.0
-  if (U.B.kind === 'link') {
-    if (!U.B.from) return typeStatus(lc, 'link', 'micro', g).why || `${n.name}から結べる相手がありません`;
-    return Gm.quoteLink(g, lc, { a: U.B.from, b: id }).why || 'こことは結べません';
-  }
-  if (!n.town) return '変圧器は町に置きます';
-  return Gm.quoteSub(g, lc, { town: id, mva: Gm.SUB_SIZES[0] }).why || 'ここには置けません';
+  return Mn.buildWhyNot(g, lc, U.B, id);
 }
 // 建設モードの描き直し（地図・下シート）
 function refreshBuild() {
@@ -595,18 +565,28 @@ function refreshBuild() {
 }
 function buildBarHtml(g) {
   if (!U.B) return '';
+  const lc = learningNow();
   const name = U.B.kind === 'plant' ? Gm.PLANTS[U.B.type].name : U.B.kind === 'line' ? Gm.LINES[U.B.lk].name : U.B.kind === 'hvdc' ? Gm.HVDC.name : U.B.kind === 'conv' ? Gm.CONVS[U.B.type].name : U.B.kind === 'fc' ? Gm.FCS[U.B.type].name : U.B.kind === 'ctrl' ? Gm.CTRL.name : U.B.kind === 'link' ? Gm.MICRO.name : '変圧器';
   const linePair = U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link';
   const what = U.B.kind === 'plant' ? `${name}：建てる場所を押す` : U.B.kind === 'sub' ? '変圧器：置く町を押す' : U.B.kind === 'ctrl' ? `${name}：建てる町を押す（動いている変圧器のある町）` : U.B.kind === 'conv' ? `${name}：置く町を押す（変圧器がある町）` : U.B.kind === 'fc' ? `${name}：建てる場所を押す${Gm.modeOf(g) === 'history' ? '（佐久間・新信濃）' : ''}` : !U.B.from ? `${name}：始点を押す${U.B.kind === 'hvdc' && Gm.modeOf(g) === 'history' ? '（函館・上北）' : ''}` : `${name}：終点を押す（始点 ${Gm.nodeOf(g, U.B.from).name}）`;
   // 1.6.0：候補の数と、画面の外にある数（拡大していると見えない候補があるので）
-  const cand = [...candidates(g, learningNow())].filter(([, v]) => v === 'can').map(([id]) => Gm.nodeOf(g, id));
+  const cand = [...candidates(g, lc)].filter(([, v]) => v === 'can').map(([id]) => Gm.nodeOf(g, id));
   const off = cand.filter((n) => {
     const p = at(n);
     return p.x < 0 || p.y < 0 || p.x > VIEW.W || p.y > VIEW.H;
   }).length;
-  const cnt = `光っている地点 ${cand.length} か所${off ? `（画面の外 ${off}）` : ''}${off ? ' <button class="link" data-bfit>候補をすべて見る</button>' : ''}`;
+  const visIds = Gm.nodesOf(g)
+    .filter((n) => {
+      const p = at(n);
+      return p.x >= 0 && p.y >= 0 && p.x <= VIEW.W && p.y <= VIEW.H;
+    })
+    .map((n) => n.id);
+  const info = Mn.buildBarInfo(g, lc, U.B, cand.length, visIds);
+  const cnt = cand.length
+    ? `光っている地点 ${cand.length} か所${off ? `（画面の外 ${off}）` : ''}${off ? ' <button class="link" data-bfit>候補をすべて見る</button>' : ''}`
+    : A.esc(info.zeroWhy);
   const hint = linePair && U.B.from ? '始点を押すと選び直し ・ ' : '';
-  return `<div class="gspick"><div class="tx"><b>${A.esc(what)}</b><div class="small">${hint}${cnt}</div></div><button class="btn small" data-bquit>やめる</button></div>`;
+  return `<div class="gspick"><div class="tx"><b>${A.esc(what)}</b>${info.note ? `<div class="small">${A.esc(info.note)}</div>` : ''}<div class="small">${hint}${cnt}</div></div><button class="btn small" data-bquit>やめる</button></div>`;
 }
 function bindBuildBar(root = document) {
   root.querySelector('[data-bquit]')?.addEventListener('click', exitBuild);
@@ -631,7 +611,7 @@ export function costRowHtml(q, g = G(), lc = learningNow()) {
     const units = T.perf?.[q.discKey] || Gm.PERF[q.discKey] || [];
     discHtml = `<div class="gsdisc small">定着で −${pctDisc}%（${A.esc(Gm.GATE_NAMES[q.discKey] || q.discKey)}の単元）</div>${unitButtons(units)}`;
   }
-  return `<div class="gscost"><b>${price}</b> ・ 工期 ${q.hours != null ? `ゲームの ${q.hours}時間` : 'すぐ'}</div>${discHtml}`;
+  return `<div class="gscost"><b>${price}</b> ・ 工期 ${q.hours != null ? `ゲームの ${q.hours}時間${Mn.realText(q.hours)}` : 'すぐ'}</div>${discHtml}`;
 }
 export function yenPayHtml(q, g = G(), lc = learningNow(), btnLabel = '建設する') {
   if (!(q.yen > 0) || Gm.canSpend(g, q.yen).ok) return `<button class="btn primary gwide" data-bgo="yen">${btnLabel}</button>`;
@@ -685,7 +665,7 @@ export function renderBuildCardInto(sb) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
     const eff = D.coal
-      ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止（修理費なし）` : ''}`
+      ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
         : U.B.type === 'dam'
@@ -704,7 +684,10 @@ export function renderBuildCardInto(sb) {
       price = `${freqLine}${q.ok ? costRowHtml(q) : whyHtml(q)}`;
     }
     const minOver = Gm.minOverDmax(U.B.type, U.B.size, lc.dmax);
-    notes = `${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}`;
+    const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(lc, Gm.DUAL_HZ.era) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
+      ? '<p class="small">建てたあと、発電所の詳細から両サイクルにできる</p>'
+      : '';
+    notes = `${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
     doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
@@ -728,7 +711,9 @@ export function renderBuildCardInto(sb) {
     const capNow = run275 ? Gm.LINES.ac275.cap : K.cap;
     const lossFull = Gm.lineLoss(U.B.lk, r[U.B.route].km, 1, capNow, 0, run275 ? 275 : null) / capNow;
     const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([, O]) => (!O.era || Gm.eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || q.cableKm > 0) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
-    const mode500 = U.B.lk === 'ac500' ? `<div class="gseg">${[[false, '500 kV で使う'], [true, '500 kV 設計・275 kV で使う']].map(([v, lb]) => `<button class="btn small ${run275 === v ? 'on' : ''}" data-brun275="${v ? '1' : '0'}">${lb}</button>`).join('')}</div>` : '';
+    const mode500 = U.B.lk === 'ac500'
+      ? `<div class="gseg">${[[false, '500 kV で使う'], [true, '500 kV 設計・275 kV で使う']].map(([v, lb]) => `<button class="btn small ${run275 === v ? 'on' : ''}" data-brun275="${v ? '1' : '0'}">${lb}</button>`).join('')}</div>${run275 ? `<p class="small">500 kV の設計図がなくても建てられる。あとで線の費用の ${Math.round(Gm.UP500_COST_K * 10)} 割・工期 ${Gm.UP500_HOURS_DIV} 分の 1 で 500 kV に上げられる（工事の間も 275 kV で動く）</p>` : ''}`
+      : '';
     const cutYr = q.cableKm > 0 ? Gm.cableCutRate({ cableKm: q.cableKm, opts: U.B.opts }) * Gm.YEAR_DAYS : 0;
     const cableNote = q.ok && q.cableKm > 0
       ? `<p class="small gstrait">海底ケーブル <b>${q.cableKm.toFixed(1)} km</b>（海の上は 1 km あたり陸の ${Gm.CABLE_K} 倍の費用）。充電電流で、送れる量は <b>${kw(q.cableCapNoRe)}</b>（定格の ${Math.round((q.cableCapNoRe / capNow) * 100)}%・${q.cableHz} Hz・Lc ${q.cableLc.toFixed(0)} km）。分路リアクトルを付けると <b>${kw(q.cableCapWithRe)}</b>（${Math.round((q.cableCapWithRe / capNow) * 100)}%）。${U.B.opts.reactor ? 'いま分路リアクトルを付けている。' : ''}</p>
@@ -899,7 +884,7 @@ export function sheet(html, bind) {
   bind?.({ dlg, q, onAll, close });
   return dlg;
 }
-export const stateOf = (x, t) => (x.readyAt > t ? `工事中（あと ${x.readyAt - t}時間）` : x.downUntil > t ? `修理中（あと ${Mn.hoursText(x.downUntil - t)}）` : null);
+export const stateOf = (x, t) => (x.readyAt > t ? `工事中（あと ${Mn.hoursText(x.readyAt - t)}）` : x.downUntil > t ? `修理中（あと ${Mn.hoursText(x.downUntil - t)}）` : null);
 export function lineCircuitStatus(l, t) {
   if (l.readyAt > t) return `工事中（あと ${Mn.hoursText(l.readyAt - t)}）`;
   if (l.hzTrip) return '切れている（周波数違い）';
@@ -918,7 +903,7 @@ export function plantState(g, p) {
   const pumpIn = g.last?.pumpBy?.[p.id] || 0;
   const conv = p.convUntil > t ? `・周波数の工事中（出力 8 割まで・あと${Mn.hoursText(p.convUntil - t)}）` : ''; // 1.10.0
   const dual = p.dualHzAt > t ? `・両サイクル工事中（あと${Mn.hoursText(p.dualHzAt - t)}）` : p.dualHz ? `・両サイクル（${p.hz} Hz 側）` : '';
-  const insp = Gm.nucInspecting(p, t) ? `定期検査中（あと ${Mn.leftText(Gm.nucInspectUntil(p, t) - t)}・修理費なし）` : null;
+  const insp = Gm.nucInspecting(p, t) ? `定期検査中（あと ${Mn.hoursText(Gm.nucInspectUntil(p, t) - t)}・修理費なし）` : null;
   const sw = p.switchUntil > t ? `周波数切替中（あと ${Math.max(1, p.switchUntil - t)}時間・出力 0）` : null;
   const st = insp || sw || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
   const pumpedNote = p.type === 'pumped' && p.readyAt <= t ? `・池 ${Math.round(((p.store || 0) / (p.kw * Gm.PUMPED_HOURS)) * 100)}%` : '';

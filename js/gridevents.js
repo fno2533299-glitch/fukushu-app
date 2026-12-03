@@ -274,7 +274,7 @@ export const EVENTS = {
   typhoon: { name: '台風', days: 5, text: '送電線の事故が増える。海沿いは塩害' },
   snowstorm: { name: '大雪', days: 3, text: '雪の地域の送電線の事故が増える' },
   coalSpike: { name: '石炭価格の高騰', days: 60, text: '石炭が 1.8 倍に値上がり（長期契約は次の見直しまで据え置き）' },
-  oilShock: { name: '石油危機', days: 336, text: '重油の値段が 3 倍に跳ね上がる（危機のあとも基準は 1.6 倍のまま）' },
+  oilShock: { name: '石油危機', days: 336, text: '重油の値段が 3 倍に跳ね上がる（長期契約にも値上がりの半分がかかる。危機のあとも基準は 1.6 倍のまま）' },
   priceWar: { name: '電力戦', days: 60, text: '競争で料金が 20% 下がる' },
   drought: { name: '渇水', days: 30, text: '水力の出力が 4 割に落ちる' },
 };

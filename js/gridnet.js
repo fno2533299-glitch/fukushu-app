@@ -76,10 +76,19 @@ export function fuelObj(G, fuel = 'coal') {
   if (fk === 'coal' && typeof G?.fuel?.contract === 'number') return G.fuel;
   return { base: F.base, contract: F.base, spot: F.base * 0.85 };
 }
+export function contractPrice(G, t = G.t, fuel = 'coal') {
+  const fk = fuel || 'coal';
+  const f = fuelObj(G, fk);
+  if (fk === 'oil' && G?.events && evOn(G, 'oilShock', t)) {
+    return f.contract + Math.max(0, f.base - f.contract) / 2;
+  }
+  return f.contract;
+}
 export function fuelPrice(G, t = G.t, siteId = null, fuel = 'coal') {
   const fk = fuel || 'coal';
   const f = fuelObj(G, fk);
-  return (G.fuelPlan === 'spot' ? f.spot : f.contract) * (siteId ? fuelHaul(G, siteId, fk).k : 1); // 円/kWh（熱）
+  const unit = G.fuelPlan === 'spot' ? f.spot : contractPrice(G, t, fk);
+  return unit * (siteId ? fuelHaul(G, siteId, fk).k : 1); // 円/kWh（熱）
 }
 // 1.14.1 回線ごとの停止（cDown: [{ id, until, cause }]）と旧 c1Until をまとめて数える
 export function downCircuits(l, t) {

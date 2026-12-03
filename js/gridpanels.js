@@ -98,7 +98,7 @@ export function runPanel(g, lc) {
       <label class="row"><input type="radio" name="maint" value="normal" ${g.maint !== 'defer' ? 'checked' : ''}><span>ふつうに点検する<small>ふつう：保守費 ${yen(mNorm)}/日（設備の値打ちの ${(Gm.MAINT_RATE * 100).toFixed(2)}%/日）</small></span></label>
       <label class="row"><input type="radio" name="maint" value="defer" ${g.maint === 'defer' ? 'checked' : ''}><span>点検を延ばす<small>延ばす：保守費 ${yen(mDef)}/日・故障 2.5 倍</small></span></label>
       <h3>燃料の買い方</h3>
-      <label class="row"><input type="radio" name="fuel" value="contract" ${g.fuelPlan === 'contract' ? 'checked' : ''}><span>長期契約<small>値段は固定（いま ${Object.entries(Gm.FUELS).map(([k, F]) => `${F.name} ${Gm.fuelObj(g, k).contract.toFixed(2)}`).join('・')} 円/kWh・熱）。1年ごとに見直し</small></span></label>
+      <label class="row"><input type="radio" name="fuel" value="contract" ${g.fuelPlan === 'contract' ? 'checked' : ''}><span>長期契約<small>値段は固定（いま ${Object.entries(Gm.FUELS).map(([k, F]) => `${F.name} ${Gm.contractPrice(g, g.t, k).toFixed(2)}`).join('・')} 円/kWh・熱）。1年ごとに見直し${oilShockOn ? '。石油危機の間は値上がりの半分がかかる' : ''}</small></span></label>
       <label class="row"><input type="radio" name="fuel" value="spot" ${g.fuelPlan === 'spot' ? 'checked' : ''}><span>スポット<small>毎日 ±30% で変わる（今日 ${Object.entries(Gm.FUELS).map(([k, F]) => `${F.name} ${Gm.fuelObj(g, k).spot.toFixed(2)}`).join('・')}）。平均は長期契約の 0.85 倍</small></span></label>
       <p class="small">燃料費（円/kWh）＝値段 ÷ 熱効率。熱効率は、火力発電の単元の定着で上がる</p>
       <p class="small">石炭の運び代（日本列島）：炭田のそば ×0.70、海沿い ×0.95 まで、内陸は遠いほど高い（最大 ×1.4）。重油はタンカーで直接（×1.0）</p>
@@ -200,12 +200,13 @@ export function supplyPanel(g, lc) {
   const l = g.last;
   return {
     title: '需給',
-    html: `${ev.length ? `<div class="gev">${ev.map((e) => `<p class="gevrow">${pic(e.key, 'mini')}<span><b>${Gm.EVENTS[e.key].name}</b><small>${Gm.EVENTS[e.key].text}（あと ${Math.ceil((e.until - g.t) / 24)}日）</small></span></p>`).join('')}</div>` : ''}
+    html: `${ev.length ? `<div class="gev">${ev.map((e) => `<p class="gevrow">${pic(e.key, 'mini')}<span><b>${Gm.EVENTS[e.key].name}</b><small>${Gm.EVENTS[e.key].text}（あと ${Mn.hoursText(e.until - g.t)}）</small></span></p>`).join('')}</div>` : ''}
       ${l ? `<p class="small">いま：需要 ${kw(l.demand)} ・ 届いた ${kw(l.served)} ・ 損失 ${kw(l.loss)}${l.pump > 0.5 ? ` ・ くみ上げ ${kw(l.pump)}` : ''}${l.pumpedGen > 0.5 ? ` ・ 揚水の発電 ${kw(l.pumpedGen)}` : ''}${Gm.freqNow(g) ? ` ・ 周波数 ${(Gm.freqNow(g) + l.x).toFixed(2)} Hz` : ''} ・ ${gridState(g).text}</p>` : ''}
       ${l?.why && Object.keys(l.why).length ? `<button class="btn small" data-nowsheet>届いていない町と原因（${Object.values(l.why).filter((w) => w.k !== 'dim').length}か所）</button>` : ''}
       ${netsHtml(g)}
       <h3>需要と電源（直近 ${hs.length}時間）</h3>
       ${chart}
+      ${genMixHtml(g)}
       ${econSummaryHtml(g, lc)}
       ${devMode() ? devSupplyHtml(g, lc) : ''}
       <h3>いまの系統</h3>
@@ -260,6 +261,30 @@ function tariffLineHtml(g) {
     .join('・');
   return `<p class="small">料金（売値）：${list} 円/kWh${Gm.evOn(g, 'priceWar') ? '（値下げ競争中は 2 割引き）' : ''}</p>`;
 }
+// 1.16.1 需給のパネル：今年（と前の年）の発電電力量の電源構成比
+function genMixHtml(g) {
+  const cur = Mn.genMixOf(g.yr);
+  const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
+  const prev = prevY ? Mn.genMixOf(prevY) : null;
+  if (!cur && !prev) return '';
+  const bar = (m, cls = 'gebar') => {
+    const segs = m.items.filter((x) => x.v > 1e-6).map((x) => `<i class="gm-${x.key}" style="width:${((x.v / m.total) * 100).toFixed(1)}%"></i>`).join('');
+    const lbl = m.items.filter((x) => x.v > 1e-6).map((x) => `${x.name} ${x.pct}%`).join('、');
+    return `<div class="${cls}" role="img" aria-label="発電の割合：${lbl}">${segs}</div>`;
+  };
+  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}`;
+  let html = '<div class="gmix"><h3>今年の発電の割合</h3>';
+  if (cur) {
+    const leg = cur.items.filter((x) => x.v > 1e-6).map((x) => `<span><i class="gm-${x.key}"></i>${x.name} ${x.pct}%</span>`).join('');
+    html += `${bar(cur)}<p class="small gekey">${leg}</p><p class="small">${sumLine(cur)}</p>`;
+  } else {
+    html += '<p class="small note">今年はまだ発電の記録がありません</p>';
+  }
+  if (prev) {
+    html += `<p class="small gmixprev">前の年（${prevY.idx + 1}年目）：${sumLine(prev)}</p>${bar(prev, 'gebar thin')}`;
+  }
+  return `${html}</div>`;
+}
 // 1.10.2 5.1・5.2：収支のまとめ（電力の横棒・お金の横棒・売れた 1 kWh あたり・発電所ごとの燃料費と捨てた分）
 function econSummaryHtml(g, lc) {
   const raw = Gm.econSummary(g, econTab);
@@ -269,14 +294,25 @@ function econSummaryHtml(g, lc) {
   if (!(s.gen > 0 || s.rev > 0 || s.expense > 0)) {
     return `<div class="gecon"><h3>収支のまとめ</h3>${tabs}<p class="note">まだ記録がありません</p></div>`;
   }
-  // 電力の横棒：発電＝売れた分＋送電の損失＋最低出力で捨てた分＋そのほか
-  const gTot = Math.max(s.gen, 1e-6);
+  // 電力の横棒：発電＝売れた分＋送電の損失＋変圧器の損失＋捨てた分＋（揚水のくみ上げ）＋そのほか
+  const hasPump = g.plants.some((p) => p.type === 'pumped') || (s.pump || 0) > 0.5 || (s.pumpedGen || 0) > 0.5;
+  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + s.other, 1e-6);
   const pw = (v) => `${Math.max(0, (v / gTot) * 100).toFixed(1)}%`;
   const pPct = (v) => `${Math.round((v / gTot) * 100)}%`;
-  const pBar = `<div class="gebar" role="img" aria-label="発電 ${kwh(s.gen)}：売れた分 ${pPct(s.served)}、送電の損失 ${pPct(s.lineLoss)}、最低出力で捨てた分 ${pPct(s.waste)}、そのほか ${pPct(s.other)}">
-    <i class="gs-sold" style="width:${pw(s.served)}"></i><i class="gs-loss" style="width:${pw(s.lineLoss)}"></i><i class="gs-waste" style="width:${pw(s.waste)}"></i><i class="gs-oth" style="width:${pw(s.other)}"></i>
+  const pItems = [
+    ['gs-sold', '売れた', s.served],
+    ['gs-loss', '送電の損失', s.lineLoss],
+    ['gs-subloss', '変圧器の損失', s.subLoss],
+    ['gs-waste', '捨てた分', s.waste],
+    ...(hasPump ? [['gs-pump', '揚水のくみ上げ', s.pump]] : []),
+    ['gs-oth', 'そのほか', s.other],
+  ];
+  const pAria = `発電 ${kwh(s.gen)}：${pItems.map(([, lb, v]) => `${lb} ${pPct(v)}`).join('、')}`;
+  const pBar = `<div class="gebar" role="img" aria-label="${pAria}">
+    ${pItems.map(([cls, , v]) => `<i class="${cls}" style="width:${pw(v)}"></i>`).join('')}
   </div>
-  <p class="small gekey"><span><i class="gs-sold"></i>売れた ${kwh(s.served)}（${pPct(s.served)}）</span><span><i class="gs-loss"></i>送電の損失 ${kwh(s.lineLoss)}（${pPct(s.lineLoss)}）</span><span><i class="gs-waste"></i>捨てた分 ${kwh(s.waste)}（${pPct(s.waste)}）</span><span><i class="gs-oth"></i>そのほか ${kwh(s.other)}（${pPct(s.other)}）</span></p>`;
+  <p class="small gekey">${pItems.map(([cls, lb, v]) => `<span><i class="${cls}"></i>${lb} ${kwh(v)}（${pPct(v)}）</span>`).join('')}</p>
+  ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}`;
   // お金の横棒：収入（売電）と支出（燃料・保守・修理・返済）を同じ縮尺で 2 本並べる
   const mMax = Math.max(s.rev, s.expense, 1);
   const mw = (v) => `${Math.max(0, (v / mMax) * 100).toFixed(1)}%`;
@@ -662,7 +698,10 @@ function decorFx(id) {
 // ---- 経営のパネル：収益の推移・時代と学習・記録・新しい島・経営再建・そのほか・バージョン番号（開発者モードの入口） ----
 export function managePanel(g, lc) {
   const gates = Object.keys(Gm.GATES)
-    .map((k) => `<p class="spread grow"><span>${lc.gateM?.[k] ? '<span class="tag ok">定着あり</span>' : lc.gate[k] ? '<span class="tag ok">1問正解</span>' : '<span class="tag">まだ</span>'}${Gm.GATE_NAMES[k]}</span><small>性能 ${pct(lc.perf[k] || 0)}${Gm.rdLevel(g, k) ? `（研究 ${Gm.rdLevel(g, k)}段で ${pct(Gm.perfNow(g, lc, k))}）` : ''}</small></p>`)
+    .map((k) => {
+      const where = Mn.GATE_WHERE[k];
+      return `<div class="ggaterow"><p class="spread grow"><span>${lc.gateM?.[k] ? '<span class="tag ok">定着あり</span>' : lc.gate[k] ? '<span class="tag ok">1問正解</span>' : '<span class="tag">まだ</span>'}${Gm.GATE_NAMES[k]}</span><small>性能 ${pct(lc.perf[k] || 0)}${Gm.rdLevel(g, k) ? `（研究 ${Gm.rdLevel(g, k)}段で ${pct(Gm.perfNow(g, lc, k))}）` : ''}</small></p>${where ? `<p class="small gwhere">使う場所：${A.esc(where)}</p>` : ''}</div>`;
+    })
     .join('');
   const bps = Object.entries(Gm.BLUEPRINTS).map(([k, b]) => `<span class="tag ${lc.blueprint[k] ? 'ok' : ''}">${b.name}${lc.blueprint[k] ? '' : '（まだ）'}</span>`).join('');
   const yr = g.yr;

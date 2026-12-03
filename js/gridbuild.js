@@ -388,15 +388,17 @@ export function switchDualHz(G, plantId, side) {
   return { ok: true, plant: p, side, switchUntil: p.switchUntil };
 }
 // 1.11.0 500 kV 設計（275 kV で使用中）の線を 500 kV に上げる工事：設計図 line500 が要る。費用は線の費用の 20%、工期は新設の 4 分の 1。工事の間は 275 kV のまま動く
+export const UP500_COST_K = 0.2;
+export const UP500_HOURS_DIV = 4;
 export function quoteUpgradeLine(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || l.kind !== 'ac500' || l.runKv !== 275) return { ok: false, why: '500 kV に上げられる線ではない' };
   if (l.up500At > G.t) return { ok: false, why: '500 kV に上げる工事の最中' };
   if (!lc.blueprint?.line500) return { ok: false, why: `設計図「${BLUEPRINTS.line500.name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: 'line500' };
-  const base = Math.max(50, Math.round(l.cost * 0.2));
+  const base = Math.max(50, Math.round(l.cost * UP500_COST_K));
   const K = LINES.ac500;
   const discKey = l.cableKm > 0 ? 'cable' : K.perf;
-  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, discKey, G) / 4));
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, discKey, G) / UP500_HOURS_DIV));
   const pr = buildPrice(base, K.era, lc, discKey);
   return { ok: true, ...pr, base, hours, line: l };
 }
@@ -1094,7 +1096,7 @@ export function removeDecor(G, id, decorId) {
 }
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
-const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave'];
+const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave'];
 // 直近 7 日の1日あたり（mode '7d'）または昨日（'1d'）。記録がまだない古い保存データでも安全に返す
 export function econSummary(G, mode = '7d') {
   const days = G?.econDays || [];
@@ -1102,7 +1104,7 @@ export function econSummary(G, mode = '7d') {
   let partial = false;
   if (!list.length && G?.econCur?.h > 0) (list = [G.econCur]), (partial = true);
   const n = list.length;
-  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
+  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
   if (!n) return out;
   for (const d of list) {
     for (const k of ECON_SUM_KEYS) out[k] += d[k] || 0;
@@ -1117,7 +1119,7 @@ export function econSummary(G, mode = '7d') {
   }
   const div = partial ? 1 : n;
   for (const k of ECON_SUM_KEYS) out[k] /= div;
-  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.waste);
+  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.subLoss - out.waste - out.pump);
   out.expense = out.fuel + out.maint + out.repair + out.loan;
   out.net = out.rev - out.expense; // ご褒美を除く
   out.revPerKwh = out.served > 1e-6 ? out.rev / out.served : 0;

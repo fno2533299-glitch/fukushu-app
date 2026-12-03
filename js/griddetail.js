@@ -287,7 +287,7 @@ export function nodePanel(g, lc, id) {
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">最低出力で捨てた分 ${kwh(ps.waste)}/日</p>` : '';
     const inspLine = p.type === 'nuclear'
-      ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
+      ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';
     let dualLine = '';
     if (p.dualHz) {
@@ -552,7 +552,7 @@ function hzConvHtml(g, lc, id) {
   if (w) return `${head}<p class="small gconv">周波数をそろえる工事中：${w.from} Hz → ${w.to} Hz（あと${Mn.hoursText(w.until - g.t)}）。工事の間、発電機の出力は 8 割まで</p>`;
   const q = Gm.quoteHzConv(g, lc, id);
   if (q.era) return head;
-  return `${head}<button class="btn gwide" data-hzconv>周波数をそろえる工事（${T.from} Hz → ${T.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''} ・ ${q.days}日${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
+  return `${head}<button class="btn gwide" data-hzconv>周波数をそろえる工事（${T.from} Hz → ${T.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''} ・ ${q.days}日${Mn.realText(q.days * 24)}${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
 }
 function hzConvDialog(id) {
   const g = G(), lc = learningNow();
@@ -564,7 +564,7 @@ function hzConvDialog(id) {
     <p>${A.esc(Gm.nodeOf(g, id).name)}の交流の網（線でつながった範囲）の発電機を、<b>${T.from} Hz → ${to} Hz</b> に改造する。発電機の回転の速さ（極数）を変え、変圧器や需要家の機器も取り替える。</p>
     ${q.ok ? `<p class="small">変える発電機 ${q.plants.length}台 ・ 網の変電所 ${q.subs}か所</p>
     ${costRowHtml(q, g, lc)}
-    <p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''} ・ 工期 ${q.days}日（20日 ＋ 発電機 1台につき 5日）${q.proto ? ' ・ 試作：次の時代の工事を先取り。費用3倍' : ''}</p>
+    <p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''} ・ 工期 ${q.days}日${Mn.realText(q.days * 24)}（20日 ＋ 発電機 1台につき 5日）${q.proto ? ' ・ 試作：次の時代の工事を先取り。費用3倍' : ''}</p>
     <p class="small">費用＝網の交流の発電機の建設費の合計 × 0.3 ＋ 網の変電所の建設費の合計 × 0.1。工事の間、その発電機の<b>出力の上限は 8 割</b>（順に止めて改造するため）。変えるのは今この網にある発電機だけ（工事中に建てた発電所は元の周波数のまま）。</p>
     <p class="gwarnhz">周波数の違う網と交流の線でつなぐと脱調する。工事が終われば、${to} Hz の網とつなげる（切れていた線は「入れ直す」）。</p>
     <p class="small">史実：九州では 50 Hz と 60 Hz が混ざっていたため、60 Hz にそろえる工事を第1期（1949〜1951）・第2期（1954〜1960）に行った（S17）。</p>

@@ -285,11 +285,19 @@ export function splitName(name, max = 6) {
 }
 
 // ---- したことの表示の文 ----
+export function realText(h) {
+  if (!(h >= 168)) return '';
+  const realH = (h * Gm.HOUR_MS) / 3600000;
+  const rh = Math.round(realH);
+  if (rh < 24) return `（現実の約 ${rh}時間）`;
+  const halfDays = Math.round((realH / 24) * 2);
+  const days = Math.floor(halfDays / 2);
+  return halfDays % 2 ? `（現実の約 ${days}日半）` : `（現実の約 ${days}日）`;
+}
 export function hoursText(h) {
   h = Math.max(0, Math.round(h));
-  if (h < 24) return `${h}時間`;
-  if (h % 24 === 0) return `${h / 24}日`;
-  return `${Math.floor(h / 24)}日と${h % 24}時間`;
+  const base = h < 24 ? `${h}時間` : h % 24 === 0 ? `${h / 24}日` : `${Math.floor(h / 24)}日と${h % 24}時間`;
+  return base + realText(h);
 }
 const yenText = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
 const pctText = (v) => `${Math.round(v * 100)}%`;
@@ -452,6 +460,123 @@ export function finished(g, before) {
   return out;
 }
 export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
+
+// 建設メニューに入口のない学習項目（「使う場所」の案内）
+export const GATE_WHERE = {
+  freq: '性能に自動で効く（需要の読み違いと AFC の余裕）',
+  econ: '運転のパネル → 優先順位の並べ替え ／ 指令所の詳細 → 段 4',
+  prot: '線の建設・線の詳細 →「対策を足す」（消弧リアクトル）／ 故障の停止時間にも効く',
+  insul: '線の建設の「対策」・線の詳細 →「対策を足す」',
+  pf: '工場のある町の詳細 → 需要の行「進相コンデンサ」（町のメニュー「建設」にも）',
+  rel: '運転・需給のパネルに予備力の目安（最大の発電機1台分との比較）が出る',
+  hzConv: '地点の詳細 →「周波数をそろえる工事」',
+  dualHz: '水力の発電所の詳細 →「両サイクルにする」（史実モードは桃山・佐久間）',
+  cable: '交流の送電線で海を渡るとき（自由モード・E5〜） ／ 線の「対策」（埋設と外装）',
+  reactor: '海底ケーブルのある交流線の「対策」・線の詳細 →「対策を足す」',
+  comm: '66 kV 以上の交流線の「対策」・線の詳細 →「対策を足す」',
+  tele: '給電指令所の詳細 → 段 2「遠方監視制御」に改造',
+  afc: '給電指令所の詳細 → 段 3「AFC」に改造',
+  hydroTh: '運転のパネル → 水火力協調（指令所の段 4・経済負荷配分のとき）',
+  cdt: '給電指令所の詳細 → 段 5「総合自動給電」に改造',
+  uc: '運転のパネル →「明日の運転計画を組む」（指令所の段 4 以上）',
+};
+
+// 建設モード：光っていない地点の理由と、建設モードの上の帯の案内
+export function buildWhyNot(g, lc, B, id) {
+  const n = Gm.nodeOf(g, id);
+  if (!n || !B) return 'ここには建てられません';
+  if (B.kind === 'plant') {
+    if (!Gm.siteAllows(g, B.type, id)) return Gm.PLANTS[B.type].at === 'coast' ? '重油はタンカーで運ぶので、海沿いだけ' : `${n.name}には${Gm.PLANTS[B.type].short}を建てられません`;
+    return Gm.quotePlant(g, lc, { type: B.type, kw: Gm.PLANTS[B.type].sizes[0][0], site: id }).why || 'ここには建てられません';
+  }
+  if (B.kind === 'line') {
+    if (!B.from) return `${n.name}から引ける相手がありません`;
+    return Gm.quoteLine(g, lc, { a: B.from, b: id, kind: B.lk }).why || 'ここには引けません';
+  }
+  if (B.kind === 'hvdc') {
+    if (!B.from) {
+      if (Gm.modeOf(g) === 'history' && Gm.isJapan(g) && !Gm.HVDC_HISTORY.includes(id)) return '史実モードで直流送電を建てられるのは北本連系（函館〜上北）だけ';
+      if (!Gm.nodeOpen(g, n)) return Gm.closedWhy(g, n);
+      if (!Gm.hvdcSiteAllows(g, id)) return !g.subs.some((s) => s.town === id) && !n.fc ? `${n.name}に変電所がない（先に変圧器を置く）` : `${n.name}に交流の線を引いてから`;
+      return `${n.name}から引ける相手がありません`;
+    }
+    return Gm.quoteHvdc(g, lc, { a: B.from, b: id, kw: B.kw }).why || 'ここには引けません';
+  }
+  if (B.kind === 'conv') {
+    if (!n.town) return '電鉄用の変換所は町に置きます';
+    return Gm.quoteConv(g, lc, { type: B.type, kw: Gm.CONV_SIZES[0], town: id }).why || 'ここには置けません';
+  }
+  if (B.kind === 'fc') {
+    return Gm.quoteFc(g, lc, { type: B.type, kw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
+  }
+  if (B.kind === 'ctrl') return Gm.quoteCtrl(g, lc, { town: id }).why || 'ここには建てられません';
+  if (B.kind === 'link') {
+    if (!B.from) return typeStatus(lc, 'link', 'micro', g).why || `${n.name}から結べる相手がありません`;
+    return Gm.quoteLink(g, lc, { a: B.from, b: id }).why || 'こことは結べません';
+  }
+  if (!n.town) return '変圧器は町に置きます';
+  return Gm.quoteSub(g, lc, { town: id, mva: Gm.SUB_SIZES[0] }).why || 'ここには置けません';
+}
+
+export function buildBarInfo(g, lc, B, candCount, visibleIds = []) {
+  const note = B?.kind === 'hvdc' && !B.from ? '両端の町に変電所（変圧器）と交流の線が要る' : '';
+  if (candCount > 0) return { note, zeroWhy: '' };
+  const fit = (n) => {
+    if (!n) return false;
+    if (B.kind === 'plant') return Gm.siteAllows(g, B.type, n.id);
+    if (B.kind === 'sub' || B.kind === 'conv' || B.kind === 'ctrl') return !!n.town;
+    if (B.kind === 'fc' || B.kind === 'hvdc') return !!(n.town || n.fc);
+    if (B.kind === 'line') return Gm.LINES[B.lk]?.dc ? !!n.town : true;
+    return true;
+  };
+  let probeIds;
+  const histJapan = Gm.modeOf(g) === 'history' && Gm.isJapan(g);
+  if (histJapan && B.kind === 'hvdc') {
+    const base = Gm.HVDC_HISTORY.filter((id) => id !== B.from);
+    probeIds = [...base.filter((id) => !Gm.hvdcSiteAllows(g, id)), ...base.filter((id) => Gm.hvdcSiteAllows(g, id))];
+  } else if (histJapan && B.kind === 'fc') {
+    probeIds = [...Gm.FC_HISTORY_SITES];
+  } else {
+    const vis = visibleIds.map((id) => Gm.nodeOf(g, id)).filter((n) => n && n.id !== B.from);
+    const allOpen = Gm.nodesOf(g).filter((n) => n.id !== B.from && Gm.nodeOpen(g, n));
+    const all = Gm.nodesOf(g).filter((n) => n.id !== B.from);
+    probeIds = [...new Set([...vis.filter(fit), ...vis, ...allOpen.filter(fit), ...all.filter(fit), ...all].map((n) => n.id))];
+  }
+  let why = '';
+  for (const id of probeIds) {
+    why = buildWhyNot(g, lc, B, id);
+    if (why) break;
+  }
+  return { note, zeroWhy: why ? `建てられる地点がない：${why}` : '建てられる地点がない' };
+}
+
+// 1年の発電電力量の電源構成比（揚水は貯めて戻すだけなので数えない）
+export function genMixOf(y) {
+  const g0 = y?.gen || {};
+  const items = [
+    { key: 'hydro', name: '水力', v: g0.hydro || 0 },
+    { key: 'coal', name: '石炭', v: g0.coal || 0 },
+    { key: 'oil', name: '重油', v: g0.oil || 0 },
+    { key: 'lng', name: 'LNG', v: g0.lng || 0 },
+    { key: 'nuclear', name: '原子力', v: g0.nuclear || 0 },
+  ];
+  const total = items.reduce((a, x) => a + x.v, 0);
+  if (!(total > 1e-6)) return null;
+  for (const x of items) x.pct = Math.round((x.v / total) * 100);
+  const thermal = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0);
+  const hydro = g0.hydro || 0;
+  const nuclear = g0.nuclear || 0;
+  return {
+    total,
+    items,
+    thermal,
+    thermalPct: Math.round((thermal / total) * 100),
+    hydro,
+    hydroPct: Math.round((hydro / total) * 100),
+    nuclear,
+    nuclearPct: Math.round((nuclear / total) * 100),
+  };
+}
 
 // ---- 1.6.4 再現した史実の年表 ----
 // 史実と同じ区間を結んだとき、系統の保存データ（g.facts：[{ id, t, era }]）に残す。同じ史実は1回だけ。古い保存データは空から

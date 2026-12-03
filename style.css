@@ -550,6 +550,7 @@ button.tile:active { border-color: var(--primary); }
 /* ---- 動く系統（1.5.0） ---- */
 :root {
   --gline: #2f6fdf; --gdc: #a8743a; --gcoal: #5a5f68; --ghydro: #2f9bd6;
+  --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8;
   --glit: #ffe9a3; --gdark: #4a4e57; --gidle: #f1efe9; --gidleplant: #b9bcc2;
   --gsnow: #e7eef6; --gmount: #cfc9bb; --griver: #9cc7e8;
   --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26); --gfnight: rgba(30, 44, 110, .14); --gfmoon: #5b6aa8; --gfsun: #e0a21a;
@@ -557,6 +558,7 @@ button.tile:active { border-color: var(--primary); }
 @media (prefers-color-scheme: dark) {
   :root {
     --gline: #7aa6f5; --gdc: #d2a063; --gcoal: #a9aeb7; --ghydro: #63bdec;
+    --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0;
     --glit: #c9a43c; --gdark: #15171b; --gidle: #33373e; --gidleplant: #5c616a;
     --gsnow: #39414d; --gmount: #4b4a45; --griver: #3f6c8f;
     --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32); --gfnight: rgba(120, 140, 230, .16); --gfmoon: #aab6ec; --gfsun: #f2c14e;
@@ -1360,10 +1362,22 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gekey i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .gs-sold, .gs-rev { background: var(--ok); }
 .gs-loss, .gs-maint { background: var(--gwarn); }
+.gs-subloss { background: var(--idk); }
 .gs-waste, .gs-rep { background: var(--ng); }
+.gs-pump { background: var(--ghydro); }
 .gs-oth { background: var(--muted); opacity: .7; }
 .gs-fuel { background: var(--gcoal); }
 .gs-loan { background: var(--lv3); }
+.gebar.thin { height: 8px; border-radius: 4px; margin-top: 2px; }
+.gm-hydro { background: var(--ghydro); }
+.gm-coal { background: var(--gcoal); }
+.gm-oil { background: var(--goil); }
+.gm-lng { background: var(--glng); }
+.gm-nuclear { background: var(--gnuc); }
+.gmix { margin: 10px 0 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+.gmixprev { margin-top: 6px; color: var(--muted); }
+.ggaterow { margin: 4px 0; }
+.gwhere { margin: 1px 0 4px 6px; color: var(--muted); }
 .geunit { padding: 5px 8px; border-radius: 8px; background: var(--m1); margin: 6px 0; }
 .geplant { border-top: 1px solid var(--line); padding: 6px 0; }
 .geplant p { margin: 2px 0; }
