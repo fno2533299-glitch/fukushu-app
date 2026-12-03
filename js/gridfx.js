@@ -502,18 +502,30 @@ function nextBand() {
     setTimeout(nextBand, 240);
   }, ms);
 }
-// コインを使ったら、上の帯のコインの横に「−12,000」を浮かせて消す
-export function coinFloat(coins) {
+// コイン・円を使ったら、上の帯のコイン・収益の横に「−12,000」「−36万円」を浮かせて消す
+export function coinFloat(coins, yenSpent = 0) {
   const c = document.querySelector('.ghud .hcoin');
-  if (!c || !(coins > 0) || balance() === Infinity) return;
-  const r = (c.parentElement || c).getBoundingClientRect(); // 残高の数字の右に出す
-  const el = document.createElement('span');
-  el.className = 'gcoinfx';
-  el.textContent = `−${A.num(Math.round(coins))}`;
-  el.style.left = `${Math.round(r.right + 2)}px`;
-  el.style.top = `${Math.round(r.top - 2)}px`;
-  document.body.append(el);
-  setTimeout(() => el.remove(), 1500);
+  if (c && coins > 0 && balance() !== Infinity) {
+    const r = (c.parentElement || c).getBoundingClientRect(); // 残高の数字の右に出す
+    const el = document.createElement('span');
+    el.className = 'gcoinfx';
+    el.textContent = `−${A.num(Math.round(coins))}`;
+    el.style.left = `${Math.round(r.right + 2)}px`;
+    el.style.top = `${Math.round(r.top - 2)}px`;
+    document.body.append(el);
+    setTimeout(() => el.remove(), 1500);
+  }
+  const yc = document.querySelector('.ghud [data-yencell]');
+  if (yc && yenSpent > 0) {
+    const r = yc.getBoundingClientRect();
+    const el = document.createElement('span');
+    el.className = 'gcoinfx';
+    el.textContent = `−${yenShort(yenSpent)}`;
+    el.style.left = `${Math.round(r.left + r.width / 2)}px`;
+    el.style.top = `${Math.round(r.bottom)}px`;
+    document.body.append(el);
+    setTimeout(() => el.remove(), 1500);
+  }
 }
 // 地図の上の印（工事の印がぽんと出る・完成した施設が弾む・開通した線が一度光る・1.10.3 豪華演出）。id → { kind, until }
 export const marks = new Map();

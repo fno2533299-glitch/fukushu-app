@@ -135,6 +135,7 @@ export function setYen(G, v) {
 export function clearDebt(G) {
   G.debt = 0;
   G.loanUntil = 0;
+  G.bond = { items: [], left: 0 };
   G.rebuild = false;
   G.negHours = 0;
   if (!(G.yen >= 0)) G.yen = 0;

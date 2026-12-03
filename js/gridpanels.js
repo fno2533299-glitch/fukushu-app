@@ -672,11 +672,16 @@ export function managePanel(g, lc) {
   const ys = [...g.years.slice(-5), { ...yr, now: true }];
   const maxP = Math.max(1, ...ys.map((y) => Math.abs(y.profit)));
   const bars = ys.map((y) => `<span class="gyb${y.profit < 0 ? ' neg' : ''}${y.now ? ' now' : ''}"><i style="height:${Math.max(2, Math.round((Math.abs(y.profit) / maxP) * 56))}px"></i><small>${y.idx + 1}年目${y.now ? '（途中）' : ''}</small></span>`).join('');
+  const bLim = Gm.bondLimit(g, lc);
+  const bLeft = Gm.bondLeft(g);
+  const bDay = Gm.bondPerDay(g);
+  const bDays = Gm.bondDaysLeft(g);
   return {
     title: '経営',
     html: `<p class="spread grow"><span>収益の残高</span><b class="${g.yen < 0 ? 'gneg' : ''}">${yen(g.yen)}</b></p>
       ${g.debt > 0.5 ? `<p class="small">借入れの残り <b>${yen(g.debt)}</b>（収入の ${Math.round(Gm.DEBT_RATE * 100)}% を返済中）</p>` : ''}
       ${g.loanUntil > g.t ? `<p class="small">借入れの返済中（あと ${Math.ceil((g.loanUntil - g.t) / 24)}日。収入の 20%）</p>` : ''}
+      ${bLeft > 0.5 ? `<p class="small">社債：残り <b>${yen(bLeft)}</b> ・ 1日の返済 ${yen(bDay)} ・ 上限 ${yen(bLim)} ・ あと ${bDays}日で返し終わる</p>` : `<p class="small">社債：なし（上限 ${yen(bLim)}）</p>`}
       ${g.rebuild ? '<button class="btn primary gwide gwarn" data-rebuild2>経営再建：手放すか、借入れを選ぶ</button>' : ''}
       ${modeHtml(g)}
       <h3>収益の推移（年ごとの利益）</h3>

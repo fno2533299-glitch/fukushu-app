@@ -2,10 +2,10 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.0_給電指令所と保安通信.md、設計図 1.11.4〜1.11.8。数値のうち「ゲームの値」は史実ではない
 
-import { closedWhy, coinOf, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, PLANTS, rnd, yenValue } from './griddata.js';
+import { buildPrice, closedWhy, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, PLANTS, rnd, roundYen, yenValue } from './griddata.js';
 import { evOn, lineCircuits } from './gridnet.js';
 import { addReport, fmtKw, INCIDENTS, note, raise } from './gridevents.js';
-import { canSpend, gateCheck, perfNow, roundYen, spend, spendBase } from './gridbuild.js';
+import { canSpend, gateCheck, perfNow, spend, spendBase } from './gridbuild.js';
 
 // ---- 給電指令所（G.ctrl）。系統に 1 か所、稼働している変圧器のある町に建てる。費用はコイン（ゲームの値：表の値 20,000 → 40,000 コイン）、工期 240 h ----
 export const CTRL = { name: '給電指令所', short: '指令所', era: 3, cost: 20000, build: 240, gates: ['ctrl'] };
@@ -55,7 +55,8 @@ export function quoteCtrl(G, lc, { town }) {
   const gc = gateCheck(lc, CTRL.gates);
   if (gc) return gc;
   if (!subOk(G, town, t)) return { ok: false, why: `${n.name}に動いている変圧器がない（指令所は変電所のある町に建てる）` };
-  return { ok: true, cost: coinOf(CTRL.cost), base: CTRL.cost, hours: CTRL.build, proto: false };
+  const pr = buildPrice(CTRL.cost, CTRL.era, lc, null);
+  return { ok: true, ...pr, base: CTRL.cost, hours: CTRL.build, proto: false };
 }
 export function buildCtrl(G, lc, spec) {
   const q = quoteCtrl(G, lc, spec);
@@ -221,7 +222,8 @@ export function quoteLink(G, lc, { a, b }) {
   if (km > MICRO.maxKm) return { ok: false, why: `${Math.round(km)} km。マイクロ波の回線は ${MICRO.maxKm} km まで（中継所をつないで延ばすなら、途中の地点で 2 本に分ける）`, km };
   const relays = relaysOf(km);
   const base = Math.round(MICRO.term + MICRO.perKm * km + MICRO.relay * relays);
-  return { ok: true, cost: coinOf(base), base, km, relays, hours: Math.round(MICRO.build + MICRO.perKmH * km), proto: false };
+  const pr = buildPrice(base, MICRO.era, lc, 'micro');
+  return { ok: true, ...pr, base, km, relays, hours: Math.round(MICRO.build + MICRO.perKmH * km), proto: false };
 }
 export function buildLink(G, lc, spec) {
   const q = quoteLink(G, lc, spec);

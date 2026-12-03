@@ -198,6 +198,28 @@ export const DEBT_INTEREST = 1.1; // 借入れの利息（借りたときに1回
 export const DEBT_RATE = 0.2; // 借入れ返済（収入に対する割合）
 export const coinOf = (base) => Math.round(base * COIN_K);
 export const yenValue = (baseCost) => (baseCost || 0) * YEN_K;
+// 1.16.0 建設費をコイン＋円に（設備の時代で倍率が決まり、系統の時代やレベルでは変えない。定着で最大 20% 値引き）
+export const roundYen = (v) => (v >= 1e5 ? Math.round(v / 1000) * 1000 : v >= 1e3 ? Math.round(v / 10) * 10 : Math.round(v));
+export const COIN_ERA = { 1: 1, 2: 1 / 3, 3: 1 / 10, 4: 1 / 12, 5: 1 / 18, 6: 1 / 35, 7: 1 / 35 };
+export const ERA_YEN = { 1: 0, 2: 0.05, 3: 1, 4: 4, 5: 8, 6: 32, 7: 32 };
+export const DISC_MAX = 0.2;
+export const SUB_K = 2; // 肩代わり：円の代わりにコインを 2 倍多く払う（合計 3 倍）
+export function plantEra(type, kw) {
+  const D = PLANTS[type];
+  if (!D) return 1;
+  const sz = D.sizes?.find((s) => s[0] === kw);
+  return Math.max(D.era || 1, sz?.[2]?.era || 0);
+}
+export function buildPrice(base, equipEra, lc = null, discKey = null) {
+  const era = Math.min(7, Math.max(1, equipEra || 1));
+  const mastery = discKey ? Math.min(1, Math.max(0, lc?.perf?.[discKey] || 0)) : 0;
+  const disc = DISC_MAX * mastery;
+  const mul = 1 - disc;
+  const cost = Math.round(base * COIN_K * (COIN_ERA[era] ?? COIN_ERA[6]) * mul);
+  const yk = ERA_YEN[era] ?? ERA_YEN[6];
+  const yen = yk > 0 ? roundYen(base * YEN_K * yk * mul) : 0;
+  return { cost, yen, disc, discKey: discKey || null };
+}
 export function dailyMaint(G, maint = G.maint) {
   // 1.15.0 指令所とマイクロ波の回線を足し、指令所の段 2 でつながった水力を −30%（ctrlMaintBase）
   const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0) + ctrlMaintBase(G);
@@ -540,7 +562,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     v: 2, mode: mode === 'free' ? 'free' : 'history', islandNo, terrain, seed, rng: seed | 0,
     ...(terrain === 'japan' ? { start: home } : {}),
     t: 6, realAt: nowMs, era: 1, hz: null,
-    yen: 10000, loanUntil: 0, debt: 0, negHours: 0, rebuild: false,
+    yen: 10000, loanUntil: 0, debt: 0, bond: { items: [], left: 0 }, negHours: 0, rebuild: false,
     reserve: 0.1, fuelPlan: 'contract', maint: 'normal',
     fuel: initFuel(),
     priority: ['P1'], nextId: 2,
@@ -575,6 +597,10 @@ export function upgrade(G) {
   }
   if (G.mode !== 'free') G.mode = 'history'; // 1.8.0：mode のない古い保存データは史実モード
   if (G.debt == null) G.debt = 0; // 1.10.2 借入れの残り
+  // 1.16.0 社債の残り（古い保存データは空にする）
+  if (!G.bond || typeof G.bond !== 'object') G.bond = { items: [], left: 0 };
+  if (!Array.isArray(G.bond.items)) G.bond.items = [];
+  G.bond.left = G.bond.items.reduce((a, b) => a + Math.max(0, b?.left || 0), 0);
   // 1.10.1：石炭の運び代を入れたあと、既存の日本列島の系統を最初に開いたとき報告書を1つ（すでに建てた石炭火力にも効く）
   if (G.terrain === 'japan' && !G.haulNotice) {
     G.haulNotice = true;

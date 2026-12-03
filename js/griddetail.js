@@ -8,13 +8,13 @@ import * as Sea from './gridsea.js';
 import { U } from './gridstate.js';
 import {
   A, balance, coinText, detailOpen, drawPanel, eraName, G, kw, learningNow, linePic, pct, pic, PIC, save, screen, seen, setPanel, syncSheet,
-  yen,
+  yen, yenShort,
 } from './gridui.js';
 import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
-  circuitDialog, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay, plantState,
-  plantWhy, sheet, stateOf, typeStatus, unitButtons, up500Dialog, whyHtml,
+  circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
+  plantState, plantWhy, sheet, stateOf, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf } from './gridpanels.js';
 import { T } from './gridquiz.js';
@@ -532,13 +532,14 @@ function dualHzDialog(plantId) {
     <p>${A.esc(Gm.nodeOf(g, p.site).name)}の${Gm.PLANTS[p.type].short} ${kw(p.kw)}に追加工事をして、50 Hz と 60 Hz のどちらにも出せるようにする。</p>
     <p class="small">${A.esc(Gm.DUAL_HZ_NOTE)}</p>
     ${q.ok
-      ? `<p class="gquote"><b>${A.num(q.cost)} コイン</b>（残高 ${coinText(balance())}）・ 工期 ゲームの ${q.hours}時間${q.proto ? '<br><span class="warn">試作：次の時代の工事を先取り。費用3倍</span>' : ''}</p>
+      ? `${costRowHtml(q, g, lc)}
+         <p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}${q.proto ? ' ・ 試作：次の時代の工事を先取り。費用3倍' : ''}</p>
          <p class="small">完成後は、この地点から 50 Hz の線と 60 Hz の線の両方を引ける（発電所は手動で選んだ片方だけへ送る。切り替えると 1 時間出力 0）。</p>
-         <button class="btn primary gwide" data-build>工事を始める</button>`
+         ${yenPayHtml(q, g, lc, '工事を始める')}`
       : whyHtml(q)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-      onAll('[data-build]', 'click', () => pay(q, `両サイクル工事（${Gm.nodeOf(g, p.site).name}）`, () => Gm.startDualHz(G(), learningNow(), plantId), null, 'dualHz'));
+      onAll('[data-bgo]', 'click', (e) => pay(q, `両サイクル工事（${Gm.nodeOf(g, p.site).name}）`, () => Gm.startDualHz(G(), learningNow(), plantId), null, 'dualHz', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -551,7 +552,7 @@ function hzConvHtml(g, lc, id) {
   if (w) return `${head}<p class="small gconv">周波数をそろえる工事中：${w.from} Hz → ${w.to} Hz（あと${Mn.hoursText(w.until - g.t)}）。工事の間、発電機の出力は 8 割まで</p>`;
   const q = Gm.quoteHzConv(g, lc, id);
   if (q.era) return head;
-  return `${head}<button class="btn gwide" data-hzconv>周波数をそろえる工事（${T.from} Hz → ${T.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン ・ ${q.days}日${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
+  return `${head}<button class="btn gwide" data-hzconv>周波数をそろえる工事（${T.from} Hz → ${T.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''} ・ ${q.days}日${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
 }
 function hzConvDialog(id) {
   const g = G(), lc = learningNow();
@@ -562,14 +563,15 @@ function hzConvDialog(id) {
     `<h2>周波数をそろえる工事</h2>
     <p>${A.esc(Gm.nodeOf(g, id).name)}の交流の網（線でつながった範囲）の発電機を、<b>${T.from} Hz → ${to} Hz</b> に改造する。発電機の回転の速さ（極数）を変え、変圧器や需要家の機器も取り替える。</p>
     ${q.ok ? `<p class="small">変える発電機 ${q.plants.length}台 ・ 網の変電所 ${q.subs}か所</p>
-    <p class="gquote"><b>${A.num(q.cost)} コイン</b>（残高 ${coinText(balance())}）・ 工期 ゲームの ${q.days}日（20日 ＋ 発電機 1台につき 5日）${q.proto ? '<br><span class="warn">試作：次の時代の工事を先取り。費用3倍</span>' : ''}</p>
+    ${costRowHtml(q, g, lc)}
+    <p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''} ・ 工期 ${q.days}日（20日 ＋ 発電機 1台につき 5日）${q.proto ? ' ・ 試作：次の時代の工事を先取り。費用3倍' : ''}</p>
     <p class="small">費用＝網の交流の発電機の建設費の合計 × 0.3 ＋ 網の変電所の建設費の合計 × 0.1。工事の間、その発電機の<b>出力の上限は 8 割</b>（順に止めて改造するため）。変えるのは今この網にある発電機だけ（工事中に建てた発電所は元の周波数のまま）。</p>
     <p class="gwarnhz">周波数の違う網と交流の線でつなぐと脱調する。工事が終われば、${to} Hz の網とつなげる（切れていた線は「入れ直す」）。</p>
     <p class="small">史実：九州では 50 Hz と 60 Hz が混ざっていたため、60 Hz にそろえる工事を第1期（1949〜1951）・第2期（1954〜1960）に行った（S17）。</p>
-    <button class="btn primary gwide" data-build>工事を始める</button>` : whyHtml(q)}`,
+    ${yenPayHtml(q, g, lc, '工事を始める')}` : whyHtml(q)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-      onAll('[data-build]', 'click', () => pay(q, `周波数をそろえる工事（${q.from} Hz → ${q.to} Hz）`, () => Gm.startHzConv(g, lc, id), null, 'hzConv'));
+      onAll('[data-bgo]', 'click', (e) => pay(q, `周波数をそろえる工事（${q.from} Hz → ${q.to} Hz）`, () => Gm.startHzConv(g, lc, id), null, 'hzConv', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -712,8 +714,8 @@ export function linePanel(g, lc, id) {
     alertHtml += `<div class="gsalert"><p>使用率 ${pct(f.util)}（過負荷：120% を2時間超えると保護装置で切れる。回線を増やすか別の道を作る）</p></div>`;
   }
   const actBtns = [
-    canUp500 ? `<button class="btn" data-up500>500 kV に上げる<small>${qu.ok ? `${A.num(qu.cost)} コイン・${qu.hours}時間` : A.esc(qu.why)}</small></button>` : '',
-    `<button class="btn" data-circ>回線の増設<small>${qc.ok ? `${A.num(qc.cost)} コイン・${qc.hours}時間` : A.esc(qc.why)}</small></button>`,
+    canUp500 ? `<button class="btn" data-up500>500 kV に上げる<small>${qu.ok ? `${A.num(qu.cost)} コイン${qu.yen > 0 ? `＋${yenShort(qu.yen)}` : ''}・${qu.hours}時間` : A.esc(qu.why)}</small></button>` : '',
+    `<button class="btn" data-circ>回線の増設<small>${qc.ok ? `${A.num(qc.cost)} コイン${qc.yen > 0 ? `＋${yenShort(qc.yen)}` : ''}・${qc.hours}時間` : A.esc(qc.why)}</small></button>`,
     canOpt ? '<button class="btn" data-addopts>対策を足す<small>後から（費用は割増）</small></button>' : '',
   ].filter(Boolean);
   const statBody = `<p class="small">状態：${stTxt} ・ 送れる量 <b>${kw(capNowTotal)}</b>${liveC < l.n ? `（通常 ${kw(capNormalTotal)}）` : ''}${f && !l.hzTrip && liveC > 0 ? ` ・ 流れ ${kw(f.p)} ・ 使用率 <b class="${f.util > 1 ? 'gneg' : f.util > 0.9 ? 'gcaut' : ''}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>

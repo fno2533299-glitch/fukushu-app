@@ -4,10 +4,11 @@
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
-  BLUEPRINTS, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
-  FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
-  hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, optCostK, peakHour, PERF, PLANTS, removeBack, RETRO_K, routeInfo, seasonOf, startId, SUB_SIZES, subCost, subSizeEra, TERRAINS, townActive, TR,
+  BLUEPRINTS, buildPrice, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
+  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
+  hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
+  OPT_K, optCostK, peakHour, PERF, plantEra, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_SIZES, subCost, subSizeEra,
+  TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
   assignSplitSides, capNow, evOn, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantReady, plantVNode, sideOfVNode,
@@ -192,7 +193,9 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   const proto = st === 'proto';
   let cost = size[1] * (proto ? 3 : 1);
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
-  return { ok: true, cost: coinOf(cost), base: Math.round(cost), hours: buildHours(D.build, lc, D.perf, G), proto, ...(D.ac ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  const base = Math.round(cost);
+  const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(D.ac ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
@@ -305,7 +308,8 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
     cableInfo = { cableKm: strait.cableKm, cableHz: hz1, cableLc: lcKm, cableCap: Math.round(cap1 * fCur), cableCapNoRe: Math.round(cap1 * fNoRe), cableCapWithRe: Math.round(cap1 * fWithRe), cablePct: Math.round(fCur * 100) };
   }
   const perfK = strait?.cableKm > 0 ? 'cable' : K.perf;
-  return { ok: true, cost: coinOf(base), base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}) };
+  const pr = buildPrice(base, K.era, lc, perfK);
+  return { ok: true, ...pr, base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}) };
 }
 export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);
@@ -346,7 +350,8 @@ export function quoteDualHz(G, lc, plantId) {
   const proto = st === 'proto';
   const base = Math.max(50, Math.round(p.cost * DUAL_HZ.costK * (proto ? 3 : 1)));
   const hours = Math.max(1, Math.round(buildHours(P(p).build, lc, P(p).perf, G) * DUAL_HZ.buildK));
-  return { ok: true, cost: coinOf(base), base, hours, proto, plant: p };
+  const pr = buildPrice(base, plantEra(p.type, p.kw), lc, P(p).perf);
+  return { ok: true, ...pr, base, hours, proto, plant: p };
 }
 export function startDualHz(G, lc, plantId) {
   const q = quoteDualHz(G, lc, plantId);
@@ -390,8 +395,10 @@ export function quoteUpgradeLine(G, lc, id) {
   if (!lc.blueprint?.line500) return { ok: false, why: `設計図「${BLUEPRINTS.line500.name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: 'line500' };
   const base = Math.max(50, Math.round(l.cost * 0.2));
   const K = LINES.ac500;
-  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G) / 4));
-  return { ok: true, cost: coinOf(base), base, hours, line: l };
+  const discKey = l.cableKm > 0 ? 'cable' : K.perf;
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, discKey, G) / 4));
+  const pr = buildPrice(base, K.era, lc, discKey);
+  return { ok: true, ...pr, base, hours, line: l };
 }
 export function startUpgradeLine(G, lc, id) {
   const q = quoteUpgradeLine(G, lc, id);
@@ -421,8 +428,10 @@ export function quoteCircuit(G, lc, id) {
   const K = LINES[l.kind];
   const gc = gateCheck(lc, K.gates, !!K.masteredGate);
   if (gc) return gc;
-  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G) / 2));
-  return { ok: true, cost: coinOf(l.unit), base: l.unit, hours, line: l, nextN: l.n + pending + 1 };
+  const discKey = l.cableKm > 0 ? 'cable' : K.perf;
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, discKey, G) / 2));
+  const pr = buildPrice(l.unit, K.era, lc, discKey);
+  return { ok: true, ...pr, base: l.unit, hours, line: l, nextN: l.n + pending + 1 };
 }
 export function addCircuit(G, lc, id) {
   const q = quoteCircuit(G, lc, id);
@@ -465,8 +474,10 @@ export function quoteLineOpt(G, lc, id, o) {
   const ok = optCostK(o);
   const one = K.cost * l.km * ok * (proto ? 3 : 1); // 建設のときに足す場合の費用（1回線あたり）
   const base = Math.max(50, Math.round(one * l.n * RETRO_K));
-  const hours = buildHours(12 + Math.min(228, l.km), lc, l.cableKm > 0 ? 'cable' : K.perf, G);
-  return { ok: true, cost: coinOf(base), base, hours, line: l, opt: o, readyAt: Math.max(l.readyAt, G.t + hours), unit: Math.round(K.cost * l.km * ok * (l.proto ? 3 : 1)) };
+  const discKey = l.cableKm > 0 ? 'cable' : K.perf;
+  const hours = buildHours(12 + Math.min(228, l.km), lc, discKey, G);
+  const pr = buildPrice(base, K.era, lc, discKey);
+  return { ok: true, ...pr, base, hours, line: l, opt: o, readyAt: Math.max(l.readyAt, G.t + hours), unit: Math.round(K.cost * l.km * ok * (l.proto ? 3 : 1)) };
 }
 export function addLineOpt(G, lc, id, o) {
   const q = quoteLineOpt(G, lc, id, o);
@@ -488,7 +499,8 @@ export function quoteSub(G, lc, { town, mva }) {
   if (G.subs.filter((s) => s.town === town).length >= 2) return { ok: false, why: '変圧器は1つの変電所に2台まで' };
   const proto = st === 'proto';
   const base = subCost(mva) * (proto ? 3 : 1);
-  return { ok: true, cost: coinOf(base), base, hours: buildHours(TR.build, lc, TR.perf, G), proto };
+  const pr = buildPrice(base, subSizeEra(mva), lc, TR.perf);
+  return { ok: true, ...pr, base, hours: buildHours(TR.build, lc, TR.perf, G), proto };
 }
 export function buildSub(G, lc, spec) {
   const q = quoteSub(G, lc, spec);
@@ -511,7 +523,8 @@ export function quoteConv(G, lc, { type, kw, town }) {
   if ((G.convs || []).filter((c) => c.town === town).length >= 2) return { ok: false, why: '電鉄用の変換所は1つの町に2台まで' };
   const proto = st === 'proto';
   const base = convCost(type, kw) * (proto ? 3 : 1);
-  return { ok: true, cost: coinOf(base), base, hours: buildHours(D.build, lc, D.perf, G), proto };
+  const pr = buildPrice(base, D.era, lc, D.perf);
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto };
 }
 export function buildConv(G, lc, spec) {
   const q = quoteConv(G, lc, spec);
@@ -590,7 +603,8 @@ export function quoteHvdc(G, lc, { a, b, kw, opts = {} }) {
   const base = Math.max(50, Math.round((convCost + lineCost) * (proto ? 3 : 1)));
   const hours = buildHours(HVDC.build + 12 + Math.min(228, r.km), lc, HVDC.perf, G);
   const loss = hvdcLoss({ km: r.km }, kw);
-  return { ok: true, cost: coinOf(base), base, convCost, lineCost: Math.round(lineCost), km: r.km, cableKm, hours, proto, a, b, kw, loss };
+  const pr = buildPrice(base, HVDC.era, lc, HVDC.perf);
+  return { ok: true, ...pr, base, convCost, lineCost: Math.round(lineCost), km: r.km, cableKm, hours, proto, a, b, kw, loss };
 }
 export function buildHvdc(G, lc, spec) {
   const q = quoteHvdc(G, lc, spec);
@@ -621,7 +635,8 @@ export function quoteHvdcOpt(G, lc, id, o = 'bury') {
   const one = HVDC.lineCost * h.km * OPT_K * (proto ? 3 : 1);
   const base = Math.max(50, Math.round(one * RETRO_K));
   const hours = buildHours(12 + Math.min(228, h.km), lc, 'cable', G);
-  return { ok: true, cost: coinOf(base), base, hours, hvdc: h, opt: o, readyAt: Math.max(h.readyAt, G.t + hours) };
+  const pr = buildPrice(base, HVDC.era, lc, HVDC.perf);
+  return { ok: true, ...pr, base, hours, hvdc: h, opt: o, readyAt: Math.max(h.readyAt, G.t + hours) };
 }
 export function addHvdcOpt(G, lc, id, o = 'bury') {
   const q = quoteHvdcOpt(G, lc, id, o);
@@ -659,7 +674,8 @@ export function quoteFc(G, lc, { type, kw, site }) {
   const base = fcCost(type, kw) * (proto ? 3 : 1);
   const sides = netHzSides(G, site);
   const needBothLines = !(sides[50] && sides[60] && sides[50] !== sides[60]);
-  return { ok: true, cost: coinOf(base), base, hours: buildHours(D.build, lc, D.perf, G), proto, needBothLines };
+  const pr = buildPrice(base, D.era, lc, D.perf);
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, needBothLines };
 }
 export function buildFc(G, lc, spec) {
   const q = quoteFc(G, lc, spec);
@@ -686,7 +702,7 @@ export function quoteCap(G, lc, loadId) {
   const gc = gateCheck(lc, ['pf'], true);
   if (gc) return gc;
   const base = Math.round(CAP_COST(ld.kw) * (G.buffs.capDiscount ? 0.7 : 1));
-  return { ok: true, cost: coinOf(base), base, load: ld };
+  return { ok: true, cost: coinOf(base), yen: 0, disc: 0, discKey: null, base, load: ld };
 }
 export function addCap(G, lc, loadId) {
   const q = quoteCap(G, lc, loadId);
@@ -844,7 +860,6 @@ export function spendBase(G) {
   const avg = d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0;
   return Math.max(100, avg, dailyMaint(G, 'normal'));
 }
-export const roundYen = (v) => (v >= 1e5 ? Math.round(v / 1000) * 1000 : v >= 1e3 ? Math.round(v / 10) * 10 : Math.round(v));
 // 払えるか：収益がマイナス・経営再建中・借入れ返済中は使えない。払ったあと収益が 0 を下回る額も使えない
 export function canSpend(G, cost) {
   if (G.rebuild) return { ok: false, why: '経営再建中は使えない' };
@@ -859,6 +874,110 @@ export function spend(G, cost, what) {
   G.acc.spend = (G.acc.spend || 0) + cost;
   G.spent = (G.spent || 0) + cost;
   G.spends = [...(G.spends || []), { t: G.t, what, cost: Math.round(cost) }].slice(-30);
+}
+// ---- 1.16.0 社債（G.bond）とコインでの肩代わり ----
+export const BOND_DAYS = 120;
+export const STD_MARGIN = { 1: 0.35, 2: 0.4, 3: 0.7, 4: 0.75, 5: 0.7, 6: 0.85, 7: 0.85 };
+const shapeMean = (t) => LOADS[t].shape.reduce((a, b) => a + b, 0) / 24;
+export function stdProfit(G, lc) {
+  const era = Math.min(7, Math.max(1, lc?.era || G?.era || 1));
+  const level = Math.max(1, lc?.level || 1);
+  const dmax = lc?.dmax ?? dmaxOf(level, lc?.mastered || 0, era);
+  const mix = loadMix(era, level);
+  const w = Object.values(mix).reduce((a, b) => a + b, 0) || 1;
+  let revPerKw = 0;
+  for (const [t, k] of Object.entries(mix)) {
+    revPerKw += (k / w) * shapeMean(t) * (t === 'cool' ? 0.5 : 1) * 24 * LOADS[t].rate;
+  }
+  const margin = STD_MARGIN[era] ?? STD_MARGIN[6];
+  return dmax * revPerKw * margin * 0.8;
+}
+export const bondLimit = (G, lc) => Math.round(stdProfit(G, lc) * BOND_DAYS);
+export const bondLeft = (G) => (G?.bond?.items || []).reduce((a, b) => a + Math.max(0, b?.left || 0), 0);
+export const bondPerDay = (G) => (G?.bond?.items || []).reduce((a, b) => a + (b?.left > 1e-6 ? b.perDay || 0 : 0), 0);
+export const bondDaysLeft = (G) => (G?.bond?.items || []).reduce((m, b) => Math.max(m, b?.left > 1e-6 && b.perDay > 0 ? Math.ceil(b.left / b.perDay) : 0), 0);
+export function canBuildYen(G, lc, yen, coinCost = 0) {
+  const subExtra = Math.round(coinCost * SUB_K);
+  const subTotal = coinCost + subExtra;
+  const lim = bondLimit(G, lc);
+  const left = bondLeft(G);
+  const bondAvail = Math.max(0, lim - left);
+  if (!(yen > 0)) return { ok: true, mode: 'free', yen: 0, short: 0, bondOk: false, bondAvail, subExtra: 0, subTotal: coinCost };
+  const cs = canSpend(G, yen);
+  if (cs.ok) return { ok: true, mode: 'yen', yen, short: 0, bondOk: false, bondAvail, subExtra, subTotal };
+  const blocked = !!(G.rebuild || (G.debt || 0) > 0 || G.loanUntil > G.t || !(G.yen >= 0));
+  const short = Math.ceil(Math.max(0, yen - Math.max(0, G.yen || 0)));
+  const bondAdd = Math.round(short * DEBT_INTEREST);
+  const bondOk = !blocked && short > 0 && left + bondAdd <= lim;
+  const bondWhy = blocked ? cs.why : `社債の上限（${roundYen(lim).toLocaleString('ja-JP')} 円）を超える（残り枠 ${roundYen(bondAvail).toLocaleString('ja-JP')} 円）`;
+  return { ok: false, mode: 'short', why: cs.why, blocked, yen, short, bondOk, bondWhy, bondLimit: lim, bondLeft: left, bondAvail, bondAdd, subExtra, subTotal };
+}
+export function issueBond(G, lc, borrow, what = '建設') {
+  const amt = Math.ceil(Number(borrow) || 0);
+  if (!(amt > 0)) return { ok: false, why: '借入額が正しくない' };
+  if (G.rebuild || (G.debt || 0) > 0 || G.loanUntil > G.t || !(G.yen >= 0)) {
+    return { ok: false, why: canSpend(G, amt).why };
+  }
+  const lim = bondLimit(G, lc);
+  const left = bondLeft(G);
+  const total = Math.round(amt * DEBT_INTEREST);
+  if (left + total > lim) {
+    return { ok: false, why: `社債の上限（${roundYen(lim).toLocaleString('ja-JP')} 円）を超える` };
+  }
+  const perDay = total / YEAR_DAYS;
+  G.bond = G.bond && typeof G.bond === 'object' ? G.bond : { items: [], left: 0 };
+  if (!Array.isArray(G.bond.items)) G.bond.items = [];
+  G.bond.items.push({ t: G.t, amount: amt, left: total, perDay, what });
+  G.bond.left = bondLeft(G);
+  G.yen += amt;
+  return { ok: true, borrow: amt, total, perDay, left: G.bond.left };
+}
+export function payBuildYen(G, lc, yen, what, payMode = 'yen') {
+  if (!(yen > 0) || payMode === 'sub') return { ok: true, yenSpent: 0, borrowed: 0 };
+  if (payMode === 'yen') {
+    const cs = canSpend(G, yen);
+    if (!cs.ok) return cs;
+    spend(G, yen, what);
+    return { ok: true, yenSpent: yen, borrowed: 0 };
+  }
+  if (payMode === 'bond') {
+    const cash = Math.max(0, G.yen || 0);
+    if (cash >= yen) {
+      spend(G, yen, what);
+      return { ok: true, yenSpent: yen, borrowed: 0 };
+    }
+    const short = Math.ceil(yen - cash);
+    const b = issueBond(G, lc, short, what);
+    if (!b.ok) return b;
+    spend(G, yen, what);
+    return { ok: true, yenSpent: yen, borrowed: short, bond: b };
+  }
+  return { ok: false, why: '払い方が正しくない' };
+}
+export function payBonds(G) {
+  const items = G?.bond?.items;
+  if (!Array.isArray(items) || !items.length) {
+    if (G?.bond) G.bond.left = 0;
+    return 0;
+  }
+  let paid = 0;
+  const remain = [];
+  for (const b of items) {
+    if (!(b?.left > 1e-6)) continue;
+    const d = Math.min(b.left, b.perDay > 0 ? b.perDay : b.left);
+    b.left -= d;
+    paid += d;
+    if (b.left > 1e-6) remain.push(b);
+  }
+  G.bond.items = remain;
+  G.bond.left = bondLeft(G);
+  if (paid > 0) {
+    G.yen -= paid;
+    G.acc.loan = (G.acc.loan || 0) + paid;
+    G.yr.profit -= paid;
+    (G.econCur ||= newEconDay()).loan += paid;
+  }
+  return paid;
 }
 // 研究開発：性能のキーごとに段 0〜5。実際の性能＝学習で決まる性能 ×（1 ＋ 0.04 × 段）（1 を超えない）。学習の定着が 0 なら上がらない
 // 1段にゲームの 7 日。同時に1つ。段 n の費用は段 1 の 2^(n−1) 倍。系統ごと（史実と自由は別、新しい島では 0 から）
@@ -1142,7 +1261,7 @@ export function loanForecast(G, lc = null) {
   const totalDebt = (G.debt || 0) + added;
   const baseNet = s.rev - s.fuel - s.maint - s.repair; // 返済を除いた1日収支
   const repayDay = s.rev * DEBT_RATE;
-  const repayNet = baseNet - repayDay;
+  const repayNet = baseNet - repayDay - bondPerDay(G);
   const payDays = repayDay > 1e-6 ? Math.ceil(totalDebt / repayDay) : null;
   const cantFinish = totalDebt > 0 && (repayNet < -0.5 && (payDays == null || payDays > 3 || baseNet < -0.5));
   const againDays = cantFinish ? 3 : null;

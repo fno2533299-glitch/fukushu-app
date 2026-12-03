@@ -8,7 +8,7 @@ import * as J from './gridjapan.js';
 import { U } from './gridstate.js';
 import {
   A, balance, bindDock, coinText, detailOpen, DEV, dockHtml, drawPanel, G, headPic, kw, learningNow, linePic, live, onGrid, pct, pic, picSrc,
-  picViewer, save, screen, seen, sheetMode, spend, syncSheet, tutOn,
+  picViewer, save, screen, seen, sheetMode, spend, syncSheet, tutOn, yenShort,
 } from './gridui.js';
 import { act, band, coinFloat, drainAlerts, leaveGrid, mark } from './gridfx.js';
 import { afterMove, at, bboxOf, drawMap, fitView, hazIcon, linePath, openTownView, optIcon, VIEW } from './gridmap.js';
@@ -203,10 +203,10 @@ export function circuitDialog(id) {
   sheet(
     `<h2>回線を増やす</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}（いま ${l.n}回線${adding}）に、同じルートでもう1回線。送れる量が増え、1回線が止まっても残りで送れる。</p>
-    ${qc.ok ? `<p class="gquote"><b>${A.num(qc.cost)} コイン</b>（残高 ${coinText(balance())}）・ 工期 ゲームの ${qc.hours}時間（工事の間も今の回線は動く）</p><button class="btn primary gwide" data-ok>増設する</button>` : whyHtml(qc)}`,
+    ${qc.ok ? `${costRowHtml(qc, g, lc)}<p class="small">残高 ${coinText(balance())}${qc.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（工事の間も今の回線は動く）</p>${yenPayHtml(qc, g, lc, '増設する')}` : whyHtml(qc)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-      onAll('[data-ok]', 'click', () => pay(qc, `${Gm.LINES[l.kind].short}の回線の増設`, () => Gm.addCircuit(G(), learningNow(), id), null, 'circuit'));
+      onAll('[data-bgo]', 'click', (e) => pay(qc, `${Gm.LINES[l.kind].short}の回線の増設`, () => Gm.addCircuit(G(), learningNow(), id), null, 'circuit', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -219,10 +219,10 @@ export function up500Dialog(id) {
   sheet(
     `<h2>500 kV に上げる</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}を 500 kV に上げる。工事の間も 275 kV のまま動き、終わると送れる量が 1回線 ${kw(Gm.LINES.ac500.cap)} になり、損失もさらに小さくなる。</p>
-    ${qu.ok ? `<p class="gquote"><b>${A.num(qu.cost)} コイン</b>（残高 ${coinText(balance())}）・ 工期 ゲームの ${qu.hours}時間（新設の 4 分の 1）</p><button class="btn primary gwide" data-ok>工事を始める</button>` : whyHtml(qu)}`,
+    ${qu.ok ? `${costRowHtml(qu, g, lc)}<p class="small">残高 ${coinText(balance())}${qu.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（新設の 4 分の 1）</p>${yenPayHtml(qu, g, lc, '工事を始める')}` : whyHtml(qu)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-      onAll('[data-ok]', 'click', () => pay(qu, `${Gm.lineName(g, l)}の 500 kV 昇圧`, () => Gm.startUpgradeLine(G(), learningNow(), id), null, 'up500'));
+      onAll('[data-bgo]', 'click', (e) => pay(qu, `${Gm.lineName(g, l)}の 500 kV 昇圧`, () => Gm.startUpgradeLine(G(), learningNow(), id), null, 'up500', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -243,11 +243,12 @@ export function optDialog(id) {
   const l = g.lines.find((x) => x.id === id);
   if (!l) return;
   const list = Gm.optChoices(g, lc, id);
+  const optPriceBtn = (key, q) => `<button class="btn small" data-addopt="${key}">${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</button>`;
   const rows = list
     .map(({ key, name, q }) => {
       const O = Gm.LINE_OPTS[key];
       const what = optDesc(key, O);
-      return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${what}</small></span>${q.ok ? `<button class="btn small" data-addopt="${key}">${A.num(q.cost)} コイン</button>` : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
+      return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${what}</small></span>${q.ok ? optPriceBtn(key, q) : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
     })
     .join('');
   const hours = list.find((x) => x.q.ok)?.q.hours;
@@ -255,14 +256,18 @@ export function optDialog(id) {
     `<h2>対策を足す</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}（${l.n}回線）・ この線の危険：${hazardText(l.hazards)}</p>
     ${rows || '<p class="small">足せる対策はありません</p>'}
-    <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍（回線の数だけ）。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も線は止めず、効くのは工事が終わってから。残高 ${coinText(balance())}</p>`,
+    <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍（回線の数だけ）。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も線は止めず、効くのは工事が終わってから。残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-addopt]', 'click', (e) => {
         const o = e.currentTarget.dataset.addopt;
-        const q = Gm.quoteLineOpt(G(), learningNow(), id, o);
+        const g2 = G(), lc2 = learningNow();
+        const q = Gm.quoteLineOpt(g2, lc2, id, o);
         if (!q.ok) return A.toast(q.why);
-        pay(q, `${Gm.LINE_OPTS[o].name}（後から）`, () => Gm.addLineOpt(G(), learningNow(), id, o), null, 'opt');
+        const what = `${Gm.LINE_OPTS[o].name}（後から）`;
+        const run = () => Gm.addLineOpt(G(), learningNow(), id, o);
+        if (q.yen > 0 && !Gm.canSpend(g2, q.yen).ok) return yenPaySheet(q, what, run, 'opt');
+        pay(q, what, run, null, 'opt');
       });
     },
   );
@@ -276,7 +281,7 @@ export function hvdcOptDialog(id) {
     .map(({ key, name, q }) => {
       const O = Gm.LINE_OPTS[key];
       const what = optDesc(key, O);
-      return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${what}</small></span>${q.ok ? `<button class="btn small" data-addopt="${key}">${A.num(q.cost)} コイン</button>` : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
+      return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${what}</small></span>${q.ok ? `<button class="btn small" data-addopt="${key}">${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</button>` : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
     })
     .join('');
   const hours = list.find((x) => x.q.ok)?.q.hours;
@@ -284,14 +289,18 @@ export function hvdcOptDialog(id) {
     `<h2>対策を足す</h2>
     <p class="small">${A.esc(Gm.hvdcName(g, h))}（海の上 ${h.cableKm.toFixed(1)} km）・ この線の危険：${hazardText(['anchor'])}</p>
     ${rows || '<p class="small">足せる対策はありません</p>'}
-    <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も線は止めず、効くのは工事が終わってから。残高 ${coinText(balance())}</p>`,
+    <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も線は止めず、効くのは工事が終わってから。残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-addopt]', 'click', (e) => {
         const o = e.currentTarget.dataset.addopt;
-        const q = Gm.quoteHvdcOpt(G(), learningNow(), id, o);
+        const g2 = G(), lc2 = learningNow();
+        const q = Gm.quoteHvdcOpt(g2, lc2, id, o);
         if (!q.ok) return A.toast(q.why);
-        pay(q, `${Gm.LINE_OPTS[o].name}（後から）`, () => Gm.addHvdcOpt(G(), learningNow(), id, o), null, 'hvdcOpt');
+        const what = `${Gm.LINE_OPTS[o].name}（後から）`;
+        const run = () => Gm.addHvdcOpt(G(), learningNow(), id, o);
+        if (q.yen > 0 && !Gm.canSpend(g2, q.yen).ok) return yenPaySheet(q, what, run, 'hvdcOpt');
+        pay(q, what, run, null, 'hvdcOpt');
       });
     },
   );
@@ -337,25 +346,39 @@ export function buildPanel(g, lc) {
     return `<button class="gbitem${s.ok && !here ? '' : ' locked'}" data-bitem="${id}">${picHtml}<span class="gbtx"><b>${name}${s.ok && s.proto ? ' <span class="tag">試作</span>' : ''}</b><small>${here ? 'この場所には建てられない' : s.ok ? sub : A.esc(s.why)}</small></span><span class="go">${s.ok && !here ? '›' : ''}</span></button>
       ${U.whyOpen === id && !s.ok ? `<div class="gwhy">${whyHtml(s)}</div>` : ''}`;
   };
+  const priceStr = (pr, suffix = '') => (pr.yen > 0 ? `${A.num(pr.cost)} コイン${suffix}＋${yenShort(pr.yen)}${suffix}` : `${A.num(pr.cost)} コイン${suffix}`);
   const range = (D) => {
     const ok = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
     if (!ok.length) return '';
-    return `${kw(ok[0][0])}〜${kw(ok[ok.length - 1][0])} ・ ${A.num(ok[0][1] * Gm.COIN_K)} コイン〜`;
+    const pr = Gm.buildPrice(ok[0][1], Gm.plantEra(Object.keys(Gm.PLANTS).find((k) => Gm.PLANTS[k] === D), ok[0][0]), lc, D.perf);
+    return `${kw(ok[0][0])}〜${kw(ok[ok.length - 1][0])} ・ ${priceStr(pr)}〜`;
   };
   const plants = Object.entries(Gm.PLANTS).map(([k, D]) => item('plant', k, D.name, range(D), pic(k, 'mini'))).join('');
-  const lines = Object.entries(Gm.LINES).map(([k, K]) => item('line', k, K.name, `1回線で ${kw(K.cap)} まで ・ ${A.num(K.cost * Gm.COIN_K)} コイン/km`, linePic(k))).join('')
-    + item('hvdc', 'hvdc', Gm.HVDC.name, `150・300・600 MW ・ 変換所 2 か所＋直流の線 ・ ${A.num((Gm.hvdcConvCost(Gm.HVDC_SIZES[0]) + Gm.HVDC.lineCost * 50) * Gm.COIN_K)} コイン〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは北本（函館〜上北）' : ''}`, pic('hvdc', 'mini'));
+  const lines = Object.entries(Gm.LINES).map(([k, K]) => {
+    const pr = Gm.buildPrice(K.cost, K.era, lc, K.perf);
+    return item('line', k, K.name, `1回線で ${kw(K.cap)} まで ・ ${priceStr(pr, '/km')}`, linePic(k));
+  }).join('')
+    + item('hvdc', 'hvdc', Gm.HVDC.name, `150・300・600 MW ・ 変換所 2 か所＋直流の線 ・ ${priceStr(Gm.buildPrice(Gm.hvdcConvCost(Gm.HVDC_SIZES[0]) + Gm.HVDC.lineCost * 50, Gm.HVDC.era, lc, Gm.HVDC.perf))}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは北本（函館〜上北）' : ''}`, pic('hvdc', 'mini'));
   const maxSub = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no').slice(-1)[0] || 100;
-  const subs = item('sub', 'tr', '変圧器（変電所）', `0.1〜${maxSub} MVA ・ ${A.num(Gm.subCost(Gm.SUB_SIZES[0]) * Gm.COIN_K)} コイン〜 ・ 1つの町に2台まで`, pic('sub', 'mini'));
+  const subPr = Gm.buildPrice(Gm.subCost(Gm.SUB_SIZES[0]), Gm.subSizeEra(Gm.SUB_SIZES[0]), lc, Gm.TR.perf);
+  const subs = item('sub', 'tr', '変圧器（変電所）', `0.1〜${maxSub} MVA ・ ${priceStr(subPr)}〜 ・ 1つの町に2台まで`, pic('sub', 'mini'));
   const convs = Object.entries(Gm.CONVS)
-    .map(([k, D]) => item('conv', k, D.name, `300 kW〜3 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${A.num(Gm.convCost(k, Gm.CONV_SIZES[0]) * Gm.COIN_K)} コイン〜 ・ 変圧器のある町に2台まで`, pic(k, 'mini')))
+    .map(([k, D]) => {
+      const pr = Gm.buildPrice(Gm.convCost(k, Gm.CONV_SIZES[0]), D.era, lc, D.perf);
+      return item('conv', k, D.name, `300 kW〜3 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${priceStr(pr)}〜 ・ 変圧器のある町に2台まで`, pic(k, 'mini'));
+    })
     .join('');
   const fcs = Object.entries(Gm.FCS)
-    .map(([k, D]) => item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff * 100)}% ・ ${A.num(Gm.fcCost(k, Gm.FC_SIZES[0]) * Gm.COIN_K)} コイン〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini')))
+    .map(([k, D]) => {
+      const pr = Gm.buildPrice(Gm.fcCost(k, Gm.FC_SIZES[0]), D.era, lc, D.perf);
+      return item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff * 100)}% ・ ${priceStr(pr)}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini'));
+    })
     .join('');
   // 1.15.0 給電指令所と保安通信（マイクロ波）。電力線搬送は線の対策（線の「対策を足す」）
-  const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${A.num(Gm.coinOf(Gm.CTRL.cost))} コイン${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('sub', 'mini'))
-    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${A.num(Gm.coinOf(Gm.MICRO.term))} コイン＋距離 ・ 線の事故では切れない`, pic('sub', 'mini'));
+  const ctrlPr = Gm.buildPrice(Gm.CTRL.cost, Gm.CTRL.era, lc, null);
+  const microPr = Gm.buildPrice(Gm.MICRO.term, Gm.MICRO.era, lc, 'micro');
+  const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('sub', 'mini'))
+    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('sub', 'mini'));
   const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
   return {
     title: '建設',
@@ -599,7 +622,45 @@ export function renderBuildBarInto(sb) {
   sb.innerHTML = buildBarHtml(G());
   bindBuildBar(sb);
 }
-const costRowHtml = (q) => `<div class="gscost"><b>${A.num(q.cost)} コイン</b> ・ 工期 ${q.hours != null ? `ゲームの ${q.hours}時間` : 'すぐ'}</div>`;
+export function costRowHtml(q, g = G(), lc = learningNow()) {
+  const price = q.yen > 0 ? `${A.num(q.cost)} コイン ＋ ${yenShort(q.yen)}` : `${A.num(q.cost)} コイン`;
+  const pctDisc = q.disc > 0.004 && q.discKey ? Math.round(q.disc * 100) : 0;
+  let discHtml = '';
+  if (pctDisc > 0) {
+    const T = lc?.tables || Gm.gridTables(null);
+    const units = T.perf?.[q.discKey] || Gm.PERF[q.discKey] || [];
+    discHtml = `<div class="gsdisc small">定着で −${pctDisc}%（${A.esc(Gm.GATE_NAMES[q.discKey] || q.discKey)}の単元）</div>${unitButtons(units)}`;
+  }
+  return `<div class="gscost"><b>${price}</b> ・ 工期 ${q.hours != null ? `ゲームの ${q.hours}時間` : 'すぐ'}</div>${discHtml}`;
+}
+export function yenPayHtml(q, g = G(), lc = learningNow(), btnLabel = '建設する') {
+  if (!(q.yen > 0) || Gm.canSpend(g, q.yen).ok) return `<button class="btn primary gwide" data-bgo="yen">${btnLabel}</button>`;
+  const yb = Gm.canBuildYen(g, lc, q.yen, q.cost);
+  const bal = balance();
+  const subCoinOk = bal >= yb.subTotal;
+  const bondBtn = yb.bondOk ? `<button class="btn primary gwide" data-bgo="bond">社債で借りて建てる<small>（上限まであと ${yenShort(yb.bondAvail)}）</small></button>` : '';
+  const subBtn = subCoinOk ? `<button class="btn gwide" data-bgo="sub">コインで肩代わり<small>（＋${A.num(yb.subExtra)} コイン）</small></button>` : '';
+  let note = '';
+  if (!yb.bondOk && !subCoinOk) {
+    note = `<p class="warn small">${yb.blocked ? '' : `${A.esc(yb.bondWhy)}。`}コインで肩代わりするには合計 ${A.num(yb.subTotal)} コイン必要（あと ${A.num(yb.subTotal - bal)} コイン）</p>`;
+  } else if (!yb.bondOk && !yb.blocked) {
+    note = `<p class="small">${A.esc(yb.bondWhy)}</p>`;
+  }
+  return `<div class="gyenpay"><p class="small gneg">${yb.blocked ? A.esc(yb.why) : `円があと <b>${yenShort(yb.short)}</b> 足りない`}</p>${bondBtn}${subBtn}${note}</div>`;
+}
+function yenPaySheet(q, what, doBuild, kind) {
+  const g = G(), lc = learningNow();
+  sheet(
+    `<h2>${A.esc(what)}</h2>
+    ${costRowHtml(q, g, lc)}
+    <p class="small">残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>
+    ${yenPayHtml(q, g, lc, '工事を始める')}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-bgo]', 'click', (e) => pay(q, what, doBuild, null, kind, e.currentTarget.dataset.bgo));
+    },
+  );
+}
 export const hazardText = (hs, short = false) => (hs.length ? hs.map((h) => `${hazIcon(h)}${short ? HAZ_SHORT[h] : Gm.HAZARD[h].name}`).join('・') : 'なし'); // 1.6.5：地図の対策の印と同じ絵を添える
 const HAZ_SHORT = { thunder: '雷', coast: '塩害', snow: '雪', anchor: '錨・漁具' };
 // 1.10.1 石炭の運び代（燃料費の倍率。日本列島だけ）
@@ -749,7 +810,7 @@ export function renderBuildCardInto(sb) {
     what = `変圧器 ${U.B.mva} MVA`;
     doBuild = () => Gm.buildSub(g, lc, { town: U.B.town, mva: U.B.mva });
   }
-  sb.innerHTML = `<div class="gshead"><h2>${title}</h2><button class="btn small" data-bquit>やめる</button></div>${ctrl}${price}${notes}${optsHtml}${perfSec(perf)}${q.ok ? '<button class="btn primary gwide" data-bgo>建設する</button>' : ''}`;
+  sb.innerHTML = `<div class="gshead"><h2>${title}</h2><button class="btn small" data-bquit>やめる</button></div>${ctrl}${price}${notes}${optsHtml}${perfSec(perf)}${q.ok ? yenPayHtml(q, g, lc, '建設する') : ''}`;
   const on = (s, ev, fn) => sb.querySelectorAll(s).forEach((x) => x.addEventListener(ev, fn));
   on('[data-bquit]', 'click', exitBuild);
   on('[data-bsize]', 'click', (e) => ((U.B.size = Number(e.currentTarget.dataset.bsize)), syncSheet(true)));
@@ -767,15 +828,25 @@ export function renderBuildCardInto(sb) {
   sb.querySelector('.gsperf')?.addEventListener('toggle', (e) => (buildPerfOpen = e.currentTarget.open));
   on('[data-hz]', 'click', () => hzDialog(drawBuildCard));
   on('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-  on('[data-bgo]', 'click', () => pay(q, what, doBuild, () => (U.B = null), U.B.kind));
+  on('[data-bgo]', 'click', (e) => pay(q, what, doBuild, () => (U.B = null), U.B.kind, e.currentTarget.dataset.bgo));
 }
 
-// 建設の確認：コインが足りるかを見て、建て、台帳に書く
-export async function pay(q, what, doBuild, after, kind = null) {
-  if (balance() < q.cost) return A.toast(`コインが足りません（あと ${A.num(q.cost - balance())}）`);
+// 建設の確認：コインと円が足りるかを見て、建て、台帳に書く（payMode: 'yen' | 'bond' | 'sub'）
+export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen') {
+  const g = G(), lc = learningNow();
+  const isSub = payMode === 'sub' && (q.yen || 0) > 0;
+  const needCoin = isSub ? q.cost * (1 + Gm.SUB_K) : q.cost;
+  if (balance() < needCoin) return A.toast(`コインが足りません（あと ${A.num(needCoin - balance())}）`);
+  if ((q.yen || 0) > 0 && !isSub) {
+    const yb = Gm.canBuildYen(g, lc, q.yen, q.cost);
+    if (payMode === 'yen' && !yb.ok) return A.toast(yb.why);
+    if (payMode === 'bond' && !yb.bondOk) return A.toast(yb.bondWhy);
+  }
   const r = doBuild();
   if (!r.ok) return A.toast(r.why);
-  await spend(r.cost, what);
+  const yp = Gm.payBuildYen(G(), learningNow(), r.yen || 0, what, payMode);
+  if (!yp.ok) return A.toast(yp.why);
+  await spend(needCoin, what);
   if (kind === 'plant') act('buildPlant', r.plant), mark(r.plant.site, 'work');
   else if (kind === 'line') {
     act('buildLine', r.line);
@@ -798,13 +869,15 @@ export async function pay(q, what, doBuild, after, kind = null) {
   else if (kind === 'hvdcOpt') act('hvdcOpt', r), mark(r.hvdc.id, 'work');
   else if (kind === 'up500') act('up500', r), mark(r.line.id, 'work');
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0
-  else band(`${what}（${A.num(r.cost)} コイン）`);
+  else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
+  if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);
+  else if (payMode === 'bond' && yp.borrowed > 0) band(`社債で ${yenShort(yp.borrowed)} 借りて建てた`);
   if (A.fx()) A.playNotes([[440, 0], [554.4, 0.08], [659.3, 0.16]]);
   after?.();
   await save();
   document.querySelector('.modal.gsheet')?.remove();
   await screen();
-  coinFloat(r.cost);
+  coinFloat(needCoin, yp.yenSpent);
   if (kind) tutEv(`built:${kind}`);
 }
 

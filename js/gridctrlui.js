@@ -3,7 +3,7 @@
 
 import * as Gm from './grid.js';
 import { U } from './gridstate.js';
-import { A, G, kw, learningNow, save, syncSheet, yen } from './gridui.js';
+import { A, G, kw, learningNow, save, syncSheet, yen, yenShort } from './gridui.js';
 import { act } from './gridfx.js';
 import { drawMap, hoursText, linePath } from './gridmap.js';
 import { drawDetail, enterBuild, openSel, optDialog, unitButtons, whyHtml } from './gridsel.js';
@@ -122,7 +122,7 @@ function noReachButtons(g, lc, p) {
   const near = g.lines.filter((l) => (l.a === p.site || l.b === p.site) && Gm.lineKvOk(l) && !l.opts?.carrier);
   for (const l of near.slice(0, 2)) {
     const qo = Gm.quoteLineOpt(g, lc, l.id, 'carrier');
-    btns.push(`<button class="btn small" data-addcarrier="${l.id}">${A.esc(Gm.lineName(g, l))}に電力線搬送を付ける${qo.ok ? `（${A.num(qo.cost)} コイン）` : ''}</button>`);
+    btns.push(`<button class="btn small" data-addcarrier="${l.id}">${A.esc(Gm.lineName(g, l))}に電力線搬送を付ける${qo.ok ? `（${A.num(qo.cost)} コイン${qo.yen > 0 ? `＋${yenShort(qo.yen)}` : ''}）` : ''}</button>`);
   }
   const withC = g.lines.filter((l) => (l.a === p.site || l.b === p.site) && Gm.carrierOn(l, Infinity) && !Gm.carrierUp(l, t));
   const why = withC.length ? `<p class="small">電力線搬送の付いた線（${withC.map((l) => A.esc(Gm.lineName(g, l))).join('・')}）が止まっている・工事中。</p>` : near.length || g.lines.some((l) => l.a === p.site || l.b === p.site) ? '' : '<p class="small">この発電所につながる線がない。</p>';
@@ -235,7 +235,7 @@ export function linkBuildCard(g, lc, { costRowHtml }) {
     title: `${nm(g, U.B.from)} 〜 ${nm(g, U.B.to)}<br><small>マイクロ波の回線</small>`,
     price: q.ok ? costRowHtml(q) : whyHtml(q),
     notes: g.ctrl ? '' : '<div class="gswarn">まだ給電指令所がない。指令所から回線でたどって届く地点だけに、指令所の効果が届く。</div>',
-    perf: `<p class="small">直線 ${km.toFixed(1)} km（${Gm.MICRO.maxKm} km まで。海を越えてもよい）・ 無人中継所 ${relays}か所（${Gm.MICRO.relayKm} km ごと。費用に含める）。費用＝端局 2 か所 ${A.num(Gm.MICRO.term * Gm.COIN_K)} ＋ 1 km ${A.num(Gm.MICRO.perKm * Gm.COIN_K)} ＋ 中継所 1 つ ${A.num(Gm.MICRO.relay * Gm.COIN_K)} コイン（ゲームの値）。</p>
+    perf: `<p class="small">直線 ${km.toFixed(1)} km（${Gm.MICRO.maxKm} km まで。海を越えてもよい）・ 無人中継所 ${relays}か所（${Gm.MICRO.relayKm} km ごと。費用に含める）。端局 2 か所＋距離＋中継所の費用に時代の倍率を掛けてコインと円を計算（定着で最大 20% 値引き）。</p>
       <p class="small">送電線と別の道なので、<b>線の事故・脱調・全域停電では止まらない</b>。止まるのはフェージング（1 年に ${perYear.toFixed(1)} 回ほど・台風の間 ${Gm.FADE.typhoonK} 倍・止まると ${Gm.FADE.hours} 時間）。</p>
       ${hist ? '<p class="small gfact">史実の道：1953年3月、仙台〜会津若松 144 km（無人中継所 3 か所）（S45）。</p>' : ''}`,
     what: `マイクロ波 ${Math.round(km)} km`,

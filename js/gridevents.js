@@ -5,15 +5,15 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, coinOf, convCapAt, CONVS, dailyMaint, FCS, FUELS, GATES, HVDC, hvdcName,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, FCS, FUELS, GATES, HVDC, hvdcName,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
-  nodesOf, optOn, pickWeighted, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, townActive, YEAR_DAYS, yearOf,
+  nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, loadKw, nodeIdOf, P, plantReady, plantVNode, RESTRICT,
   RESTRICT_ERA, restrictOn, townForecast, townVNode,
 } from './gridnet.js';
-import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, perfNow } from './gridbuild.js';
+import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { updateAutoGamma } from './gridecon.js';
 
@@ -437,6 +437,7 @@ export function daily(G, lc) {
   G.acc.maint += m;
   G.yr.profit -= m;
   (G.econCur ||= newEconDay()).maint += m;
+  payBonds(G); // 1.16.0 社債の返済（ゲームの1年で均等に毎日返す）
   // 接続の申し込み：受けた需要＋保留中が D_max を下回ると届く。停電の少ない町ほど届きやすい
   let used = G.loads.reduce((a, l) => a + l.kw, 0) + G.apps.reduce((a, l) => a + l.kw, 0);
   const towns = nodesOf(G).filter((n) => n.town && townActive(G, n));
@@ -1083,8 +1084,10 @@ export function quoteHzConv(G, lc, id) {
   if (gc) return { ...gc, from: T.from, to: T.to };
   const proto = st === 'proto';
   const base = Math.max(50, Math.round((T.plants.reduce((a, p) => a + p.cost, 0) * HZCONV.plantK + T.subs.reduce((a, x) => a + x.cost, 0) * HZCONV.subK) * (proto ? 3 : 1)));
+  const equipEra = Math.max(2, ...T.plants.map((p) => plantEra(p.type, p.kw)), ...T.subs.map((s) => subSizeEra(s.mva)));
+  const pr = buildPrice(base, equipEra, lc, HZCONV.perf);
   const days = HZCONV.days + HZCONV.perPlant * T.plants.length;
-  return { ok: true, cost: coinOf(base), base, days, hours: days * 24, proto, from: T.from, to: T.to, plants: T.plants.map((p) => p.id), subs: T.subs.length, node: id, capK: HZCONV.capK };
+  return { ok: true, ...pr, base, days, hours: days * 24, proto, from: T.from, to: T.to, plants: T.plants.map((p) => p.id), subs: T.subs.length, node: id, capK: HZCONV.capK };
 }
 export function startHzConv(G, lc, id) {
   const q = quoteHzConv(G, lc, id);
