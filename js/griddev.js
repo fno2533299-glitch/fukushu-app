@@ -22,6 +22,7 @@ export function settleIncident(G, id) {
     ...Gm.incWhy(inc.key),
     units: Gm.INCIDENTS[inc.key].units,
     ...(inc.key === 'motor' && inc.town ? { motorTown: inc.town } : {}),
+    ...((inc.key === 'motor' || inc.key === 'factoryPf') && inc.town ? { consultTown: inc.town } : {}),
   });
   return true;
 }

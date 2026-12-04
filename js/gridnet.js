@@ -9,6 +9,7 @@ import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { applyEconDispatch, incCost, isEdThermal, minDownLeft, plantFuelCost, plantStartCost } from './gridecon.js';
+import { loadHasGoodPf } from './gridconsult.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -196,7 +197,7 @@ export function setRestrict(G, r) {
   }
   return { ok: true };
 }
-const loadTan = (ld) => tanOf(ld.cap && LOADS[ld.type].pfFixed ? LOADS[ld.type].pfFixed : LOADS[ld.type].pf);
+const loadTan = (ld) => tanOf(LOADS[ld.type].pfFixed && loadHasGoodPf(ld) ? LOADS[ld.type].pfFixed : LOADS[ld.type].pf);
 // 町ごとの予測の需要（kW）
 export function townForecast(G, t) {
   const m = new Map();

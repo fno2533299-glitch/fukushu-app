@@ -17,7 +17,7 @@ import {
 import { mapAnimOn, markOf, marks, still, terrainOn, waveOf } from './gridfx.js';
 import { buildTap, candidates, closeSel, drawMenu, goUnit, openSel, pick, sheet, unitButtons } from './gridsel.js';
 import { bindOutlook, outlookHtml, townSupplyText } from './griddetail.js';
-import { tutEv, tutFollow, openMotorFromGrid } from './gridquiz.js';
+import { tutEv, tutFollow, openConsultFromGrid, openMotorFromGrid } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 
 export let panTimer = 0;
@@ -136,13 +136,20 @@ function townObjectSheet(townId, key) {
   if (!info) return;
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
+  const ask = key === 'factory' ? Gm.askForTown(g, townId) : null;
   sheet(
     `<h2>${A.esc(info.title)}</h2>
     ${info.pic ? pic(info.pic, 'wide') : ''}
     <p>${A.esc(info.text)}</p>
-    ${hasMotor ? '<p><button class="btn primary gwide" data-openmotor>電動機を動かして見る</button></p>' : ''}
+    ${ask ? `<p><button class="btn primary gwide" data-openconsult="${A.esc(ask.id)}">相談を見る（あと ${Math.max(1, Math.ceil((ask.until - g.t) / 24))} 日）</button></p>` : ''}
+    ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}
     ${info.units.length ? `<h3>関係する単元</h3>${unitButtons(info.units)}` : ''}`,
     ({ onAll, close }) => {
+      onAll('[data-openconsult]', 'click', (e) => {
+        const id = e.currentTarget.dataset.openconsult;
+        close();
+        openConsultFromGrid(id);
+      });
       onAll('[data-openmotor]', 'click', () => {
         close();
         openMotorFromGrid(townId, 'now');

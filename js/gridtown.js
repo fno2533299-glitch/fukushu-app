@@ -95,7 +95,7 @@ function countForKind(kind, kw) {
 // 受けている需要の種類ごとの量から建物一覧を決める（テスト対象）
 export function townBuildings(g, townId) {
   const by = { lamp: 0, home: 0, shop: 0, factory: 0, cool: 0 };
-  for (const l of g.loads || []) if (l.town === townId && l.type in by) by[l.type] += l.kw;
+  for (const l of g.loads || []) if (l.town === townId && l.type in by) by[l.type] += l.kw0 ?? l.kw;
   const out = [];
   for (const kind of ['home', 'shop', 'factory', 'lamp']) {
     const kw = kind === 'home' ? (by.home || by.cool) : by[kind];
@@ -154,7 +154,15 @@ export function townSceneState(g, townId) {
     const maxKw = ls.reduce((a, l) => a + l.kw, 0);
     const nowKw = ls.reduce((a, l) => a + Gm.loadKw(g, l, t), 0);
     const shape = Gm.LOADS[k].shape[h];
-    demandBy[k] = { key: k, name: Gm.LOADS[k].name, nowKw, maxKw, shape, cap: ls.every((l) => l.cap) };
+    demandBy[k] = {
+      key: k,
+      name: Gm.LOADS[k].name,
+      nowKw,
+      maxKw,
+      shape,
+      cap: ls.every((l) => Gm.loadHasGoodPf(l)),
+      inv: ls.some((l) => l.mach && !l.mach.auto && l.mach.start === 'inv'),
+    };
     totalNow += nowKw;
     totalMax += maxKw;
   }
@@ -201,6 +209,7 @@ export function townSceneState(g, townId) {
   const tramRunning = hasTram && !tramDown && tramRate >= 0.5 && (demandBy.tram.shape || 0) > 0;
   const hasCool = !!demandBy.cool;
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
+  const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
 
   // 流れの速さ（その町へ入る量に応じて 0.5〜1.8s）
   const flowKw = servedNow;
@@ -218,6 +227,7 @@ export function townSceneState(g, townId) {
     buildings.map((b) => b.id).join(','),
     decors.map((d) => d.kind).join(','),
     ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
+    hasAsk ? 'ask' : '',
   ].join('|');
 
   return {
@@ -263,6 +273,7 @@ export function townSceneState(g, townId) {
     tramRunning,
     hasCool,
     coolRunning,
+    hasAsk,
     ctrl,
     structKey,
   };
@@ -324,7 +335,7 @@ export function townObjectInfo(g, townId, key) {
       break;
     case 'factory': {
       const f = st.demandBy.factory;
-      const pf = f?.cap ? '0.95（進相コンデンサあり）' : '0.75（進相コンデンサで 0.95 に改善可）';
+      const pf = f?.inv ? '0.95（インバータあり）' : f?.cap ? '0.95（進相コンデンサあり）' : '0.75（進相コンデンサ等で 0.95 に改善可）';
       text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。`;
       break;
     }
@@ -629,6 +640,7 @@ export function townSvgHtml(st) {
         ${big ? `<g data-k="furnace" class="tobj"><rect x="${x + 88}" y="264" width="24" height="24" rx="4" fill="#7a3222"/><circle cx="${x + 100}" cy="276" r="5" class="tbulb"/></g>` : ''}
         <rect x="${x + 126}" y="282" width="38" height="20" fill="#2b2b30"/>
         <g class="tboxes">${[0, 1].map((i) => `<rect x="${x + 128}" y="286" width="9" height="8" fill="#c08a4a" class="tbox" style="animation-delay:${i * 2}s"/>`).join('')}</g>
+        ${st.hasAsk && b.idx === 0 ? `<g class="taskbadge"><rect x="${x + 56}" y="170" width="52" height="22" rx="11" fill="#fff8dc" stroke="#c97a00" stroke-width="1.8"/><polygon points="${x + 76},192 ${x + 86},192 ${x + 81},199" fill="#fff8dc" stroke="#c97a00" stroke-width="1.4"/><line x1="${x + 77}" y1="192" x2="${x + 85}" y2="192" stroke="#fff8dc" stroke-width="2.4"/><text x="${x + 82}" y="185" text-anchor="middle" font-size="11" font-weight="700" fill="#7a4400">相談</text></g>` : ''}
         <text x="${x + 84}" y="322" text-anchor="middle" font-size="11" fill="#fff">工場</text>
       </g>`;
     } else if (b.kind === 'lamp') {

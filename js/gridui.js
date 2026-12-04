@@ -21,7 +21,7 @@ import {
 } from './gridsel.js';
 import { bindOutlook, hvdcPanel, linePanel, nodePanel, sourcesSheet } from './griddetail.js';
 import { drainMissions, listPanel, managePanel, rebuildDialog, runPanel, summaryPanel, supplyPanel } from './gridpanels.js';
-import { incidentEffectLine, offerTutorial, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
+import { incidentEffectLine, offerTutorial, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
 // チュートリアル（1.5.2）：練習の島（kv「gridTutorial」）で動かす。DEV と同じ仕組み（tut: true）
@@ -778,17 +778,22 @@ async function exitDemo() {
 }
 // デモで「対処を選ぶ」：問題データがないので問題は出さない（標準の被害で片づける）
 export function demoNoQuestion(inc) {
-  const motorBtn = inc.key === 'motor' && inc.town ? '<p><button class="btn small primary" data-gomotor>拡大図で見る</button></p>' : '';
-  const motorAct = inc.key === 'motor' && inc.town ? { label: '拡大図で見る', onClick: () => openMotorFromGrid(inc.town, 'start') } : null;
+  const gg = G();
+  const canConsult = (inc.key === 'motor' || inc.key === 'factoryPf') && inc.town && (gg.era || 1) >= Gm.MACH_MIN_ERA && gg.loads.some((l) => l.town === inc.town && l.type === 'factory');
+  const motorBtn = inc.key === 'motor' && inc.town ? '<button class="btn small primary" data-gomotor>拡大図で見る</button>' : '';
+  const consultBtn = canConsult ? `<button class="btn small${inc.key === 'factoryPf' ? ' primary' : ''}" data-goconsult>この工場の相談に行く</button>` : '';
+  const extraBtns = motorBtn || consultBtn ? `<p class="gincbtns">${motorBtn}${consultBtn}</p>` : '';
+  const motorAct = inc.key === 'motor' && inc.town ? { label: '拡大図で見る', onClick: () => openMotorFromGrid(inc.town, 'start') } : canConsult ? { label: '工場の相談へ', onClick: () => openConsultForTownFromGrid(inc.town, inc.key) } : null;
   sheet(
     `<h2>${A.esc(Gm.INCIDENTS[inc.key].title)}</h2>
     <p class="small">${A.esc(inc.what || '')}</p>
     <p>デモでは問題が出ません。本番では、ここで4択の対処を選びます（正しいと被害が小さく、誤ると大きくなります）。</p>
-    ${motorBtn}
+    ${extraBtns}
     <button class="btn primary gwide" data-settle>標準の被害で片づける</button>
     <p class="small">閉じると、ゲームの1日たったときに標準の被害で片づきます。</p>`,
     ({ onAll, close }) => {
       onAll('[data-gomotor]', 'click', () => (close(), openMotorFromGrid(inc.town, 'start')));
+      onAll('[data-goconsult]', 'click', () => (close(), openConsultForTownFromGrid(inc.town, inc.key)));
       onAll('[data-settle]', 'click', async () => {
         const g = G();
         const repair0 = g.acc.repair;

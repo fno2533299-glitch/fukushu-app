@@ -6,7 +6,7 @@ import * as L from './logic.js';
 import * as Dv from './griddev.js';
 import * as Mn from './gridmenu.js';
 import { U } from './gridstate.js';
-import { A, bindDevBand, demoNoQuestion, DEV, devBand, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
+import { A, bindDevBand, demoNoQuestion, DEV, devBand, drawPanel, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
 import { act, announceDone, band } from './gridfx.js';
 import { goUnit, sheet, unitButtons } from './gridsel.js';
 
@@ -18,7 +18,70 @@ export async function openMotorFromGrid(townId, startMode = 'now') {
     startMode,
     unitButtonsHtml: unitButtons(M.SHEET_UNITS),
     onGoUnit: goUnit,
+    onOpenConsult: (askId) => openConsultFromGrid(askId),
   });
+}
+
+async function refreshConsultUi(msg) {
+  await save();
+  if (onGrid()) {
+    live();
+    if (U.panel === 'list') drawPanel(true);
+    if (msg) band(msg);
+  } else if (msg) {
+    A.toast(msg);
+  }
+}
+
+export async function openConsultListFromGrid() {
+  const M = await import('./gridmach.js');
+  M.openConsultListSheet({
+    grid: G(),
+    onOpenConsult: (askId) => openConsultFromGrid(askId),
+  });
+}
+
+export async function openConsultFromGrid(askId) {
+  const M = await import('./gridmach.js');
+  const g = G();
+  M.openConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(M.SHEET_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d, fNet, era) => {
+      const r = Gm.saveMachModel(g, d, fNet, era);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverMach(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の工場に ${r.id} を納めた（相談料 +${yenShort(r.fee)}）`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverMachAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の工場はおまかせ（標準品・見返りなし）で済ませた`);
+      return r;
+    },
+  });
+}
+
+export async function openConsultForTownFromGrid(townId, trigger = 'motor') {
+  const g = G();
+  if (!g || !townId || (g.era || 1) < Gm.MACH_MIN_ERA) return;
+  const existing = Gm.askForTown(g, townId);
+  if (existing) return openConsultFromGrid(existing.id);
+  const ask = Gm.addMachAsk(g, townId, { trigger });
+  if (!ask) {
+    A.toast('同時に受けられる相談は 2 件までです');
+    return openConsultListFromGrid();
+  }
+  await save();
+  if (onGrid()) live();
+  return openConsultFromGrid(ask.id);
 }
 
 let gridSession = null; // 事故の問題の回答をまとめるセッション（mode「系統」）
@@ -85,13 +148,16 @@ async function answerIncident(inc, q, order, choiceId) {
   const repairDiff = (inc.cost || 0) + (g.acc.repair - repair0);
   const fxLine = incidentEffectLine(repairDiff, Gm.incidentDownHours(g, inc));
   if (correct && A.fx()) A.playNotes([[880, 0], [1318.5, 0.08]]);
-  const motorBtn = inc.key === 'motor' && inc.town ? '<p><button class="btn small primary" data-gomotor>拡大図で見る</button></p>' : '';
-  const motorAct = inc.key === 'motor' && inc.town ? { label: '拡大図で見る', onClick: () => openMotorFromGrid(inc.town, 'start') } : null;
+  const canConsult = (inc.key === 'motor' || inc.key === 'factoryPf') && inc.town && (g.era || 1) >= Gm.MACH_MIN_ERA && g.loads.some((l) => l.town === inc.town && l.type === 'factory');
+  const motorBtn = inc.key === 'motor' && inc.town ? '<button class="btn small primary" data-gomotor>拡大図で見る</button>' : '';
+  const consultBtn = canConsult ? `<button class="btn small${inc.key === 'factoryPf' ? ' primary' : ''}" data-goconsult>この工場の相談に行く</button>` : '';
+  const extraBtns = motorBtn || consultBtn ? `<p class="gincbtns">${motorBtn}${consultBtn}</p>` : '';
+  const motorAct = inc.key === 'motor' && inc.town ? { label: '拡大図で見る', onClick: () => openMotorFromGrid(inc.town, 'start') } : canConsult ? { label: '工場の相談へ', onClick: () => openConsultForTownFromGrid(inc.town, inc.key) } : null;
   A.show(
     `<header class="top"><h1>事故の対処</h1></header>
     ${devBand()}
     <div class="verdict ${correct ? 'ok' : 'ng'}">${correct ? '正しく対処した' : '対処を誤った'}</div>
-    <section class="card geffect"><p>${A.esc(text || '')}</p>${fxLine ? `<p class="small">${A.esc(fxLine)}</p>` : ''}${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}${motorBtn}</section>
+    <section class="card geffect"><p>${A.esc(text || '')}</p>${fxLine ? `<p class="small">${A.esc(fxLine)}</p>` : ''}${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}${extraBtns}</section>
     <div class="choices done">
       ${order.map((c, i) => `<div class="choice ${c.choiceId === q.correctChoiceId ? `correct${correct ? ' flash' : ''}` : c.choiceId === choiceId ? 'wrong' : ''}"><span class="mark">${'ABCD'[i]}</span><span>${A.rich(c.text)}</span></div>`).join('')}
     </div>
@@ -104,6 +170,7 @@ async function answerIncident(inc, q, order, choiceId) {
       bindDevBand();
       A.on('[data-report]', 'click', () => A.reportDialog(q));
       A.on('[data-gomotor]', 'click', () => openMotorFromGrid(inc.town, 'start'));
+      A.on('[data-goconsult]', 'click', () => openConsultForTownFromGrid(inc.town, inc.key));
       A.on('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       A.on('[data-next]', 'click', async () => {
         await screen(g.incidents.length ? 'list' : null);

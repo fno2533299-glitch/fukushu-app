@@ -571,6 +571,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     ctrl: null, links: [], // 1.15.0 給電指令所・マイクロ波の回線
     lamHist: [], edDays: 0, // 1.15.2 直近24時間の λ 履歴・M32 判定用
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
+    mach: { asks: [], models: [], done: 0, byTown: {}, expired: [] }, // 1.18.0 工場の相談と型番
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -642,6 +643,13 @@ export function upgrade(G) {
   if (G.ucPlan === undefined) G.ucPlan = null;
   if (G.ucBest === undefined) G.ucBest = null;
   if (G.cdtFiveDays == null) G.cdtFiveDays = 0;
+  // 1.18.0 工場の相談と型番（古い保存データは空で始める）
+  if (!G.mach || typeof G.mach !== 'object') G.mach = {};
+  if (!Array.isArray(G.mach.asks)) G.mach.asks = [];
+  if (!Array.isArray(G.mach.models)) G.mach.models = [];
+  if (typeof G.mach.done !== 'number') G.mach.done = 0;
+  if (!G.mach.byTown || typeof G.mach.byTown !== 'object') G.mach.byTown = {};
+  if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
   for (const p of G.plants || []) {
     if (p.offAt === undefined) p.offAt = null;
     if (p.type === 'pond' || p.type === 'dam') {

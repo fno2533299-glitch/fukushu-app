@@ -16,6 +16,7 @@ import {
 } from './gridnet.js';
 import { addReport, fmtKw, lineName, markTramHist, note, targetOf } from './gridevents.js';
 import { step } from './gridstep.js';
+import { loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
@@ -700,7 +701,7 @@ export function setFcPlan(G, site, { dir, kw }) {
 }
 export function quoteCap(G, lc, loadId) {
   const ld = G.loads.find((l) => l.id === loadId);
-  if (!ld || !LOADS[ld.type].pfFixed || ld.cap) return { ok: false, why: '進相コンデンサを付けられる需要ではない' };
+  if (!ld || !LOADS[ld.type].pfFixed || loadHasGoodPf(ld)) return { ok: false, why: '進相コンデンサを付けられる需要ではない' };
   const gc = gateCheck(lc, ['pf'], true);
   if (gc) return gc;
   const base = Math.round(CAP_COST(ld.kw) * (G.buffs.capDiscount ? 0.7 : 1));
@@ -851,6 +852,7 @@ export function acceptApp(G, appId) {
   markTramHist(G, app.tramHist);
   const ld = { id: `L${G.nextId++}`, town: app.town, type: app.type, kw: app.kw, cap: false };
   G.loads.push(ld);
+  if (app.type === 'factory') maybeAskOnFactory(G, ld);
   return ld;
 }
 

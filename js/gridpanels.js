@@ -18,7 +18,7 @@ import {
 } from './gridfx.js';
 import { drawDetail, goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, sheet, stateOf, unitButtons } from './gridsel.js';
 import { outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
-import { incidentScreen, openMotorFromGrid, startTutorial, tutEv } from './gridquiz.js';
+import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, startTutorial, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
@@ -446,7 +446,11 @@ export function listPanel(g, lc) {
   }).join('');
   const reports = g.reports
     .slice(0, 15)
-    .map((r) => `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${r.motorTown ? `<p><button class="btn small primary" data-gomotor="${A.esc(r.motorTown)}">拡大図で見る</button></p>` : ''}${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`)
+    .map((r) => {
+      const canC = r.consultTown && (g.era || 1) >= Gm.MACH_MIN_ERA && g.loads.some((l) => l.town === r.consultTown && l.type === 'factory');
+      const btns = `${r.motorTown ? `<button class="btn small primary" data-gomotor="${A.esc(r.motorTown)}">拡大図で見る</button>` : ''}${canC ? `<button class="btn small${r.motorTown ? '' : ' primary'}" data-goconsult="${A.esc(r.consultTown)}">この工場の相談に行く</button>` : ''}`;
+      return `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${btns ? `<p class="gincbtns">${btns}</p>` : ''}${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`;
+    })
     .join('');
   return {
     title: '一覧',
@@ -462,12 +466,14 @@ export function listPanel(g, lc) {
       onAll('[data-accept]', 'click', async (e) => {
         const a = gg.apps.find((x) => x.id === e.currentTarget.dataset.accept);
         Gm.acceptApp(gg, a.id);
+        const ask = a.type === 'factory' ? Gm.askForTown(gg, a.town) : null;
         const tf = a.type === 'tram' && Gm.isJapan(gg) ? J.tramFactOf(a.town) : null;
         if (tf && !DEV.tut && !DEV.demo) Mn.recordFact(gg, tf);
         await save();
         drawPanel(true);
         live();
         act('accept', a);
+        if (ask?.at === gg.t && ask?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の工場から相談が届いた`, { label: '相談を見る', onClick: () => openConsultFromGrid(ask.id) });
         if (tf) band(`史実：${tf.text}（${J.confText(tf.conf)}）`);
         tutEv('app:accept');
       });
@@ -484,6 +490,7 @@ export function listPanel(g, lc) {
       onAll('[data-goline]', 'click', (e) => (setPanel(null), openSel('line', e.currentTarget.dataset.goline, true)));
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
       onAll('[data-gomotor]', 'click', (e) => openMotorFromGrid(e.currentTarget.dataset.gomotor, 'start'));
+      onAll('[data-goconsult]', 'click', (e) => openConsultForTownFromGrid(e.currentTarget.dataset.goconsult, 'motor'));
       onAll('[data-gosupply]', 'click', () => setPanel('supply'));
     },
   };

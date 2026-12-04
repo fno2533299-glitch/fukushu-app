@@ -17,11 +17,13 @@ import {
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { plantFuelCost, recordEconStep } from './gridecon.js';
+import { expireMachAsks } from './gridconsult.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
   const t = G.t;
   if (t % 24 === 0) daily(G, lc);
+  expireMachAsks(G); // 1.18.0 14日過ぎた工場の相談を終了する
   researchHour(G); // 1.8.2 研究開発の完成
   ctrlFinish(G, t); // 1.15.0 給電指令所の建物と段の完成
   hzConvHour(G); // 1.10.0 周波数をそろえる工事の完成（hzCheck より前に）

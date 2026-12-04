@@ -227,10 +227,134 @@ export function pickFactoryTown(g) {
   return best;
 }
 
-// ---- 拡大図と試験台のシート UI ----
+// ---- 拡大図と試験台・工場の相談 UI ----
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const fmtRpm = (n) => {
+  const v = Math.round(n);
+  return v < 0 ? `−${Math.abs(v).toLocaleString('ja-JP')}` : v.toLocaleString('ja-JP');
+};
+const fmtYen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+
+// ミニ図・固定子回転子 SVG・等価回路 SVG の共通描画
+function miniRotorSvg(P, ang) {
+  const cx = 55;
+  const cy = 55;
+  const pp = P / 2;
+  let h = '<defs><marker id="gm-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mfield)"/></marker></defs>';
+  h += `<circle cx="${cx}" cy="${cy}" r="50" fill="none" stroke="var(--line)" stroke-width="8"/><circle cx="${cx}" cy="${cy}" r="32" fill="var(--mchip)" stroke="var(--mrotor)" stroke-width="2"/>`;
+  for (let p = 0; p < P; p++) {
+    const th = ang.e / pp + (p * Math.PI) / pp;
+    const N = p % 2 === 0;
+    const a = N ? 30 : 44;
+    const b = N ? 44 : 30;
+    h += `<line x1="${(cx + a * Math.cos(th)).toFixed(1)}" y1="${(cy + a * Math.sin(th)).toFixed(1)}" x2="${(cx + b * Math.cos(th)).toFixed(1)}" y2="${(cy + b * Math.sin(th)).toFixed(1)}" stroke="var(--mfield)" stroke-width="3" marker-end="url(#gm-am)" opacity="${N ? 1 : 0.55}"/>`;
+  }
+  h += `<line x1="${cx}" y1="${cy}" x2="${(cx + 26 * Math.cos(ang.rotor)).toFixed(1)}" y2="${(cy + 26 * Math.sin(ang.rotor)).toFixed(1)}" stroke="var(--mrotor)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="4" fill="var(--mrotor)"/>`;
+  return h;
+}
+
+function statorRotorSvg({ P, f, s, r, ang, cols }) {
+  const cx = 170;
+  const cy = 117;
+  const R1 = 92;
+  const R0 = 70;
+  const Rr = 49;
+  const pp = P / 2;
+  const names = ['a', 'b', 'c'];
+  let h = '<defs><marker id="gm-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mfield)"/></marker></defs>';
+  h += `<circle cx="${cx}" cy="${cy}" r="${R1}" fill="none" stroke="var(--line)" stroke-width="16"/>`;
+  for (let p = 0; p < pp; p++) {
+    for (let ph = 0; ph < 3; ph++) {
+      const i = Math.cos(ang.e - (ph * 2 * Math.PI) / 3);
+      for (const sg of [1, -1]) {
+        const th = (ph * 2 * Math.PI) / 3 / pp + (p * 2 * Math.PI) / pp + (sg < 0 ? Math.PI / pp : 0) - Math.PI / 2;
+        const x = cx + R1 * Math.cos(th);
+        const y = cy + R1 * Math.sin(th);
+        const v = i * sg;
+        h += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.5" fill="${cols[ph]}" fill-opacity="${(0.15 + 0.85 * Math.abs(v)).toFixed(2)}" stroke="${cols[ph]}"/>`;
+        if (v > 0.2) {
+          h += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" fill="var(--card)"/>`;
+        } else if (v < -0.2) {
+          h += `<path d="M${(x - 2.8).toFixed(1)} ${(y - 2.8).toFixed(1)}L${(x + 2.8).toFixed(1)} ${(y + 2.8).toFixed(1)}M${(x + 2.8).toFixed(1)} ${(y - 2.8).toFixed(1)}L${(x - 2.8).toFixed(1)} ${(y + 2.8).toFixed(1)}" stroke="var(--card)" stroke-width="1.5"/>`;
+        }
+        if (p === 0 && sg > 0) {
+          h += `<text class="txt" x="${(cx + (R1 + 15) * Math.cos(th)).toFixed(1)}" y="${(cy + (R1 + 15) * Math.sin(th) + 4).toFixed(1)}" text-anchor="middle" style="fill:${cols[ph]};font-weight:700">${names[ph]}</text>`;
+        }
+      }
+    }
+  }
+  h += `<circle cx="${cx}" cy="${cy}" r="${Rr + 8}" fill="var(--mchip)" stroke="var(--mrotor)" stroke-width="2"/>`;
+  const I2n = Math.min(1, r.I2 / 90);
+  for (let i = 0; i < 16; i++) {
+    const th = ang.rotor + (i * Math.PI) / 8;
+    const iv = Math.cos(pp * (th - ang.e / pp) + Math.PI / 2) * I2n;
+    h += `<rect x="${(cx + Rr * Math.cos(th) - 3).toFixed(1)}" y="${(cy + Rr * Math.sin(th) - 3).toFixed(1)}" width="6" height="6" rx="1" fill="var(--mrotor)" fill-opacity="${(0.25 + 0.75 * Math.abs(iv)).toFixed(2)}"/>`;
+  }
+  h += `<line x1="${cx}" y1="${cy}" x2="${(cx + (Rr - 14) * Math.cos(ang.rotor)).toFixed(1)}" y2="${(cy + (Rr - 14) * Math.sin(ang.rotor)).toFixed(1)}" stroke="var(--mrotor)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="var(--mrotor)"/>`;
+  for (let p = 0; p < P; p++) {
+    const th = ang.e / pp + (p * Math.PI) / pp;
+    const N = p % 2 === 0;
+    const a = N ? R0 - 26 : R0 - 4;
+    const b = N ? R0 - 4 : R0 - 26;
+    h += `<line x1="${(cx + a * Math.cos(th)).toFixed(1)}" y1="${(cy + a * Math.sin(th)).toFixed(1)}" x2="${(cx + b * Math.cos(th)).toFixed(1)}" y2="${(cy + b * Math.sin(th)).toFixed(1)}" stroke="var(--mfield)" stroke-width="3" marker-end="url(#gm-ar)" opacity="${N ? 1 : 0.55}"/>`;
+    h += `<text class="txt" x="${(cx + (R0 + 5) * Math.cos(th)).toFixed(1)}" y="${(cy + (R0 + 5) * Math.sin(th) + 3.5).toFixed(1)}" text-anchor="middle" style="fill:var(--mfield);font-weight:700">${N ? 'N' : 'S'}</text>`;
+  }
+  h += `<text class="mut" x="4" y="12">磁界 ${Math.round(r.n0).toLocaleString('ja-JP')} min⁻¹</text>`;
+  h += `<text class="mut" x="4" y="25">回転子 ${fmtRpm(r.n)} min⁻¹</text>`;
+  h += `<text class="mut" x="336" y="12" text-anchor="end">すべり s = ${s.toFixed(3)}</text>`;
+  h += `<text class="mut" x="336" y="25" text-anchor="end">二次の周波数 sf = ${(s * f).toFixed(2)} Hz</text>`;
+  h += '<text class="mut" x="336" y="224" text-anchor="end">⊙⊗：電流の向き・濃さ：大きさ</text>';
+  return h;
+}
+
+function eqCircuitParts({ r, m, s, nowSec }) {
+  const dir = s < 0 ? -1 : 1;
+  const dash = (I) => `stroke-dasharray="4 6" stroke-dashoffset="${((-dir * nowSec * Math.min(6, 0.3 + I / 15) * 12) % 10).toFixed(1)}"`;
+  const neg = r.Rp < 0;
+  const I0 = r.I0 ?? (r.V1 * Math.hypot(m.g0, (m.b50 * 50) / (r.f || 50)));
+  const svg = `<line x1="22" y1="40" x2="300" y2="40" stroke="var(--text)" stroke-width="1.5"/><line x1="22" y1="150" x2="300" y2="150" stroke="var(--text)" stroke-width="1.5"/>
+    <line x1="22" y1="40" x2="300" y2="40" stroke="var(--primary)" stroke-width="3" ${dash(r.I1)}/>
+    <circle cx="22" cy="40" r="3" fill="var(--text)"/><circle cx="22" cy="150" r="3" fill="var(--text)"/>
+    <text class="txt" x="6" y="98">V̇₁</text><text class="mut" x="2" y="112">${r.V1.toFixed(0)}V</text>
+    <text class="txt" x="32" y="30">İ₁ ${r.I1.toFixed(1)}A</text>
+    <line x1="72" y1="40" x2="72" y2="66" stroke="var(--text)"/><line x1="58" y1="66" x2="96" y2="66" stroke="var(--text)"/><line x1="58" y1="66" x2="58" y2="74" stroke="var(--text)"/><line x1="96" y1="66" x2="96" y2="74" stroke="var(--text)"/>
+    <rect x="51" y="74" width="14" height="36" fill="var(--card)" stroke="var(--text)"/><path d="M96 74 q8 4.5 0 9 q8 4.5 0 9 q8 4.5 0 9 q8 4.5 0 9" fill="none" stroke="var(--text)"/>
+    <line x1="58" y1="110" x2="58" y2="118" stroke="var(--text)"/><line x1="96" y1="110" x2="96" y2="118" stroke="var(--text)"/><line x1="58" y1="118" x2="96" y2="118" stroke="var(--text)"/><line x1="72" y1="118" x2="72" y2="150" stroke="var(--text)"/>
+    <text class="txt" x="32" y="94">g₀</text><text class="txt" x="108" y="94">−jb₀</text><text class="mut" x="32" y="136">İ₀ ${I0.toFixed(1)}A</text>
+    <rect x="128" y="33" width="50" height="14" fill="var(--card)"/><path d="M128 40 q6 -9 12 0 q6 -9 12 0 q6 -9 12 0 q6 -9 12 0" fill="none" stroke="var(--text)" stroke-width="1.5"/>
+    <text class="txt" x="128" y="24">j(x₁+x₂′)</text><text class="mut" x="132" y="60">${r.x.toFixed(2)}Ω</text>
+    <rect x="196" y="33" width="40" height="14" fill="var(--card)" stroke="var(--text)" stroke-width="1.5"/><text class="txt" x="194" y="24">r₁+r₂′</text><text class="mut" x="198" y="60">${(m.r1 + m.r2).toFixed(2)}Ω</text>
+    <line x1="300" y1="40" x2="300" y2="72" stroke="var(--text)" stroke-width="1.5"/><line x1="300" y1="118" x2="300" y2="150" stroke="var(--text)" stroke-width="1.5"/>
+    <rect x="293" y="72" width="14" height="46" fill="var(--card)" stroke="${neg ? 'var(--ok)' : 'var(--ng)'}" stroke-width="2"/>
+    <text class="txt" x="284" y="90" text-anchor="end">R′=(1−s)/s·r₂′</text><text class="mut" x="284" y="104" text-anchor="end">${Math.abs(r.Rp) > 999 ? '∞' : r.Rp.toFixed(2)}Ω</text>
+    <text class="txt" x="236" y="168">İ₂′ ${r.I2.toFixed(1)}A</text>
+    <line x1="300" y1="40" x2="300" y2="150" stroke="var(--primary)" stroke-width="3" ${dash(r.I2)} opacity=".6"/>`;
+  const parts =
+    r.P1 > 0 && r.P0 >= 0
+      ? [
+          ['鉄損', r.Pfe, 'var(--muted)'],
+          ['一次銅損', r.Pcu1, 'var(--idk)'],
+          ['二次銅損 sP₂', r.Pcu2, 'var(--ng)'],
+          ['機械出力 P₀', r.P0, 'var(--ok)'],
+        ]
+      : null;
+  let barHtml = '';
+  let legHtml = '';
+  if (parts) {
+    const tot = parts.reduce((a, p) => a + Math.max(0, p[1]), 0) || 1;
+    barHtml = parts.map((p) => `<i style="width:${((Math.max(0, p[1]) / tot) * 100).toFixed(1)}%;background:${p[2]}"></i>`).join('');
+    legHtml = `<span>入力 P₁ ${(r.P1 / 1000).toFixed(2)} kW ＝</span>` + parts.map((p) => `<span><i style="background:${p[2]}"></i>${p[0]} ${(p[1] / 1000).toFixed(2)}</span>`).join('');
+  } else {
+    legHtml =
+      s < 0
+        ? `<span>機械から入った電力 ${(-r.P0 / 1000).toFixed(2)} kW のうち、電源へ戻る ${(-r.P1 / 1000).toFixed(2)} kW（回生）</span>`
+        : `<span>電源から ${(r.P1 / 1000).toFixed(2)} kW、機械からも ${(-r.P0 / 1000).toFixed(2)} kW 入り、すべて熱になる（ブレーキ）</span>`;
+  }
+  return { svg, barHtml, legHtml };
+}
 
 let activeSheet = null;
 
@@ -245,9 +369,10 @@ export function closeMotorSheet() {
   st.onClose?.();
 }
 
-export function openMotorSheet({ grid = null, townId = null, startMode = 'now', unitButtonsHtml = '', onGoUnit = null, onClose = null } = {}) {
+export function openMotorSheet({ grid = null, townId = null, startMode = 'now', unitButtonsHtml = '', onGoUnit = null, onOpenConsult = null, onClose = null } = {}) {
   closeMotorSheet();
   const ctx = townId ? townMotorContext(grid, townId) : sampleMotorContext();
+  const ask = grid && townId && onOpenConsult ? Gm.askForTown(grid, townId) : null;
   const m = MOTOR_BASE;
   const P = m.P;
   const f = ctx.f;
@@ -285,6 +410,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
       <div class="gm-title"><b>${esc(title)}</b><small>${esc(lead)}</small></div>
+      ${ask ? `<button class="btn small primary gm-hbtn" type="button" data-gmconsult="${esc(ask.id)}">相談</button>` : ''}
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-gm="mini" viewBox="0 0 110 110" role="img" aria-label="回転磁界と回転子（小さく）"></svg>
@@ -339,10 +465,6 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
   const $ = (name) => ov.querySelector(`[data-gm="${name}"]`);
   const css = (name) => getComputedStyle(ov).getPropertyValue(name).trim();
   const cur = () => motor(m, S.s, f, P);
-  const fmtRpm = (n) => {
-    const v = Math.round(n);
-    return v < 0 ? `−${Math.abs(v).toLocaleString('ja-JP')}` : v.toLocaleString('ja-JP');
-  };
 
   function markFlash() {
     const r = cur();
@@ -396,84 +518,14 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const moreBtn = $('more');
     moreBtn.textContent = S.more ? '閉じる' : 'くわしく';
     moreBtn.setAttribute('aria-expanded', String(S.more));
-
-    if (!drawSvg) return;
-    const cx = 55;
-    const cy = 55;
-    const pp = P / 2;
-    let h = `<defs><marker id="gm-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mfield)"/></marker></defs>`;
-    h += `<circle cx="${cx}" cy="${cy}" r="50" fill="none" stroke="var(--line)" stroke-width="8"/><circle cx="${cx}" cy="${cy}" r="32" fill="var(--mchip)" stroke="var(--mrotor)" stroke-width="2"/>`;
-    for (let p = 0; p < P; p++) {
-      const th = ang.e / pp + (p * Math.PI) / pp;
-      const N = p % 2 === 0;
-      const a = N ? 30 : 44;
-      const b = N ? 44 : 30;
-      h += `<line x1="${(cx + a * Math.cos(th)).toFixed(1)}" y1="${(cy + a * Math.sin(th)).toFixed(1)}" x2="${(cx + b * Math.cos(th)).toFixed(1)}" y2="${(cy + b * Math.sin(th)).toFixed(1)}" stroke="var(--mfield)" stroke-width="3" marker-end="url(#gm-am)" opacity="${N ? 1 : 0.55}"/>`;
-    }
-    h += `<line x1="${cx}" y1="${cy}" x2="${(cx + 26 * Math.cos(ang.rotor)).toFixed(1)}" y2="${(cy + 26 * Math.sin(ang.rotor)).toFixed(1)}" stroke="var(--mrotor)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="4" fill="var(--mrotor)"/>`;
-    $('mini').innerHTML = h;
+    if (drawSvg) $('mini').innerHTML = miniRotorSvg(P, ang);
   }
 
   function drawAnim() {
     const r = cur();
     const Il = S.simI ?? r.I1;
-    const cx = 170;
-    const cy = 117;
-    const R1 = 92;
-    const R0 = 70;
-    const Rr = 49;
-    const pp = P / 2;
     const cols = [css('--mpa'), css('--mpb'), css('--mpc')];
-    const names = ['a', 'b', 'c'];
-
-    let h = `<defs><marker id="gm-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mfield)"/></marker></defs>`;
-    h += `<circle cx="${cx}" cy="${cy}" r="${R1}" fill="none" stroke="var(--line)" stroke-width="16"/>`;
-
-    for (let p = 0; p < pp; p++) {
-      for (let ph = 0; ph < 3; ph++) {
-        const i = Math.cos(ang.e - (ph * 2 * Math.PI) / 3);
-        for (const sg of [1, -1]) {
-          const th = (ph * 2 * Math.PI) / 3 / pp + (p * 2 * Math.PI) / pp + (sg < 0 ? Math.PI / pp : 0) - Math.PI / 2;
-          const x = cx + R1 * Math.cos(th);
-          const y = cy + R1 * Math.sin(th);
-          const v = i * sg;
-          h += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.5" fill="${cols[ph]}" fill-opacity="${(0.15 + 0.85 * Math.abs(v)).toFixed(2)}" stroke="${cols[ph]}"/>`;
-          if (v > 0.2) {
-            h += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" fill="var(--card)"/>`;
-          } else if (v < -0.2) {
-            h += `<path d="M${(x - 2.8).toFixed(1)} ${(y - 2.8).toFixed(1)}L${(x + 2.8).toFixed(1)} ${(y + 2.8).toFixed(1)}M${(x + 2.8).toFixed(1)} ${(y - 2.8).toFixed(1)}L${(x - 2.8).toFixed(1)} ${(y + 2.8).toFixed(1)}" stroke="var(--card)" stroke-width="1.5"/>`;
-          }
-          if (p === 0 && sg > 0) {
-            h += `<text class="txt" x="${(cx + (R1 + 15) * Math.cos(th)).toFixed(1)}" y="${(cy + (R1 + 15) * Math.sin(th) + 4).toFixed(1)}" text-anchor="middle" style="fill:${cols[ph]};font-weight:700">${names[ph]}</text>`;
-          }
-        }
-      }
-    }
-
-    h += `<circle cx="${cx}" cy="${cy}" r="${Rr + 8}" fill="var(--mchip)" stroke="var(--mrotor)" stroke-width="2"/>`;
-    const I2n = Math.min(1, r.I2 / 90);
-    for (let i = 0; i < 16; i++) {
-      const th = ang.rotor + (i * Math.PI) / 8;
-      const iv = Math.cos(pp * (th - ang.e / pp) + Math.PI / 2) * I2n;
-      h += `<rect x="${(cx + Rr * Math.cos(th) - 3).toFixed(1)}" y="${(cy + Rr * Math.sin(th) - 3).toFixed(1)}" width="6" height="6" rx="1" fill="var(--mrotor)" fill-opacity="${(0.25 + 0.75 * Math.abs(iv)).toFixed(2)}"/>`;
-    }
-    h += `<line x1="${cx}" y1="${cy}" x2="${(cx + (Rr - 14) * Math.cos(ang.rotor)).toFixed(1)}" y2="${(cy + (Rr - 14) * Math.sin(ang.rotor)).toFixed(1)}" stroke="var(--mrotor)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="5" fill="var(--mrotor)"/>`;
-
-    for (let p = 0; p < P; p++) {
-      const th = ang.e / pp + (p * Math.PI) / pp;
-      const N = p % 2 === 0;
-      const a = N ? R0 - 26 : R0 - 4;
-      const b = N ? R0 - 4 : R0 - 26;
-      h += `<line x1="${(cx + a * Math.cos(th)).toFixed(1)}" y1="${(cy + a * Math.sin(th)).toFixed(1)}" x2="${(cx + b * Math.cos(th)).toFixed(1)}" y2="${(cy + b * Math.sin(th)).toFixed(1)}" stroke="var(--mfield)" stroke-width="3" marker-end="url(#gm-ar)" opacity="${N ? 1 : 0.55}"/>`;
-      h += `<text class="txt" x="${(cx + (R0 + 5) * Math.cos(th)).toFixed(1)}" y="${(cy + (R0 + 5) * Math.sin(th) + 3.5).toFixed(1)}" text-anchor="middle" style="fill:var(--mfield);font-weight:700">${N ? 'N' : 'S'}</text>`;
-    }
-
-    h += `<text class="mut" x="4" y="12">磁界 ${Math.round(r.n0).toLocaleString('ja-JP')} min⁻¹</text>`;
-    h += `<text class="mut" x="4" y="25">回転子 ${fmtRpm(r.n)} min⁻¹</text>`;
-    h += `<text class="mut" x="336" y="12" text-anchor="end">すべり s = ${S.s.toFixed(3)}</text>`;
-    h += `<text class="mut" x="336" y="25" text-anchor="end">二次の周波数 sf = ${(S.s * f).toFixed(2)} Hz</text>`;
-    h += `<text class="mut" x="336" y="224" text-anchor="end">⊙⊗：電流の向き・濃さ：大きさ</text>`;
-    $('animSvg').innerHTML = h;
+    $('animSvg').innerHTML = statorRotorSvg({ P, f, s: S.s, r, ang, cols });
 
     // 同じ町の電灯のちらつき（ゲームの目安）
     const dip = flickerDip(Il, m, f, P);
@@ -508,52 +560,10 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   function drawEq() {
     const r = cur();
-    const t = performance.now() / 1000;
-    const dir = S.s < 0 ? -1 : 1;
-    const dash = (I) => `stroke-dasharray="4 6" stroke-dashoffset="${((-dir * t * Math.min(6, 0.3 + I / 15) * 12) % 10).toFixed(1)}"`;
-    const neg = r.Rp < 0;
-    const h = `<line x1="22" y1="40" x2="300" y2="40" stroke="var(--text)" stroke-width="1.5"/><line x1="22" y1="150" x2="300" y2="150" stroke="var(--text)" stroke-width="1.5"/>
-      <line x1="22" y1="40" x2="300" y2="40" stroke="var(--primary)" stroke-width="3" ${dash(r.I1)}/>
-      <circle cx="22" cy="40" r="3" fill="var(--text)"/><circle cx="22" cy="150" r="3" fill="var(--text)"/>
-      <text class="txt" x="6" y="98">V̇₁</text><text class="mut" x="2" y="112">${r.V1.toFixed(0)}V</text>
-      <text class="txt" x="32" y="30">İ₁ ${r.I1.toFixed(1)}A</text>
-      <line x1="72" y1="40" x2="72" y2="66" stroke="var(--text)"/><line x1="58" y1="66" x2="96" y2="66" stroke="var(--text)"/><line x1="58" y1="66" x2="58" y2="74" stroke="var(--text)"/><line x1="96" y1="66" x2="96" y2="74" stroke="var(--text)"/>
-      <rect x="51" y="74" width="14" height="36" fill="var(--card)" stroke="var(--text)"/><path d="M96 74 q8 4.5 0 9 q8 4.5 0 9 q8 4.5 0 9 q8 4.5 0 9" fill="none" stroke="var(--text)"/>
-      <line x1="58" y1="110" x2="58" y2="118" stroke="var(--text)"/><line x1="96" y1="110" x2="96" y2="118" stroke="var(--text)"/><line x1="58" y1="118" x2="96" y2="118" stroke="var(--text)"/><line x1="72" y1="118" x2="72" y2="150" stroke="var(--text)"/>
-      <text class="txt" x="32" y="94">g₀</text><text class="txt" x="108" y="94">−jb₀</text><text class="mut" x="32" y="136">İ₀ ${r.I0.toFixed(1)}A</text>
-      <rect x="128" y="33" width="50" height="14" fill="var(--card)"/><path d="M128 40 q6 -9 12 0 q6 -9 12 0 q6 -9 12 0 q6 -9 12 0" fill="none" stroke="var(--text)" stroke-width="1.5"/>
-      <text class="txt" x="128" y="24">j(x₁+x₂′)</text><text class="mut" x="132" y="60">${r.x.toFixed(2)}Ω</text>
-      <rect x="196" y="33" width="40" height="14" fill="var(--card)" stroke="var(--text)" stroke-width="1.5"/><text class="txt" x="194" y="24">r₁+r₂′</text><text class="mut" x="198" y="60">${(m.r1 + m.r2).toFixed(2)}Ω</text>
-      <line x1="300" y1="40" x2="300" y2="72" stroke="var(--text)" stroke-width="1.5"/><line x1="300" y1="118" x2="300" y2="150" stroke="var(--text)" stroke-width="1.5"/>
-      <rect x="293" y="72" width="14" height="46" fill="var(--card)" stroke="${neg ? 'var(--ok)' : 'var(--ng)'}" stroke-width="2"/>
-      <text class="txt" x="284" y="90" text-anchor="end">R′=(1−s)/s·r₂′</text><text class="mut" x="284" y="104" text-anchor="end">${Math.abs(r.Rp) > 999 ? '∞' : r.Rp.toFixed(2)}Ω</text>
-      <text class="txt" x="236" y="168">İ₂′ ${r.I2.toFixed(1)}A</text>
-      <line x1="300" y1="40" x2="300" y2="150" stroke="var(--primary)" stroke-width="3" ${dash(r.I2)} opacity=".6"/>`;
-    $('eqSvg').innerHTML = h;
-
-    const parts =
-      r.P1 > 0 && r.P0 >= 0
-        ? [
-            ['鉄損', r.Pfe, 'var(--muted)'],
-            ['一次銅損', r.Pcu1, 'var(--idk)'],
-            ['二次銅損 sP₂', r.Pcu2, 'var(--ng)'],
-            ['機械出力 P₀', r.P0, 'var(--ok)'],
-          ]
-        : null;
-    if (parts) {
-      const tot = parts.reduce((a, p) => a + Math.max(0, p[1]), 0) || 1;
-      $('pBar').innerHTML = parts.map((p) => `<i style="width:${((Math.max(0, p[1]) / tot) * 100).toFixed(1)}%;background:${p[2]}"></i>`).join('');
-      $('pLeg').innerHTML =
-        `<span>入力 P₁ ${(r.P1 / 1000).toFixed(2)} kW ＝</span>` +
-        parts.map((p) => `<span><i style="background:${p[2]}"></i>${p[0]} ${(p[1] / 1000).toFixed(2)}</span>`).join('');
-    } else {
-      $('pBar').innerHTML = '';
-      $('pLeg').innerHTML =
-        S.s < 0
-          ? `<span>機械から入った電力 ${(-r.P0 / 1000).toFixed(2)} kW のうち、電源へ戻る ${(-r.P1 / 1000).toFixed(2)} kW（回生）</span>`
-          : `<span>電源から ${(r.P1 / 1000).toFixed(2)} kW、機械からも ${(-r.P0 / 1000).toFixed(2)} kW 入り、すべて熱になる（ブレーキ）</span>`;
-    }
-
+    const { svg, barHtml, legHtml } = eqCircuitParts({ r, m, s: S.s, nowSec: performance.now() / 1000 });
+    $('eqSvg').innerHTML = svg;
+    $('pBar').innerHTML = barHtml;
+    $('pLeg').innerHTML = legHtml;
     $('eqNote').textContent =
       S.s < 0
         ? 's < 0（発電機）：回転子が磁界より速いと R′ = (1−s)/s·r₂′ が負になり、機械入力が電気として電源へ戻る。'
@@ -658,6 +668,12 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   // ---- イベント配線 ----
   ov.querySelector('[data-gmclose]').onclick = closeMotorSheet;
+  const cBtn = ov.querySelector('[data-gmconsult]');
+  if (cBtn) cBtn.onclick = () => {
+    const aid = cBtn.dataset.gmconsult;
+    closeMotorSheet();
+    onOpenConsult?.(aid);
+  };
   ov.querySelectorAll('[data-gmtab]').forEach((b) =>
     b.addEventListener('click', () => {
       S.tab = b.dataset.gmtab;
@@ -760,6 +776,698 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   setMode(S.mode, true);
   markFlash();
+  drawAll(true);
+  state.raf = requestAnimationFrame(frame);
+}
+
+// ---- 1.18.0 工場の相談一覧・設計画面（版②） ----
+
+function attachOverlay(ov, onClose = null) {
+  document.body.append(ov);
+  const state = { raf: 0, ov, onClose, onVis: null, onKey: null };
+  state.onKey = (e) => {
+    if (e.key === 'Escape') closeMotorSheet();
+  };
+  ov.addEventListener('gmach:close', closeMotorSheet);
+  document.addEventListener('keydown', state.onKey);
+  activeSheet = state;
+  return state;
+}
+
+export function openConsultListSheet({ grid, onOpenConsult = null, onClose = null } = {}) {
+  closeMotorSheet();
+  const asks = [...(grid?.mach?.asks || [])].sort((a, b) => a.until - b.until);
+  const models = [...(grid?.mach?.models || [])].reverse();
+  const ov = document.createElement('div');
+  ov.className = 'goverlay gmach gclist';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', '工場の相談');
+
+  const askRows = asks.length
+    ? asks
+        .map((a) => {
+          const tname = Gm.nodeOf(grid, a.town)?.name || a.town;
+          const hz = Gm.townMachHz(grid, a.town);
+          const leftD = Math.max(1, Math.ceil((a.until - grid.t) / 24));
+          const trig = Gm.MACH_TRIGGERS[a.trigger] || Gm.MACH_TRIGGERS.app;
+          return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}の工場（${hz} Hz）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(trig)}：冷却水の循環ポンプの電動機を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+        })
+        .join('')
+    : '<p class="small">いま届いている工場の相談はありません。</p>';
+
+  const modelRows = models.length
+    ? `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>判定</th><th>設備費</th><th>電気代/日</th></tr></thead><tbody>${models
+        .map(
+          (x) =>
+            `<tr class="${x.delivered ? 'adopt' : ''}"><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}${x.fNet ? ` <small>${x.fNet}Hz</small>` : ''}</td><td>${x.pass ? '○' : '×'}</td><td class="num">${fmtYen(x.cost)}</td><td class="num">${x.yenDay == null ? '—' : fmtYen(x.yenDay)}</td></tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '<p class="small">まだありません（設計画面の「型番として残す」で 20 個まで残せます）。</p>';
+
+  ov.innerHTML = `<div class="gm-wrap">
+    <header class="gm-head">
+      <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
+      <div class="gm-title"><b>工場の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
+    </header>
+    <div class="gm-body gc-body">
+      <h3 class="gc-h">受付中の相談</h3>
+      ${askRows}
+      <h3 class="gc-h">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
+      ${modelRows}
+    </div>
+  </div>`;
+
+  attachOverlay(ov, onClose);
+  ov.querySelector('[data-gmclose]').onclick = closeMotorSheet;
+  ov.querySelectorAll('[data-gcop]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const id = b.dataset.gcop;
+      closeMotorSheet();
+      onOpenConsult?.(id);
+    }),
+  );
+}
+
+export function openConsultSheet({
+  grid,
+  askId,
+  unitButtonsHtml = '',
+  onSave = null,
+  onDeliver = null,
+  onAuto = null,
+  onGoUnit = null,
+  onClose = null,
+} = {}) {
+  const ask = (grid?.mach?.asks || []).find((a) => a.id === askId);
+  if (!ask) return;
+  closeMotorSheet();
+
+  const era = grid.era || Gm.MACH_MIN_ERA;
+  const fNet = Gm.townMachHz(grid, ask.town);
+  const R = Gm.pumpReq(fNet);
+  const opts = Gm.machEraOpts(era);
+  const townName = Gm.nodeOf(grid, ask.town)?.name || ask.town;
+  const triggerLabel = Gm.MACH_TRIGGERS[ask.trigger] || Gm.MACH_TRIGGERS.app;
+  const daysLeft = Math.max(1, Math.ceil((ask.until - grid.t) / 24));
+  const estFee = Math.round(Gm.spendBase(grid) * Gm.MACH_FEE_K);
+
+  let D = Gm.normalizeMachDesign({ P: 4, start: 'dol', cond: 'cu', size: 's55' }, era);
+  const S = {
+    E: Gm.evaluateMach(D, fNet, era),
+    mode: 'day',
+    tab: 'anim',
+    lastKey: opts.e5 ? 'start' : 'P',
+    f: fNet,
+    s: 0.04,
+    kY: 1,
+    thr: 1,
+    benchS: 0.04,
+    more: false,
+    sim: null,
+    trace: [],
+    simI: null,
+    simPhase: '',
+    flash: null,
+    flashT: 0,
+    prev: null,
+    lastAnimDraw: 0,
+    lastValsHtml: '',
+  };
+  const ang = { e: 0, rotor: 0 };
+
+  const ov = document.createElement('div');
+  ov.className = 'goverlay gmach gconsult';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', `${townName}の工場の相談`);
+
+  ov.innerHTML = `<div class="gm-wrap">
+    <header class="gm-head">
+      <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
+      <div class="gm-title"><b>${esc(townName)}の工場の相談</b><small>冷却水の循環ポンプ（三相 ${Gm.MACH_BASE.Vl} V・${fNet} Hz・${opts.e5 ? 'E5〜' : 'E3〜E4b'}）</small></div>
+    </header>
+    <div class="gm-top">
+      <svg class="gm-mini" data-gm="mini" viewBox="0 0 110 110" role="img" aria-label="回転磁界と回転子（小さく）"></svg>
+      <div class="gm-topr">
+        <div class="gm-vals" data-gm="vals" aria-live="polite"></div>
+        <button class="link gm-more" type="button" data-gm="more" aria-expanded="false">くわしく</button>
+      </div>
+    </div>
+    <div class="gm-body gc-body">
+      <section class="gc-card gc-ask">
+        <p class="spread gc-askhead"><b>${esc(townName)}の工場から</b><small class="gc-nowrap">${esc(triggerLabel)} ・ あと ${daysLeft} 日</small></p>
+        <p class="small gc-lead">新しい循環ポンプ（${R.nr.toLocaleString('ja-JP')} min⁻¹ で約 4.2 kW）の電動機を選ぶ</p>
+        <ul class="gc-req">
+          <li>昼 12 時間：全量で送る（回転数 ${R.nr.toLocaleString('ja-JP')} min⁻¹ の ±5% 以内）</li>
+          <li>夜 12 時間：流量を半分にする（弁で絞る夜の動力 7 割はゲームの値）</li>
+          ${opts.checkStart ? `<li>始動のたび電灯がちらつかないよう、線の電流 ${R.startMax} A 以下</li>` : ''}
+          <li>過熱しない（昼の電流 ≦ 定格電流）。費用と電気代はできるだけ安く</li>
+        </ul>
+        <p class="gm-note">設備費は工場が払う（系統の収益からは引かない）。納めると相談料 約${fmtYen(estFee)}・町の信用が上がる。</p>
+      </section>
+
+      <section class="gc-card" data-gc="designCard">
+        <div data-gc="design"></div>
+      </section>
+
+      <div class="gm-tabs" role="tablist">
+        <button type="button" role="tab" data-gmtab="anim" class="on" aria-selected="true">動き</button>
+        <button type="button" role="tab" data-gmtab="eq" aria-selected="false">等価回路</button>
+        <button type="button" role="tab" data-gmtab="curve" aria-selected="false">特性</button>
+      </div>
+      <section class="gm-pane" data-gmpane="anim">
+        <svg class="gm-svg" data-gm="animSvg" viewBox="0 0 340 228" role="img" aria-label="三相巻線と回転磁界、かご形回転子"></svg>
+        <p class="gm-lbl">始動の線電流</p>
+        <svg class="gm-svg" data-gm="iSvg" viewBox="0 0 340 74" role="img" aria-label="始動の線電流の時間変化"></svg>
+      </section>
+      <section class="gm-pane" data-gmpane="eq" hidden>
+        <svg class="gm-svg" data-gm="eqSvg" viewBox="0 0 340 176" role="img" aria-label="誘導機の L 形等価回路（1 相分）"></svg>
+        <div class="gm-bar" data-gm="pBar"></div>
+        <div class="gm-leg" data-gm="pLeg"></div>
+        <p class="gm-note" data-gm="eqNote"></p>
+      </section>
+      <section class="gm-pane" data-gmpane="curve" hidden>
+        <svg class="gm-svg" data-gm="cSvg" viewBox="0 0 340 206" role="img" aria-label="トルクと回転数の特性（電動機とポンプ）"></svg>
+        <div class="gm-leg" data-gm="cLeg"></div>
+        <p class="gm-note" data-gm="cNote"></p>
+      </section>
+
+      <section class="gc-card" data-gc="resultCard">
+        <div data-gc="result"></div>
+      </section>
+
+      ${unitButtonsHtml ? `<div class="gm-units">${unitButtonsHtml}</div>` : ''}
+      <p class="gm-note">前提（ゲームの値）：5.5 kW 形・銅は拡大図と同じ定数。容量 k 倍で抵抗・リアクタンス 1/k、励磁アドミタンス k 倍。弁で絞る夜の動力 7 割と設備費はゲームの値。</p>
+    </div>
+    <div class="gc-toast" data-gc="toast" hidden role="status"></div>
+    <nav class="gm-barbot" aria-label="運転">
+      <div class="gm-bench" data-gm="benchRow" hidden>
+        <div class="gm-slab"><span>動力計ですべり s を決める</span><b data-gm="benchVal"></b></div>
+        <input type="range" data-gm="benchS" min="-0.6" max="1.5" step="0.005" value="0.040" aria-label="すべり s">
+        <div class="gm-row2">
+          <button type="button" class="btn small" data-gm="benchEq">つり合う点へ</button>
+          <button type="button" class="btn small" data-gm="benchStop">止める（s = 1）</button>
+        </div>
+      </div>
+      <div class="gm-seg">
+        <button type="button" data-gmmode="start">始動</button>
+        <button type="button" data-gmmode="day" class="on">昼</button>
+        <button type="button" data-gmmode="night">夜</button>
+        <button type="button" data-gmmode="bench">試験台</button>
+      </div>
+    </nav>
+  </div>`;
+
+  const state = attachOverlay(ov, onClose);
+  const $ = (name) => ov.querySelector(`[data-gm="${name}"]`);
+  const $c = (name) => ov.querySelector(`[data-gc="${name}"]`);
+  const css = (name) => getComputedStyle(ov).getPropertyValue(name).trim();
+
+  let toastTimer = 0;
+  function showToast(msg) {
+    const el = $c('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (el.isConnected) el.hidden = true;
+    }, 3000);
+  }
+
+  const cur = () => Gm.machMotor(S.E.m, S.s, S.f, D.P, S.kY, fNet);
+  const lineI = (r) => (D.start === 'inv' && S.mode !== 'bench' ? Gm.machLineI(D, r) : r.I1);
+
+  function markFlash() {
+    const r = cur();
+    const now = { n: r.n, I: S.simI ?? lineI(r), tau: r.tau };
+    if (S.prev) {
+      const rel = (k) => Math.abs(now[k] - S.prev[k]) / Math.max(1, Math.abs(S.prev[k]));
+      S.flash = ['n', 'I', 'tau'].reduce((a, k) => (rel(k) > rel(a) ? k : a), 'n');
+      S.flashT = performance.now();
+    }
+    S.prev = now;
+  }
+
+  function modeLabel() {
+    if (S.mode === 'bench') {
+      const reg = S.s < 0 ? '発電機' : S.s > 1 ? '制動機' : '電動機';
+      return `試験台：動力計で回転数を決める（${reg}）`;
+    }
+    if (S.mode === 'start') {
+      return S.sim ? `始動中${S.simPhase === 'Y' ? '（Y 結線）' : ''}` : '始動のあと';
+    }
+    if (S.mode === 'day') return '昼（全量）';
+    return D.start === 'inv' ? `夜（${S.f.toFixed(1)} Hz）` : '夜（弁で絞る）';
+  }
+
+  function drawTop(drawSvg) {
+    if (S.mode === 'bench') {
+      $('benchVal').textContent = `s = ${S.s.toFixed(3)}（${fmtRpm(cur().n)} min⁻¹）`;
+    }
+    const r = cur();
+    const I = S.simI ?? lineI(r);
+    const fl = (k) => (S.flash === k && performance.now() - S.flashT < 1600 ? ' flash' : '');
+    const effStr = r.P1 > 0 && r.P0 > 0 ? `${((r.P0 / r.P1) * 100).toFixed(1)}` : '—';
+    const effUnit = r.P1 > 0 && r.P0 > 0 ? '%' : '';
+    const vHtml = `<p class="gm-st">${esc(modeLabel())}</p>
+      <div class="gm-v${fl('n')}"><span>回転数</span><b>${fmtRpm(r.n)}</b><i>min⁻¹</i></div>
+      <div class="gm-v${fl('I')}"><span>線の電流</span><b>${I.toFixed(1)}</b><i>A</i></div>
+      <div class="gm-v${fl('tau')}"><span>トルク</span><b>${r.tau.toFixed(1)}</b><i>N·m</i></div>
+      ${
+        S.more
+          ? `<div class="gm-v sm"><span>すべり</span><b>${S.s.toFixed(3)}</b></div>
+             <div class="gm-v sm"><span>力率</span><b>${(r.pf * 100).toFixed(0)}</b><i>%</i></div>
+             <div class="gm-v sm"><span>効率</span><b>${effStr}</b><i>${effUnit}</i></div>
+             <div class="gm-v sm wide"><span>入力 P₁ → 機械出力 P₀</span><b>${(r.P1 / 1000).toFixed(2)} → ${(r.P0 / 1000).toFixed(2)}</b><i>kW</i></div>`
+          : ''
+      }`;
+    if (vHtml !== S.lastValsHtml) {
+      $('vals').innerHTML = vHtml;
+      S.lastValsHtml = vHtml;
+    }
+    const moreBtn = $('more');
+    moreBtn.textContent = S.more ? '閉じる' : 'くわしく';
+    moreBtn.setAttribute('aria-expanded', String(S.more));
+    if (drawSvg) $('mini').innerHTML = miniRotorSvg(D.P, ang);
+  }
+
+  function drawAnim() {
+    const r = cur();
+    const cols = [css('--mpa'), css('--mpb'), css('--mpc')];
+    $('animSvg').innerHTML = statorRotorSvg({ P: D.P, f: S.f, s: S.s, r, ang, cols });
+
+    const W = 340;
+    const L = 34;
+    const B = 58;
+    const tr = S.trace;
+    const Imax = Math.max(65, R.startMax * 1.2, ...tr.map((p) => p.Il));
+    const tMax = Math.max(1, tr.length ? tr[tr.length - 1].t : 0);
+    const Y = (v) => B - (v / Imax) * (B - 6);
+    let g = `<line x1="${L}" y1="${B}" x2="${W - 6}" y2="${B}" stroke="var(--line)"/><line x1="${L}" y1="6" x2="${L}" y2="${B}" stroke="var(--line)"/>`;
+    const refLbl = opts.checkStart ? `条件 ${R.startMax} A` : `参考 ${R.startMax} A`;
+    g += `<line x1="${L}" y1="${Y(R.startMax).toFixed(1)}" x2="${W - 6}" y2="${Y(R.startMax).toFixed(1)}" stroke="var(--ng)" stroke-dasharray="3 3"/><text class="mut" x="${W - 6}" y="${(Y(R.startMax) - 3).toFixed(1)}" text-anchor="end" style="fill:var(--ng)">${refLbl}</text>`;
+    g += `<text class="mut" x="${L - 4}" y="12" text-anchor="end">${Math.round(Imax)}A</text><text class="mut" x="${L - 4}" y="${B}" text-anchor="end">0</text><text class="mut" x="${W - 6}" y="71" text-anchor="end">${tMax.toFixed(1)} 秒（実際の時間）</text>`;
+    if (tr.length > 1) {
+      g += `<polyline points="${tr.map((p) => `${(L + (p.t / tMax) * (W - 6 - L)).toFixed(1)},${Y(p.Il).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--primary)" stroke-width="2"/>`;
+      const pk = Math.max(...tr.map((p) => p.Il));
+      g += `<text class="txt" x="${L + 6}" y="18">最大 ${pk.toFixed(0)} A</text>`;
+    } else {
+      g += '<text class="mut" x="42" y="36">下の「始動」で記録</text>';
+    }
+    $('iSvg').innerHTML = g;
+  }
+
+  function drawEq() {
+    const r = cur();
+    const { svg, barHtml, legHtml } = eqCircuitParts({ r, m: S.E.m, s: S.s, nowSec: performance.now() / 1000 });
+    $('eqSvg').innerHTML = svg;
+    $('pBar').innerHTML = barHtml;
+    $('pLeg').innerHTML = legHtml;
+    $('eqNote').textContent =
+      S.kY < 1
+        ? 'Y 結線の間：巻線の電圧が 1/√3 → 線電流とトルクが 1/3'
+        : D.start === 'inv' && S.f < fNet - 0.05
+          ? `インバータ ${S.f.toFixed(1)} Hz：電圧も ${S.f.toFixed(1)}/${fNet} 倍（V/f 一定）、リアクタンスは周波数に比例`
+          : '';
+  }
+
+  function drawCurve() {
+    const m = S.E.m;
+    const P = D.P;
+    const L = 36;
+    const Rr = 334;
+    const T = 10;
+    const B = 176;
+    const n0 = (120 * fNet) / P;
+    const bench = S.mode === 'bench';
+    const nMin = bench ? -0.55 * n0 : 0;
+    const nMax = bench ? Math.max(1.62 * n0, R.nr * 1.05) : Math.max(n0, R.nr * 1.05) * 1.04;
+    const X = (n) => L + ((n - nMin) / (nMax - nMin)) * (Rr - L);
+
+    const mk = (f, kY = 1) => {
+      const pts = [];
+      const nf = (120 * f) / P;
+      const hi = bench ? Math.max(nMax, nf) : nf;
+      const lo = bench ? nMin : 0;
+      for (let i = 0; i <= 160; i++) {
+        const n = lo + ((hi - lo) * i) / 160;
+        pts.push([n, Gm.machMotor(m, (nf - n) / nf, f, P, kY, fNet).tau]);
+      }
+      return pts;
+    };
+    const curves = [{ pts: mk(fNet), main: Math.abs(S.f - fNet) < 0.05 && S.kY === 1 }];
+    if (D.start === 'yd') curves.push({ pts: mk(fNet, 1 / 3), y: true, main: S.kY < 1 });
+    if (D.start === 'inv' && S.f < fNet - 0.05) curves.push({ pts: mk(S.f), main: true });
+    const tMax = Math.max(40, ...curves.flatMap((c) => c.pts.map((p) => p[1])), R.Tr * 1.3) * 1.08;
+    const tMin = bench ? Math.min(0, ...curves.flatMap((c) => c.pts.map((p) => p[1]))) * 1.1 : 0;
+    const Y = (v) => T + ((tMax - v) / (tMax - tMin)) * (B - T);
+
+    let h = `<line x1="${L}" y1="${Y(0).toFixed(1)}" x2="${Rr}" y2="${Y(0).toFixed(1)}" stroke="var(--line)"/><line x1="${L}" y1="${T}" x2="${L}" y2="${B}" stroke="var(--line)"/>`;
+    const step = nMax - nMin > 2800 ? 1000 : 500;
+    for (let n = Math.ceil(nMin / step) * step; n <= nMax; n += step) {
+      h += `<text class="mut" x="${X(n).toFixed(1)}" y="${B + 13}" text-anchor="middle">${n}</text>`;
+    }
+    h += `<text class="mut" x="${Rr}" y="${B + 26}" text-anchor="end">回転数 n [min⁻¹]</text><text class="mut" x="${L + 4}" y="${T + 9}">τ [N·m]　最大 ${tMax.toFixed(0)}</text>`;
+    for (const c of curves) {
+      h += `<polyline points="${c.pts.map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${c.y ? 'var(--idk)' : 'var(--primary)'}" stroke-width="${c.main ? 2.6 : 1.2}" opacity="${c.main ? 1 : 0.45}"/>`;
+    }
+    const pumpPts = (thr) => {
+      const p = [];
+      for (let i = 0; i <= 80; i++) {
+        const n = (Math.max(n0, R.nr * 1.2) * i) / 80;
+        if (n < 0 || n > nMax) continue;
+        const v = Gm.pumpTau(n, thr, fNet);
+        if (v <= tMax) p.push([n, v]);
+      }
+      return p;
+    };
+    h += `<polyline points="${pumpPts(1).map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+    if (D.start !== 'inv') {
+      h += `<polyline points="${pumpPts(R.throttle).map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/>`;
+    }
+    h += `<line x1="${X(R.nr).toFixed(1)}" y1="${T}" x2="${X(R.nr).toFixed(1)}" y2="${B}" stroke="var(--ok)" stroke-dasharray="2 4"/><text class="mut" x="${(X(R.nr) - 3).toFixed(1)}" y="${B - 4}" text-anchor="end" style="fill:var(--ok)">ポンプの定格 ${R.nr.toLocaleString('ja-JP')}</text>`;
+    const r = cur();
+    const nx = Math.max(nMin, Math.min(nMax, r.n));
+    const ty = Math.max(tMin, Math.min(tMax, r.tau));
+    h += `<circle cx="${X(nx).toFixed(1)}" cy="${Y(ty).toFixed(1)}" r="5.5" fill="var(--ng)" stroke="var(--card)" stroke-width="1.5"/>`;
+    $('cSvg').innerHTML = h;
+    $('cNote').textContent = S.mode === 'start' && S.sim ? '始動の再生は 1/8 の速さ。' : '電動機とポンプの曲線が交わるところで回る。弁で絞ると同じ回転数でもポンプのトルクが小さい（細い点線）。';
+    $('cLeg').innerHTML = `<span><i style="background:var(--primary)"></i>電動機${D.start === 'inv' && S.f < fNet - 0.05 ? `（太線 ${S.f.toFixed(1)} Hz）` : ''}</span>${D.start === 'yd' ? '<span><i style="background:var(--idk)"></i>Y 結線（1/3）</span>' : ''}<span><i style="background:var(--muted)"></i>ポンプ（点線）${D.start !== 'inv' ? '・弁で絞った夜（細い点線）' : ''}</span><span><i style="background:var(--ng)"></i>いまの点</span>`;
+  }
+
+  function drawAll(drawAnimSvg = true) {
+    drawTop(drawAnimSvg);
+    if (S.tab === 'anim' && drawAnimSvg) drawAnim();
+    if (S.tab === 'eq') drawEq();
+    if (S.tab === 'curve') drawCurve();
+  }
+
+  function drawDesign() {
+    const startHints = {
+      dol: '安いが始動電流が大きい（定格の約 6 倍）。夜は弁で絞る',
+      yd: '始動の間だけ Y 結線（線電流・トルクが 1/3）。夜は弁で絞る',
+      inv: '周波数を上げながら始動（電流が小さい）。夜は回転数を下げて流量を半分に。1974 年〜（高度成長）',
+    };
+    const condHints = {
+      cu: '銅：r₂′ が小さい → すべりと二次銅損が小さく効率がよい。始動電流は大きめ。高い',
+      al: 'アルミの抵抗率は銅の約 1.6 倍 → r₂′ が大きい：始動トルクが大きく始動電流は少し小さいが、すべりと二次銅損が増える。安い',
+    };
+    const choices = [
+      {
+        key: 'P',
+        label: '極数',
+        opts: Gm.MACH_POLES.map((p) => [p, `${p} 極`]),
+        hint: () => `同期速度 n₀ = 120f/P = ${Math.round((120 * fNet) / D.P)} min⁻¹（${fNet} Hz）。ポンプの定格は ${R.nr.toLocaleString('ja-JP')} min⁻¹`,
+      },
+      {
+        key: 'start',
+        label: '始動と制御',
+        opts: opts.starts.map((k) => [k, Gm.MACH_START[k].name]),
+        note: opts.e5 ? '' : 'Y-Δ 始動・インバータは高度成長から',
+        hint: () => startHints[D.start],
+      },
+      {
+        key: 'cond',
+        label: 'かごの導体',
+        opts: opts.conds.map((k) => [k, Gm.MACH_COND[k].name]),
+        note: opts.e5 ? '' : 'アルミのかごは高度成長から',
+        hint: () => condHints[D.cond],
+      },
+      {
+        key: 'size',
+        label: '容量',
+        opts: Object.entries(Gm.MACH_SIZES).map(([k, v]) => [k, `${v.kw} kW`]),
+        hint: () => 'ポンプは約 4.2 kW。小さすぎると過熱、大きすぎると軽い負荷で力率・効率が下がり、始動電流も大きい',
+      },
+    ];
+    const c0 = choices.find((c) => c.key === S.lastKey) || choices[0];
+    $c('design').innerHTML =
+      choices
+        .map(
+          (c) => `<div class="gc-row"><span class="gc-lbl">${c.label}</span>
+          <div class="gc-segbox"><div class="gm-seg gc-seg" data-gckey="${c.key}">${c.opts.map(([v, t]) => `<button type="button" data-gcv="${v}" class="${String(D[c.key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>${c.note ? `<small class="gc-lock">${c.note}</small>` : ''}</div></div>`,
+        )
+        .join('') +
+      `<p class="gc-hint"><b>${c0.label}：</b>${esc(c0.hint())}</p><p class="gc-kv">設備費（工場負担・ゲームの値） <b>${fmtYen(S.E.cost)}</b></p>`;
+
+    $c('design').querySelectorAll('[data-gckey]').forEach((seg) =>
+      seg.querySelectorAll('button').forEach((b) =>
+        b.addEventListener('click', () => {
+          const k = seg.dataset.gckey;
+          S.lastKey = k;
+          D = Gm.normalizeMachDesign({ ...D, [k]: k === 'P' ? Number(b.dataset.gcv) : b.dataset.gcv }, era);
+          reEval();
+        }),
+      ),
+    );
+  }
+
+  function savedRowsHtml() {
+    const models = grid?.mach?.models || [];
+    const passSame = models.filter((x) => x.pass && (x.fNet || 50) === fNet);
+    const passAll = passSame.length ? passSame : models.filter((x) => x.pass);
+    const base = passAll.length ? passAll.reduce((a, x) => (x.cost < a.cost ? x : a), passAll[0]) : null;
+    return models
+      .map((x) => {
+        let pay = '—';
+        if (x.pass && base && x.id !== base.id && x.yenDay != null && base.yenDay != null && x.yenDay < base.yenDay) {
+          pay = `${Math.ceil((x.cost - base.cost) / (base.yenDay - x.yenDay))} 日`;
+        } else if (x === base) pay = '基準';
+        return `<tr class="${x.delivered ? 'adopt' : ''}" data-gcload="${esc(x.id)}"><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}${x.fNet && x.fNet !== fNet ? ` <small>${x.fNet}Hz</small>` : ''}</td><td>${x.pass ? '○' : '×'}</td><td class="num">${fmtYen(x.cost)}</td><td class="num">${x.yenDay == null ? '—' : fmtYen(x.yenDay)}</td><td class="num">${pay}</td></tr>`;
+      })
+      .join('');
+  }
+
+  function drawResult() {
+    const E = S.E;
+    const more = E.day
+      ? `<details class="gc-det"><summary>昼と夜の損失（くわしく）</summary>
+        <p>効率（昼） <b>${((E.day.P0 / E.day.P1) * 100).toFixed(1)}%</b>　力率（昼） <b>${(E.day.pf * 100).toFixed(0)}%</b></p>
+        <p>すべり（昼） <b>${E.day.s.toFixed(3)}</b>　二次銅損 sP₂ <b>${(E.day.Pcu2 / 1000).toFixed(2)} kW</b></p>
+        <p>鉄損 <b>${(E.day.Pfe / 1000).toFixed(2)} kW</b>　一次銅損 <b>${(E.day.Pcu1 / 1000).toFixed(2)} kW</b></p>
+        <p>夜の入力 <b>${E.night ? `${(E.night.P1 / 1000).toFixed(2)} kW` : '—'}</b>（昼 ${(E.day.P1 / 1000).toFixed(2)} kW）</p></details>`
+      : '';
+    const models = grid?.mach?.models || [];
+    $c('result').innerHTML = `<p class="gc-verdict ${E.pass ? 'ok' : 'ng'}">${E.pass ? '相談の条件をすべて満たした' : '満たしていない条件がある'}</p>
+      <ul class="gc-checks">${E.checks.map((c) => `<li class="${c.ok ? 'ok' : 'ng'}"><b>${c.ok ? '○' : '×'}</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`).join('')}</ul>
+      ${!opts.checkStart ? `<p class="small gc-ref">参考：始動の線電流 最大 ${E.peak.toFixed(0)} A（${R.startMax} A 以下の条件は高度成長から）</p>` : ''}
+      <p class="gc-kv gc-kvrow"><span>1日の電気代 <b>${E.yenDay == null ? '—' : fmtYen(E.yenDay)}</b>（${E.kwhDay == null ? '—' : `${E.kwhDay.toFixed(1)} kWh`}・${R.rate} 円/kWh）</span><span class="gc-nowrap">設備費 <b>${fmtYen(E.cost)}</b></span></p>
+      ${more}
+      <div class="gm-row2 gc-acts">
+        <button type="button" class="btn" data-gcsave>型番として残す</button>
+        <button type="button" class="btn primary" data-gcdeliver ${E.pass ? '' : 'disabled'}>この設計で納める</button>
+      </div>
+      <div class="gm-row2 gc-acts">
+        <button type="button" class="btn" data-gcauto>おまかせ（見返りなし）</button>
+        <button type="button" class="btn" data-gcclose>あとで</button>
+      </div>
+      ${
+        models.length
+          ? `<p class="gm-lbl">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}・押すと呼び出す）</p><div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>設備費</th><th>電気代/日</th><th>元が取れる</th></tr></thead><tbody>${savedRowsHtml()}</tbody></table></div>`
+          : ''
+      }`;
+
+    ov.querySelector('[data-gcclose]').onclick = closeMotorSheet;
+    ov.querySelector('[data-gcsave]').onclick = async () => {
+      if (!onSave) return;
+      const res = await onSave(D, fNet, era);
+      if (!res?.ok) return showToast(res?.why || '保存できなかった');
+      showToast(`${res.model.id} を型番として残した`);
+      drawResult();
+    };
+    ov.querySelector('[data-gcdeliver]').onclick = async () => {
+      if (!E.pass || !onDeliver) return;
+      const res = await onDeliver(askId, D);
+      if (!res?.ok) return showToast(res?.why || '納められなかった');
+      closeMotorSheet();
+    };
+    ov.querySelector('[data-gcauto]').onclick = async () => {
+      if (!onAuto) return;
+      await onAuto(askId);
+      closeMotorSheet();
+    };
+    ov.querySelectorAll('[data-gcload]').forEach((row) =>
+      row.addEventListener('click', () => {
+        const mItem = (grid?.mach?.models || []).find((x) => x.id === row.dataset.gcload);
+        if (!mItem?.d) return;
+        if (!opts.e5 && (mItem.d.start !== 'dol' || mItem.d.cond !== 'cu')) {
+          return showToast('Y-Δ・インバータ・アルミのかごは高度成長から使えます');
+        }
+        D = Gm.normalizeMachDesign(mItem.d, era);
+        S.lastKey = 'start';
+        if (!opts.e5) S.lastKey = 'P';
+        reEval();
+        showToast(`${mItem.id} を呼び出した`);
+      }),
+    );
+  }
+
+  function setMode(mode, quiet = false) {
+    S.mode = mode;
+    ov.querySelectorAll('[data-gmmode]').forEach((b) => b.classList.toggle('on', b.dataset.gmmode === mode));
+    const E = S.E;
+    S.kY = 1;
+    if (mode === 'start') {
+      S.sim = { data: E.run, i: 0, t0: performance.now() };
+      S.trace = E.run.length ? [E.run[0]] : [];
+      S.f = E.run[0]?.f ?? fNet;
+      S.s = 1;
+      S.thr = 1;
+      S.simI = E.run[0]?.Il ?? null;
+      S.simPhase = E.run[0]?.phase ?? '';
+    } else if (mode === 'day') {
+      S.sim = null;
+      S.simI = null;
+      S.simPhase = '';
+      S.f = fNet;
+      S.thr = 1;
+      S.s = E.day ? E.day.s : 1;
+    } else if (mode === 'bench') {
+      S.sim = null;
+      S.simI = null;
+      S.simPhase = '';
+      S.f = fNet;
+      S.thr = 1;
+      S.s = S.benchS ?? (E.day ? E.day.s : 1);
+      S.benchS = S.s;
+    } else {
+      S.sim = null;
+      S.simI = null;
+      S.simPhase = '';
+      S.thr = D.start === 'inv' ? 1 : R.throttle;
+      S.f = E.night ? E.night.f : fNet;
+      S.s = E.night ? E.night.s : 1;
+    }
+    $('benchRow').hidden = mode !== 'bench';
+    $('benchS').value = S.s.toFixed(3);
+    if (!quiet) markFlash();
+    drawAll(true);
+  }
+
+  function reEval() {
+    S.E = Gm.evaluateMach(D, fNet, era);
+    S.sim = null;
+    S.trace = [];
+    setMode(S.mode === 'start' ? 'day' : S.mode, true);
+    drawDesign();
+    drawResult();
+  }
+
+  ov.querySelector('[data-gmclose]').onclick = closeMotorSheet;
+  ov.querySelectorAll('[data-gmtab]').forEach((b) =>
+    b.addEventListener('click', () => {
+      S.tab = b.dataset.gmtab;
+      ov.querySelectorAll('[data-gmtab]').forEach((x) => {
+        const on = x === b;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-selected', String(on));
+      });
+      ['anim', 'eq', 'curve'].forEach((t) => (ov.querySelector(`[data-gmpane="${t}"]`).hidden = t !== S.tab));
+      drawAll(true);
+    }),
+  );
+  ov.querySelectorAll('[data-gmmode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.gmmode)));
+  $('more').onclick = () => {
+    S.more = !S.more;
+    drawTop(false);
+  };
+  $('benchS').oninput = (e) => {
+    S.benchS = +e.target.value;
+    S.s = S.benchS;
+    drawAll(true);
+  };
+  $('benchEq').onclick = () => {
+    if (S.E.day) {
+      S.benchS = S.E.day.s;
+      S.s = S.benchS;
+      $('benchS').value = S.s.toFixed(3);
+      markFlash();
+      drawAll(true);
+    }
+  };
+  $('benchStop').onclick = () => {
+    S.benchS = 1;
+    S.s = 1;
+    $('benchS').value = '1';
+    markFlash();
+    drawAll(true);
+  };
+  ov.querySelectorAll('[data-unitgo]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const uid = b.dataset.unitgo;
+      closeMotorSheet();
+      onGoUnit?.(uid);
+    }),
+  );
+
+  let last = performance.now();
+  state.onVis = () => {
+    if (!document.hidden) last = performance.now();
+  };
+  document.addEventListener('visibilitychange', state.onVis);
+  const prevClose = state.onClose;
+  state.onClose = () => {
+    clearTimeout(toastTimer);
+    prevClose?.();
+  };
+
+  function frame(now) {
+    if (activeSheet !== state || !ov.isConnected) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!document.hidden) {
+      const sm = S.sim;
+      if (sm && sm.data.length) {
+        const ts = (now - sm.t0) / 1000 / 8;
+        while (sm.i < sm.data.length - 1 && sm.data[sm.i + 1].t <= ts) {
+          sm.i++;
+          S.trace.push(sm.data[sm.i]);
+        }
+        const p = sm.data[sm.i];
+        if (p) {
+          S.s = p.s;
+          S.f = p.f;
+          S.kY = p.phase === 'Y' ? 1 / 3 : 1;
+          S.simI = p.Il;
+          S.simPhase = p.phase;
+        }
+        if (sm.i >= sm.data.length - 1) {
+          S.sim = null;
+          S.simI = null;
+          S.simPhase = '';
+          S.kY = 1;
+          if (S.E.day) {
+            S.s = S.E.day.s;
+            S.f = fNet;
+          }
+          markFlash();
+          drawAll(true);
+        }
+      }
+      const pp = D.P / 2;
+      const we = 2 * Math.PI * 1.2 * (S.f / 50);
+      ang.e += we * dt;
+      ang.rotor += (we / pp) * (1 - S.s) * dt;
+      const animDue = now - S.lastAnimDraw >= 33;
+      if (animDue) S.lastAnimDraw = now;
+      drawTop(animDue);
+      if (S.tab === 'anim' && animDue) drawAnim();
+      else if (S.tab === 'eq') drawEq();
+      else if (S.tab === 'curve' && S.sim) drawCurve();
+    }
+    state.raf = requestAnimationFrame(frame);
+  }
+
+  setMode('day', true);
+  markFlash();
+  drawDesign();
+  drawResult();
   drawAll(true);
   state.raf = requestAnimationFrame(frame);
 }

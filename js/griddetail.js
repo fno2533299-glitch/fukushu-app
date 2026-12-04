@@ -122,7 +122,7 @@ function outlookBody(g, o, app) {
   if (app) {
     const appId = o.apps?.[0];
     const ap = appId ? g.apps.find((x) => x.id === appId) : null;
-    if (ap?.type === 'factory' && !Gm.gateCheck(learningNow(), ['pf'], true) && !g.loads.some((l) => l.town === ap.town && l.cap)) {
+    if (ap?.type === 'factory' && !Gm.gateCheck(learningNow(), ['pf'], true) && !g.loads.some((l) => l.town === ap.town && Gm.loadHasGoodPf(l))) {
       acts.push({ attr: `data-fixcap="${ap.town}:${ap.id}"`, label: 'この町に進相コンデンサ' });
     }
   }
@@ -331,7 +331,16 @@ export function nodePanel(g, lc, id) {
       ${st && st.d > 1e-6 ? `<p class="small">${townSupplyText(g, id, st)}</p>` : ''}
       ${loads.length || held.length ? outlookHtml(g, lc, id, held, false) : ''}
       ${pend.length ? `<p><button class="btn small" data-goapp="${pend[0].id}">この町の申し込み（${pend.length}件）を見る</button></p>` : ''}
-      ${loads.length ? loads.map((l) => `<p class="spread grow gloadrow"><span>${pic(`load_${l.type}`, 'mini gloadpic')}<span>${Gm.LOADS[l.type].name} ${kw(l.kw)}${Gm.LOADS[l.type].pfFixed ? `（力率 ${l.cap ? Gm.LOADS[l.type].pfFixed : Gm.LOADS[l.type].pf}）` : l.type === 'tram' ? '（直流 600 V・変換所が要る）' : ''}</span></span>${Gm.LOADS[l.type].pfFixed && !l.cap ? `<button class="btn small" data-cap="${l.id}">進相コンデンサ</button>` : ''}</p>`).join('') : '<p class="small">まだありません</p>'}
+      ${loads.length ? loads.map((l) => {
+        const pfOk = Gm.loadHasGoodPf(l);
+        const mTag = l.mach?.modelId ? `・${l.mach.modelId}` : '';
+        const infoTxt = Gm.LOADS[l.type].pfFixed
+          ? `（力率 ${pfOk ? Gm.LOADS[l.type].pfFixed : Gm.LOADS[l.type].pf}${l.mach && !l.mach.auto && l.mach.start === 'inv' ? '・インバータ' : ''}${mTag}）`
+          : l.type === 'tram'
+            ? '（直流 600 V・変換所が要る）'
+            : '';
+        return `<p class="spread grow gloadrow"><span>${pic(`load_${l.type}`, 'mini gloadpic')}<span>${Gm.LOADS[l.type].name} ${kw(l.kw)}${infoTxt}</span></span>${Gm.LOADS[l.type].pfFixed && !pfOk ? `<button class="btn small" data-cap="${l.id}">進相コンデンサ</button>` : ''}</p>`;
+      }).join('') : '<p class="small">まだありません</p>'}
       ${st ? `<p class="small">届いている割合 ${pct(st.r)} ・ 町の信用 ${pct(rep)}${rep < 1 ? '（停電があると下がり、1か月で戻る）' : ''}</p>` : ''}
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
     h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody);

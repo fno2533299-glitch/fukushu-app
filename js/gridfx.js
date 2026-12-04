@@ -14,7 +14,7 @@ import { afterMove, at, bboxOf, drawMap, fitView, VIEW } from './gridmap.js';
 import { enterBuild, goUnit, openSel, sheet, unitButtons } from './gridsel.js';
 import { confOf, openConvBuild, whyActionBtnsHtml, whyActionsOf } from './griddetail.js';
 import { drainMissions, kwh } from './gridpanels.js';
-import { incidentScreen } from './gridquiz.js';
+import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：暗くする → 絵が下から中央へ → 赤い太字「◯◯発生」→ ボタン ----
 // 開いている間に起きたものだけ（閉じていた間の分は前回からの結果と状態の札）。続けて起きたら順に、3つ目からはまとめる。
@@ -149,6 +149,7 @@ const CHIP_ICON = {
   restrict: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l-4-5"/><path d="M15 5h4M17 3v4"/>', // 1.10.0 使用制限
   hzwork: '<path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/><path d="M19 4l3 3-3 3"/>', // 1.10.0 周波数をそろえる工事
   debt: '<path d="M6 4l6 8 6-8M12 12v8M7 13h10M7 17h10"/>', // 1.10.2 借入れ返済中
+  mach: '<path d="M4 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 4v-4H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M8 10h8M8 13h5"/>', // 1.18.0 工場の相談
 };
 function chipIcon(c) {
   const k = c.kind === 'inc' ? Mn.INC_PIC[c.key] : c.kind === 'ev' ? c.key : c.kind;
@@ -172,6 +173,7 @@ function chipTap(c) {
   if (c.kind === 'restrict') return togglePanel('run'); // 1.10.0 使用制限は運転のパネル
   if (c.kind === 'hzwork') return openSel('node', c.node, true); // 1.10.0 周波数をそろえる工事：その地点の詳細
   if (c.kind === 'debt') return togglePanel('manage'); // 1.10.2 借入れの返済中は経営のパネル
+  if (c.kind === 'mach') return openConsultListFromGrid(); // 1.18.0 工場の相談一覧
   if (c.kind !== 'ev') return togglePanel('supply');
   const e = Gm.evOn(G(), c.key);
   if (!e) return;
@@ -559,7 +561,7 @@ export function announceDone(g, before) {
   const rich = !tutOn() && !demoOn() && !still();
   for (const f of done) {
     band(Mn.doneText(g, f));
-    if (f.kind === 'withdraw') continue; // 1.6.4 保留の取り下げ：帯だけ
+    if (f.kind === 'withdraw' || f.kind === 'askExpired') continue; // 1.6.4 保留の取り下げ・1.18.0 相談期限切れ：帯だけ
     if (f.kind === 'line' || f.kind === 'hvdc' || f.kind === 'circ') mark(f.x.id, rich ? 'doneline' : 'glow');
     else if (f.kind === 'opt') mark(f.x.line.id, rich ? 'doneline' : 'glow');
     else if (f.kind === 'hvdcOpt') mark(f.x.hvdc.id, rich ? 'doneline' : 'glow');

@@ -432,6 +432,7 @@ export function underWork(g) {
   for (const k of g.links || []) if (k.readyAt > g.t) s.add(k.id); // 1.15.0 マイクロ波の回線
   if (g.ctrl?.readyAt > g.t) s.add(g.ctrl.id); // 1.15.0 給電指令所の建物
   if (g.ctrl?.doing) s.add(`ctrlst:${g.ctrl.doing.stage}`); // 1.15.0 指令所の段の改造
+  for (const a of g.mach?.asks || []) s.add(`ask:${a.id}`); // 1.18.0 工場の相談（期限切れで帯に出す）
   return s;
 }
 // 前に工事中だったもののうち、完成したもの。[{ kind: 'plant'|'line'|'sub'|'conv'|'fc'|'dualHz'|'opt'|'hvdcOpt'|'circ', x }]
@@ -457,9 +458,10 @@ export function finished(g, before) {
   add('link', g.links || []); // 1.15.0
   if (g.ctrl && before.has(g.ctrl.id) && g.ctrl.readyAt <= g.t) out.push({ kind: 'ctrl', x: g.ctrl });
   for (const k of before) if (k.startsWith('ctrlst:') && g.ctrl && (g.ctrl.stage || 0) >= Number(k.slice(7))) out.push({ kind: 'ctrlStage', x: { stage: Number(k.slice(7)) } });
+  for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {
@@ -791,6 +793,11 @@ export function statusChips(g) {
   }
   if ((g.debt || 0) > 0) out.push({ kind: 'debt', name: '借入れ返済中', left: `残り ${yenText(g.debt)}`, cls: 'c-ev' });
   else if (g.loanUntil > t) out.push({ kind: 'debt', name: '借入れ返済中', left: leftText(g.loanUntil - t), cls: 'c-ev' });
+  const asks = (g.mach?.asks || []).filter((a) => a.until > t);
+  if (asks.length) {
+    const until = Math.min(...asks.map((a) => a.until));
+    out.push({ kind: 'mach', name: `相談 ${asks.length}件`, left: leftText(until - t), cls: 'c-ev' });
+  }
   return out;
 }
 // 続いている出来事で、何が変わっているか（札に短く）。値は grid.js の出来事の効き方に合わせる

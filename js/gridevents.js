@@ -16,6 +16,7 @@ import {
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { updateAutoGamma } from './gridecon.js';
+import { factoryFlickerProb, machAppK } from './gridconsult.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -77,6 +78,7 @@ export function raise(G, lc, key, info = {}) {
       ...incWhy(old.key),
       units: INCIDENTS[old.key].units,
       ...(old.key === 'motor' && old.town ? { motorTown: old.town } : {}),
+      ...((old.key === 'motor' || old.key === 'factoryPf') && old.town ? { consultTown: old.town } : {}),
     });
   }
   return inc;
@@ -276,6 +278,7 @@ export function resolveIncident(G, id, correct) {
     units: INCIDENTS[inc.key].units,
     ok: correct,
     ...(inc.key === 'motor' && inc.town ? { motorTown: inc.town } : {}),
+    ...((inc.key === 'motor' || inc.key === 'factoryPf') && inc.town ? { consultTown: inc.town } : {}),
   });
   return text;
 }
@@ -505,7 +508,7 @@ export function daily(G, lc) {
     const app = { id: `A${G.nextId++}`, town, type, kw: Math.max(1, r), at: t, ...(tramHist != null ? { tramHist } : {}) };
     G.apps.push(app);
     G.acc.apps++;
-    if (type === 'factory') raise(G, lc, 'factoryPf', { what: `${nodeOf(G, town).name}の工場（${fmtKw(app.kw)}、力率 0.75）から申し込みが来た。`, cool: 24 * 30 });
+    if (type === 'factory') raise(G, lc, 'factoryPf', { town, what: `${nodeOf(G, town).name}の工場（${fmtKw(app.kw)}、力率 0.75）から申し込みが来た。`, cool: 24 * 30 });
     if (type === 'cool' && !G.coolFact) {
       G.coolFact = t;
       addReport(G, {
@@ -528,8 +531,10 @@ export function daily(G, lc) {
     const pair = G.subs.filter((x) => x.town === sub.town && x.readyAt <= t).length >= 2;
     if (roll(0.02)) raise(G, lc, pair && roll(0.5) ? 'trShare' : 'trLoss', { sub: sub.id, what: `${nodeOf(G, sub.town).name}の変電所から報告が来た。`, cool: month });
   }
-  const fac = G.loads.find((l) => l.type === 'factory' && G.loads.some((o) => o.town === l.town && o.type !== 'factory'));
-  if (fac && roll(0.02)) raise(G, lc, 'motor', { town: fac.town, what: `${nodeOf(G, fac.town).name}で、工場のモータが回り始めるたびに電灯がちらつく。`, cool: month });
+  const facs = G.loads.filter((l) => l.type === 'factory' && G.loads.some((o) => o.town === l.town && o.type !== 'factory'));
+  const fac = facs.length > 1 ? facs[Math.floor(rnd(G) * facs.length)] : facs[0];
+  const mp = fac ? factoryFlickerProb(fac) : 0;
+  if (fac && mp > 0 && roll(mp)) raise(G, lc, 'motor', { town: fac.town, loadId: fac.id, what: `${nodeOf(G, fac.town).name}で、工場のモータが回り始めるたびに電灯がちらつく。`, cool: month });
   // 1.10.4 E4b〜：電鉄の需要があり変換所が動いている町で、まれに架線の短絡と火災（桜木町事故の枠）
   if (G.era >= 5) {
     const tramTowns = [...new Set(G.loads.filter((l) => l.type === 'tram').map((l) => l.town))].filter((tid) => convCapAt(G, tid, t) > 0 && !((G.tramDown?.[tid] || 0) > t));
@@ -563,9 +568,10 @@ export const appCap = (G) => APP_CAP[Math.min(Math.max(G.era || 1, 1), APP_CAP.l
 // 申し込みの届きやすさ。古い島：中央の町が2倍。日本列島（1.6.0）：町の大きさ（大・中・小）で 3:2:1、
 // まだ線も需要もない町は 0.3 倍（町が多いので、遠い町の申し込みばかりで保留が埋まらないように）
 export function appWeight(G, n) {
-  if (!isJapan(G)) return (n.id === 'T1' ? 2 : 1) * investK(G, n.id, INVEST_APP);
+  const mk = machAppK(G, n.id);
+  if (!isJapan(G)) return (n.id === 'T1' ? 2 : 1) * investK(G, n.id, INVEST_APP) * mk;
   const reached = n.id === startId(G) || G.loads.some((l) => l.town === n.id) || G.lines.some((l) => l.a === n.id || l.b === n.id);
-  return (n.size || 1) * (reached ? 1 : 0.3) * investK(G, n.id, INVEST_APP);
+  return (n.size || 1) * (reached ? 1 : 0.3) * investK(G, n.id, INVEST_APP) * mk;
 }
 // 1.10.3 1年のまとめ（年の変わり目のスナップショットと次の1年のねらい）
 export function buildYearSummary(G, y, prevY = null) {
