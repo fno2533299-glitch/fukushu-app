@@ -28,6 +28,7 @@ export function leaveGrid() {
   U.inGrid = false;
   U.townView = null;
   AL.queue = [];
+  document.querySelector('.gmach')?.dispatchEvent(new CustomEvent('gmach:close'));
   // 1.7.3：地図の canvas のメモリを手放す。別の画面に入れ替わってから（保存を待つ間に地図が消えて見えないように）
   const cv = U.liveCv;
   U.liveCv = null;
@@ -465,12 +466,13 @@ function flyYen(g, townId, to) {
 // テーマがシンプルでも出す（何をしたかの情報なので）。演出ありでは光と短い音を足す
 const ACTQ = [];
 let actBusy = false;
-export function act(kind, x) {
+let bandTimer = 0;
+export function act(kind, x, action = null) {
   const text = Mn.actText(G(), kind, x);
-  if (text) band(text);
+  if (text) band(text, action);
 }
-export function band(text) {
-  ACTQ.push(text);
+export function band(text, action = null) {
+  ACTQ.push({ text, action });
   if (ACTQ.length > 6) ACTQ.splice(0, ACTQ.length - 6);
   if (!actBusy) nextBand();
 }
@@ -479,9 +481,11 @@ function bandTop() {
   return els.length ? Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 6 : 8;
 }
 function nextBand() {
-  const text = ACTQ.shift();
-  if (!text) return (actBusy = false);
+  const item = ACTQ.shift();
+  if (!item) return (actBusy = false);
+  const { text, action } = item;
   actBusy = true;
+  clearTimeout(bandTimer);
   let el = document.querySelector('.gact');
   if (!el) {
     el = document.createElement('div');
@@ -491,13 +495,25 @@ function nextBand() {
     document.body.append(el);
   }
   el.style.top = `${Math.round(bandTop())}px`;
-  el.textContent = text;
+  el.classList.toggle('hasact', !!action);
+  if (action) {
+    el.innerHTML = `<span class="gacttx">${A.esc(text)}</span><button type="button" class="btn small" data-bandact>${A.esc(action.label)}</button>`;
+    el.querySelector('[data-bandact]').onclick = () => {
+      clearTimeout(bandTimer);
+      el.classList.remove('show');
+      setTimeout(nextBand, 240);
+      action.onClick?.();
+    };
+  } else {
+    el.textContent = text;
+  }
   el.classList.toggle('fx', !!A.fx());
   void el.offsetWidth; // 出すたびに動きをやり直す
   el.classList.add('show');
   if (A.fx()) A.playNotes([[784, 0], [1046.5, 0.07]]);
-  const ms = Math.min(3200, 2000 + text.length * 25);
-  setTimeout(() => {
+  const baseMs = Math.min(3200, 2000 + text.length * 25);
+  const ms = action ? Math.max(6000, baseMs) : baseMs;
+  bandTimer = setTimeout(() => {
     el.classList.remove('show');
     setTimeout(nextBand, 240);
   }, ms);

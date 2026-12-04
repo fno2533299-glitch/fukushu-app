@@ -1309,6 +1309,44 @@ function questionScreen() {
   );
 }
 
+// 1.17.0 誘導電動機の拡大図（解説画面からの入口）
+const MOTOR_EXPLAIN_UNITS = [
+  'denken3-kikai-U02',
+  'denken2-kikai-U02',
+  'machinery-2-U04',
+  'machinery-2-U06',
+  'machinery-2-U07',
+  'machinery-2-U08',
+];
+function isMotorQuestion(q) {
+  const units = [q?.unitId, ...(q?.subUnitIds || [])];
+  return units.some((u) => MOTOR_EXPLAIN_UNITS.includes(u));
+}
+function motorExplainBtnHtml(q) {
+  return isMotorQuestion(q)
+    ? '<button class="btn sumbtn wide" data-openmotor>電動機を動かして見る<small>誘導電動機の拡大図・試験台</small></button>'
+    : '';
+}
+function motorUnitButtonsHtml(units) {
+  const has = new Set(L.activeQuestions(S.data).map((x) => x.unitId));
+  const list = [...new Set(units)].filter((u) => has.has(u));
+  if (!list.length) return '';
+  return `<p class="gunits">${list.map((u) => `<button class="btn small" data-unitgo="${esc(u)}">${esc(subjectOf(unitSubjectId(u))?.name || '')}「${esc(shortName(unitName(u)))}」を解く</button>`).join('')}</p>`;
+}
+function bindMotorExplain() {
+  on('[data-openmotor]', 'click', async () => {
+    const M = await import('./gridmach.js');
+    const tid = M.pickFactoryTown(S.grid);
+    M.openMotorSheet({
+      grid: S.grid,
+      townId: tid,
+      startMode: 'now',
+      unitButtonsHtml: motorUnitButtonsHtml(M.SHEET_UNITS),
+      onGoUnit: (u) => startUnit(unitSubjectId(u), u),
+    });
+  });
+}
+
 // 1.9.0：出題中に「まとめを見る」。開いた問題は、答えたあと「わからない」と同じ扱いで記録する（cur.peeked）
 function peekHtml(cur) {
   if (!L.summaryOfQuestion(S.data, cur.q)) return '';
@@ -1404,6 +1442,7 @@ function answerScreen() {
     ${cur.assist ? `<section class="card"><h2>今回の小問</h2>${stackHtml(cur)}</section>` : ''}
     <section class="card expl"><h2>解説</h2><p>${rich(q.explanation, { order })}</p></section>
     ${sum ? `<button class="btn sumbtn wide" data-sum>まとめを見る<small>${esc(shortName(unitName(sum.unitId)))}</small></button>` : ''}
+    ${motorExplainBtnHtml(q)}
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
     <details class="stem-again"><summary>問題文${q.figure ? 'と図' : ''}を見る</summary>${figureHtml(q)}<div class="stem">${rich(q.stem, { order })}</div></details>
     ${tile ? `<div class="unitnow">${unitTile(q.unitId, tile.before, { sub: subjectOf(q.subjectId)?.name, label: unitNowLabel(tile.before), cls: 'mini' })}</div>` : ''}
@@ -1434,6 +1473,7 @@ function answerScreen() {
       on('[data-end]', 'click', () => endSession());
       on('[data-report]', 'click', () => reportDialog(q));
       on('[data-sum]', 'click', () => summaryScreen(sum.unitId, { via: 'link', q }));
+      bindMotorExplain();
     },
   );
 }
@@ -1731,6 +1771,7 @@ function readScreen() {
     </div>
     ${modelHtml(q)}
     <section class="card expl"><h2>解説</h2><p>${rich(q.explanation, { order })}</p></section>
+    ${motorExplainBtnHtml(q)}
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
     <section class="info">
       <p><b>${esc(q.title)}</b></p>
@@ -1748,6 +1789,7 @@ function readScreen() {
       on('[data-next]', 'click', nextReading);
       on('[data-end]', 'click', home);
       on('[data-report]', 'click', () => reportDialog(q));
+      bindMotorExplain();
     },
   );
 }

@@ -19,6 +19,7 @@
   /* 定着の濃淡（1色の段階）と知識マップの地図 */
   --m1: #e4ecfb; --m2: #b9cdf4; --m3: #6f97e8; --m4: #2f5fc4; --m-on-dark: #ffffff;
   --sea: #edf2f7; --land: #fbfaf6; --coast: #d6d2c6;
+  --mpa: #c8372d; --mpb: #1e8a4c; --mpc: #2f6fdf; --mrotor: #8a6d3b; --mfield: #b0472c; --mchip: #eef1f6; --mflash: #fbf0d6; --mlampon: #ffd36b; --mlampoff: #6b7078;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -41,6 +42,7 @@
     --lv3: #f08a6c;
     --m1: #26324a; --m2: #2f4775; --m3: #3f66b5; --m4: #6f9cf2; --m-on-dark: #10131a;
     --sea: #1d2128; --land: #2b2f35; --coast: #444951;
+    --mpa: #f07a70; --mpb: #5cc98a; --mpc: #7aa6f5; --mrotor: #c9a46a; --mfield: #f08a6c; --mchip: #2e333b; --mflash: #4a3d1e; --mlampon: #ffd36b; --mlampoff: #505660;
   }
 }
 
@@ -913,6 +915,8 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 /* ---- 1.5.2 したことの表示：上の帯のすぐ下（中央）の短い帯・コインの減り・地図の上の印 ---- */
 .gact { position: fixed; left: 50%; z-index: 45; width: max-content; max-width: min(92vw, 560px); transform: translate(-50%, -6px); opacity: 0; pointer-events: none; padding: 8px 14px; border-radius: 12px; background: var(--text); color: var(--bg); font-size: 0.86rem; font-weight: 600; line-height: 1.5; text-align: center; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); transition: opacity .2s, transform .2s; }
 .gact.show { opacity: .96; transform: translate(-50%, 0); }
+.gact.hasact { pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.gact.hasact .btn { margin: 0; min-height: 34px; padding: 4px 10px; font-size: 0.8rem; background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
 [data-theme=fx] .gact.fx { box-shadow: 0 0 0 2px var(--spark), 0 0 22px 4px var(--spark-glow); }
 .gcoinfx { position: fixed; z-index: 46; pointer-events: none; font-size: 0.8rem; font-weight: 800; color: var(--ng); font-variant-numeric: tabular-nums; animation: gcoinup 1.4s ease-out forwards; }
 @keyframes gcoinup { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
@@ -1652,3 +1656,54 @@ details.imp-row > summary { cursor: pointer; }
 .guccell.short { box-shadow: 0 0 0 1.5px var(--ng) inset; }
 .gucbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gucbtns .btn { flex: 1 1 auto; min-height: 44px; margin: 0; }
+
+/* 1.17.0 機器の拡大図（誘導電動機と試験台） */
+.goverlay.gmach { z-index: 60; padding: 0; background: var(--bg); align-items: stretch; justify-content: flex-start; }
+.gm-wrap { width: 100%; max-width: 480px; height: 100%; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); }
+.gm-head { flex: none; display: flex; align-items: center; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: var(--card); border-bottom: 1px solid var(--line); }
+.gm-back { flex: none; padding: 6px 4px; min-height: 40px; white-space: nowrap; }
+.gm-title { min-width: 0; display: flex; flex-direction: column; }
+.gm-title b { font-size: 0.96rem; line-height: 1.25; }
+.gm-title small { font-size: 0.72rem; color: var(--muted); line-height: 1.3; }
+.gm-top { flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.gm-mini { width: 96px; height: 96px; display: block; }
+.gm-topr { min-width: 0; }
+.gm-vals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.gm-st { grid-column: 1 / 4; margin: 0; font-size: 0.72rem; color: var(--muted); line-height: 1.3; }
+.gm-v { background: var(--mchip); border-radius: 8px; padding: 3px 5px; font-size: 0.68rem; line-height: 1.25; transition: background .4s; min-width: 0; }
+.gm-v.flash { background: var(--mflash); outline: 2px solid var(--idk); }
+.gm-v span { display: block; color: var(--muted); }
+.gm-v b { font-size: 0.96rem; font-variant-numeric: tabular-nums; }
+.gm-v i { font-style: normal; color: var(--muted); margin-left: 2px; font-size: 0.65rem; }
+.gm-v.sm b { font-size: 0.84rem; }
+.gm-v.wide { grid-column: 1 / 4; }
+.gm-more { float: right; margin: 2px 0 0; padding: 2px 4px; min-height: 30px; font-size: 0.76rem; }
+.gm-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px 12px 8px; }
+.gm-tabs { display: flex; gap: 4px; margin: 0; }
+.gm-tabs button { flex: 1; font: inherit; font-size: 0.84rem; min-height: 36px; border: 1px solid var(--line); border-bottom: none; border-radius: 10px 10px 0 0; background: var(--mchip); color: var(--text); }
+.gm-tabs button.on { background: var(--card); font-weight: 700; }
+.gm-pane { background: var(--card); border: 1px solid var(--line); border-top: none; border-radius: 0 0 12px 12px; padding: 6px 10px 8px; }
+.gm-pane[hidden] { display: none; }
+.gm-svg { display: block; width: 100%; height: auto; }
+.gm-svg .txt { fill: var(--text); font-size: 11px; font-family: inherit; }
+.gm-svg .mut { fill: var(--muted); font-size: 10px; font-family: inherit; }
+.gm-lamp { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; font-size: 0.76rem; line-height: 1.35; }
+.gm-lamp svg { width: 20px; height: 20px; flex: none; }
+.gm-lbl { font-size: 0.74rem; color: var(--muted); margin: 4px 0 2px; }
+.gm-bar { display: flex; height: 16px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); margin: 6px 0 4px; }
+.gm-bar i { display: block; height: 100%; }
+.gm-leg { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.74rem; line-height: 1.4; }
+.gm-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+.gm-note { font-size: 0.74rem; color: var(--muted); margin: 5px 0 0; line-height: 1.4; }
+.gm-units { margin-top: 8px; }
+.gm-barbot { flex: none; background: var(--card); border-top: 1px solid var(--line); padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); }
+.gm-bench { margin: 0 0 6px; }
+.gm-bench[hidden] { display: none; }
+.gm-bench input { width: 100%; min-height: 32px; margin: 2px 0; accent-color: var(--primary); }
+.gm-slab { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.76rem; gap: 6px; }
+.gm-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gm-row2 .btn { margin: 0; min-height: 38px; font-size: 0.8rem; }
+.gm-seg { display: flex; gap: 4px; }
+.gm-seg button { flex: 1 1 0; font: inherit; font-size: 0.86rem; font-weight: 600; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
+.gm-seg button.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+@media (prefers-reduced-motion: reduce) { .gm-v { transition: none; } }

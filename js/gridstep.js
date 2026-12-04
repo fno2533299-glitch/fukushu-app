@@ -455,7 +455,13 @@ export function expireIncidents(G) {
   for (const inc of [...G.incidents]) {
     if (inc.deadline > G.t) continue;
     G.incidents.splice(G.incidents.indexOf(inc), 1);
-    addReport(G, { title: INCIDENTS[inc.key].title, what: `${inc.what || ''}ゲームの1日のあいだ対処せず、標準の被害で片づいた。`, ...incWhy(inc.key), units: INCIDENTS[inc.key].units });
+    addReport(G, {
+      title: INCIDENTS[inc.key].title,
+      what: `${inc.what || ''}ゲームの1日のあいだ対処せず、標準の被害で片づいた。`,
+      ...incWhy(inc.key),
+      units: INCIDENTS[inc.key].units,
+      ...(inc.key === 'motor' && inc.town ? { motorTown: inc.town } : {}),
+    });
   }
 }
 export function catchUp(G, lc, nowMs) {

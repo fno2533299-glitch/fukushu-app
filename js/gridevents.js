@@ -71,7 +71,13 @@ export function raise(G, lc, key, info = {}) {
   G.incidents.push(inc);
   while (G.incidents.length > MAX_INCIDENTS) {
     const old = G.incidents.shift(); // 古いものは標準の被害で片づける
-    addReport(G, { title: INCIDENTS[old.key].title, what: `${old.what || ''}対処しないまま、標準の被害で片づいた。`, ...incWhy(old.key), units: INCIDENTS[old.key].units });
+    addReport(G, {
+      title: INCIDENTS[old.key].title,
+      what: `${old.what || ''}対処しないまま、標準の被害で片づいた。`,
+      ...incWhy(old.key),
+      units: INCIDENTS[old.key].units,
+      ...(old.key === 'motor' && old.town ? { motorTown: old.town } : {}),
+    });
   }
   return inc;
 }
@@ -263,7 +269,14 @@ export function resolveIncident(G, id, correct) {
   }
   G.yr.incTotal = (G.yr.incTotal || 0) + 1;
   if (correct) G.yr.incOk = (G.yr.incOk || 0) + 1;
-  addReport(G, { title: INCIDENTS[inc.key].title, what: `${inc.what || ''}${correct ? '【正しく対処】' : '【対処を誤った】'}${text}`, ...incWhy(inc.key), units: INCIDENTS[inc.key].units, ok: correct });
+  addReport(G, {
+    title: INCIDENTS[inc.key].title,
+    what: `${inc.what || ''}${correct ? '【正しく対処】' : '【対処を誤った】'}${text}`,
+    ...incWhy(inc.key),
+    units: INCIDENTS[inc.key].units,
+    ok: correct,
+    ...(inc.key === 'motor' && inc.town ? { motorTown: inc.town } : {}),
+  });
   return text;
 }
 

@@ -16,7 +16,13 @@ export function settleIncident(G, id) {
   const i = G.incidents.findIndex((x) => x.id === id);
   if (i < 0) return false;
   const [inc] = G.incidents.splice(i, 1);
-  Gm.addReport(G, { title: Gm.INCIDENTS[inc.key].title, what: `${inc.what || ''}標準の被害で片づいた（デモ）。`, ...Gm.incWhy(inc.key), units: Gm.INCIDENTS[inc.key].units });
+  Gm.addReport(G, {
+    title: Gm.INCIDENTS[inc.key].title,
+    what: `${inc.what || ''}標準の被害で片づいた（デモ）。`,
+    ...Gm.incWhy(inc.key),
+    units: Gm.INCIDENTS[inc.key].units,
+    ...(inc.key === 'motor' && inc.town ? { motorTown: inc.town } : {}),
+  });
   return true;
 }
 export const SPEEDS = [0, 1, 10, 100]; // 一時停止・×1・×10・×100

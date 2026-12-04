@@ -10,6 +10,17 @@ import { A, bindDevBand, demoNoQuestion, DEV, devBand, G, learningNow, live, onG
 import { act, announceDone, band } from './gridfx.js';
 import { goUnit, sheet, unitButtons } from './gridsel.js';
 
+export async function openMotorFromGrid(townId, startMode = 'now') {
+  const M = await import('./gridmach.js');
+  M.openMotorSheet({
+    grid: G(),
+    townId,
+    startMode,
+    unitButtonsHtml: unitButtons(M.SHEET_UNITS),
+    onGoUnit: goUnit,
+  });
+}
+
 let gridSession = null; // 事故の問題の回答をまとめるセッション（mode「系統」）
 // ---- 事故の問題：選択肢4つ。「わからない」は出さない。回答は回答記録（mode「系統」のセッション）に入れる。開発者モードでは残さない ----
 export function incidentScreen(id) {
@@ -74,11 +85,13 @@ async function answerIncident(inc, q, order, choiceId) {
   const repairDiff = (inc.cost || 0) + (g.acc.repair - repair0);
   const fxLine = incidentEffectLine(repairDiff, Gm.incidentDownHours(g, inc));
   if (correct && A.fx()) A.playNotes([[880, 0], [1318.5, 0.08]]);
+  const motorBtn = inc.key === 'motor' && inc.town ? '<p><button class="btn small primary" data-gomotor>拡大図で見る</button></p>' : '';
+  const motorAct = inc.key === 'motor' && inc.town ? { label: '拡大図で見る', onClick: () => openMotorFromGrid(inc.town, 'start') } : null;
   A.show(
     `<header class="top"><h1>事故の対処</h1></header>
     ${devBand()}
     <div class="verdict ${correct ? 'ok' : 'ng'}">${correct ? '正しく対処した' : '対処を誤った'}</div>
-    <section class="card geffect"><p>${A.esc(text || '')}</p>${fxLine ? `<p class="small">${A.esc(fxLine)}</p>` : ''}${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}</section>
+    <section class="card geffect"><p>${A.esc(text || '')}</p>${fxLine ? `<p class="small">${A.esc(fxLine)}</p>` : ''}${DEV.on ? `<p class="small">${DEV.tut ? '練習の東京' : DEV.demo ? 'デモ' : '開発者モード'}：回答記録には残りません</p>` : correct ? '<p class="small">コイン +100（同じ問題は1日1回まで）</p>' : ''}${motorBtn}</section>
     <div class="choices done">
       ${order.map((c, i) => `<div class="choice ${c.choiceId === q.correctChoiceId ? `correct${correct ? ' flash' : ''}` : c.choiceId === choiceId ? 'wrong' : ''}"><span class="mark">${'ABCD'[i]}</span><span>${A.rich(c.text)}</span></div>`).join('')}
     </div>
@@ -90,10 +103,11 @@ async function answerIncident(inc, q, order, choiceId) {
     () => {
       bindDevBand();
       A.on('[data-report]', 'click', () => A.reportDialog(q));
+      A.on('[data-gomotor]', 'click', () => openMotorFromGrid(inc.town, 'start'));
       A.on('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       A.on('[data-next]', 'click', async () => {
         await screen(g.incidents.length ? 'list' : null);
-        act('incident', { title: Gm.INCIDENTS[inc.key].title, correct, text: fxLine });
+        act('incident', { title: Gm.INCIDENTS[inc.key].title, correct, text: fxLine }, motorAct);
         tutEv('inc:back');
       });
     },

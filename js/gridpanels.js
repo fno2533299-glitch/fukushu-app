@@ -18,7 +18,7 @@ import {
 } from './gridfx.js';
 import { drawDetail, goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, sheet, stateOf, unitButtons } from './gridsel.js';
 import { outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
-import { incidentScreen, startTutorial, tutEv } from './gridquiz.js';
+import { incidentScreen, openMotorFromGrid, startTutorial, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
@@ -446,7 +446,7 @@ export function listPanel(g, lc) {
   }).join('');
   const reports = g.reports
     .slice(0, 15)
-    .map((r) => `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`)
+    .map((r) => `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${r.motorTown ? `<p><button class="btn small primary" data-gomotor="${A.esc(r.motorTown)}">拡大図で見る</button></p>` : ''}${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`)
     .join('');
   return {
     title: '一覧',
@@ -483,6 +483,7 @@ export function listPanel(g, lc) {
       onAll('[data-gonode]', 'click', (e) => (setPanel(null), openSel('node', e.currentTarget.dataset.gonode, true)));
       onAll('[data-goline]', 'click', (e) => (setPanel(null), openSel('line', e.currentTarget.dataset.goline, true)));
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
+      onAll('[data-gomotor]', 'click', (e) => openMotorFromGrid(e.currentTarget.dataset.gomotor, 'start'));
       onAll('[data-gosupply]', 'click', () => setPanel('supply'));
     },
   };
