@@ -356,6 +356,159 @@ function eqCircuitParts({ r, m, s, nowSec }) {
   return { svg, barHtml, legHtml };
 }
 
+const V3_FALLBACK_MSG = '3D を表示できない（この端末では WebGL が使えない）';
+
+function v3BoxHtml({ attr = 'data-gc', extraCls = '', withDetails = true, partsAttr = null } = {}) {
+  const pAttr = partsAttr || `${attr}="v3parts"`;
+  const box = `<div class="gc-v3box${extraCls ? ` ${extraCls}` : ''}" ${attr}="v3box">
+    <div class="gc-v3tools">
+      <button type="button" data-v3act="in" title="拡大" aria-label="3D を拡大">＋</button>
+      <button type="button" data-v3act="out" title="縮小" aria-label="3D を縮小">－</button>
+      <button type="button" data-v3act="exp" title="分解・組立" aria-label="分解と組立を切り替える">⇔</button>
+      <button type="button" data-v3act="rst" title="組み立て直す" aria-label="組み立て直す">↺</button>
+    </div>
+    <div class="gc-v3new" ${attr}="v3new" hidden></div>
+  </div>`;
+  return withDetails ? `${box}\n  <details class="gc-det gc-v3parts"><summary>部品の名前（3D）</summary><div ${pAttr}></div></details>` : box;
+}
+
+function mount3dPanel({ box, partsEl, newEl, getDesign, getRpm, getColor, isAlive }) {
+  if (!box) return null;
+  let ctrl = null;
+  let exploded = false;
+  const showErr = () => {
+    if (!isAlive() || !box.isConnected) return;
+    if (!box.querySelector('.gc-no3d')) {
+      const p = document.createElement('p');
+      p.className = 'gc-no3d';
+      p.textContent = V3_FALLBACK_MSG;
+      box.prepend(p);
+    }
+  };
+  box.querySelectorAll('[data-v3act]').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (!ctrl?.ok) return;
+      const act = b.dataset.v3act;
+      if (act === 'in') ctrl.zoom(0.8);
+      else if (act === 'out') ctrl.zoom(1.25);
+      else if (act === 'exp') {
+        exploded = ctrl.toggleExplode();
+        b.classList.toggle('on', exploded);
+      } else if (act === 'rst') {
+        ctrl.resetView();
+        ctrl.rebuild(true);
+      }
+    }),
+  );
+  const ready = import('./gridmach3d.js')
+    .then((M3) => {
+      if (!isAlive() || !box.isConnected) return null;
+      return M3.mountMotor3D({ box, partsEl, newEl, getDesign, getRpm, getColor });
+    })
+    .then((h) => {
+      if (!isAlive() || !box.isConnected) {
+        h?.dispose?.();
+        return null;
+      }
+      ctrl = h;
+      if (!ctrl || !ctrl.ok) showErr();
+      return ctrl;
+    })
+    .catch(() => {
+      showErr();
+      return null;
+    });
+  return {
+    ready,
+    render: (now) => ctrl?.ok && ctrl.render(now),
+    rebuild: (first = false) => ctrl?.ok && ctrl.rebuild(first),
+    dispose: () => {
+      ctrl?.dispose?.();
+      ctrl = null;
+    },
+  };
+}
+
+function renderModelsTableHtml(grid, { fNet = 50, townId = null, reverse = false, interactiveLoad = false, showStandardCol = true } = {}) {
+  const raw = grid?.mach?.models || [];
+  const models = reverse ? [...raw].reverse() : [...raw];
+  const usage = Gm.machUsageCounts(grid);
+  const stdId = grid?.mach?.standard || null;
+  const stdWhy = Gm.standardModelWhy(grid, townId);
+  if (!models.length) {
+    return `${stdWhy ? `<p class="gc-warn">${esc(stdWhy)}</p>` : ''}<p class="small">まだありません（設計画面の「型番として残す」で 20 個まで残せます）。</p>`;
+  }
+  const passSame = models.filter((x) => x.pass && (x.fNet || 50) === fNet);
+  const passAll = passSame.length ? passSame : models.filter((x) => x.pass);
+  const base = passAll.length ? passAll.reduce((a, x) => (x.cost < a.cost ? x : a), passAll[0]) : null;
+  const rows = models
+    .map((x) => {
+      let pay = '—';
+      if (x.pass && base && x.id !== base.id && x.yenDay != null && base.yenDay != null && x.yenDay < base.yenDay) {
+        pay = `${Math.ceil((x.cost - base.cost) / (base.yenDay - x.yenDay))} 日`;
+      } else if (x === base) pay = '基準';
+      const used = usage.byModel[x.id] || 0;
+      const isStd = stdId === x.id;
+      return `<tr class="${x.delivered || isStd ? 'adopt' : ''}"${interactiveLoad ? ` data-gcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}${x.fNet && x.fNet !== fNet ? ` <small>${x.fNet}Hz</small>` : ''}</td><td>${x.pass ? '○' : '×'}</td><td class="num">${used} 件</td><td class="num">${fmtYen(x.cost)}</td><td class="num">${x.yenDay == null ? '—' : fmtYen(x.yenDay)}</td><td class="num">${pay}</td>${showStandardCol ? `<td><button type="button" class="btn small gc-stdbtn${isStd ? ' on' : ''}" data-gcstd="${esc(x.id)}" aria-pressed="${isStd}">${isStd ? '標準中' : '標準にする'}</button></td>` : ''}</tr>`;
+    })
+    .join('');
+  return `${stdWhy ? `<p class="gc-warn">${esc(stdWhy)}</p>` : ''}
+    <div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>設備費</th><th>電気代/日</th><th>元が取れる</th>${showStandardCol ? '<th>標準</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note gc-lifenote">寿命の目安：実際は 15 年（日本電機工業会）。ゲームでは 5 年（4〜6 年で入れ替え）。自動では 15 年分の総費用が一番安い型番を選びます。</p>`;
+}
+
+function townFactories(g, townId) {
+  return (g?.loads || []).filter((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
+}
+
+function motorSpecForFactory(ld, fNet, h, tauLBase = MOTOR_BASE.tauBase) {
+  if (ld?.mach && !ld.mach.auto) {
+    const d = { P: ld.mach.P || 4, start: ld.mach.start || 'dol', cond: ld.mach.cond || 'cu', size: ld.mach.size || 's55' };
+    const m = Gm.machParams(d);
+    const isDay = h == null ? true : 8 <= h && h <= 19;
+    if (d.start === 'inv') {
+      const dayS = Gm.machEq(m, fNet, d.P, 1, fNet);
+      const nightPt = !isDay ? Gm.machNightPoint(m, d, fNet) : null;
+      const eqS = isDay ? dayS : nightPt?.s ?? dayS;
+      const eqF = isDay ? fNet : nightPt?.f ?? fNet;
+      const R = Gm.pumpReq(fNet);
+      const nEst = eqS == null ? R.nr : ((120 * eqF) / d.P) * (1 - eqS);
+      return {
+        custom: true,
+        ld,
+        modelId: ld.mach.modelId || Gm.machModelId(d),
+        d,
+        m,
+        P: d.P,
+        isDay,
+        eqS,
+        eqF,
+        thr: 1,
+        tauL: Gm.pumpTau(nEst, 1, fNet),
+        pumpLoad: true,
+      };
+    }
+    const eqS = eq(m, fNet, d.P, tauLBase) ?? eqStable(m, fNet, d.P, tauLBase);
+    return {
+      custom: true,
+      ld,
+      modelId: ld.mach.modelId || Gm.machModelId(d),
+      d,
+      m,
+      P: d.P,
+      isDay,
+      eqS,
+      eqF: fNet,
+      thr: 1,
+      tauL: tauLBase,
+      pumpLoad: false,
+    };
+  }
+  const d = { P: 4, start: 'dol', cond: 'cu', size: 's55' };
+  const m = MOTOR_BASE;
+  return { custom: false, ld: ld || null, modelId: '標準品', d, m, P: m.P, isDay: true, eqS: null, eqF: fNet, thr: 1, tauL: tauLBase, pumpLoad: false };
+}
+
 let activeSheet = null;
 
 export function closeMotorSheet() {
@@ -373,16 +526,28 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
   closeMotorSheet();
   const ctx = townId ? townMotorContext(grid, townId) : sampleMotorContext();
   const ask = grid && townId && onOpenConsult ? Gm.askForTown(grid, townId) : null;
-  const m = MOTOR_BASE;
-  const P = m.P;
+  const facs = townId ? townFactories(grid, townId) : [];
   const f = ctx.f;
-  const eqS = eq(m, f, P, ctx.tauL) ?? eqStable(m, f, P, ctx.tauL);
 
+  function makeSpec(idx) {
+    const ld = facs[idx] || null;
+    const sp = motorSpecForFactory(ld, f, ctx.h, ctx.tauL);
+    if (!sp.custom) {
+      sp.eqS = eq(sp.m, f, sp.P, ctx.tauL) ?? eqStable(sp.m, f, sp.P, ctx.tauL);
+    }
+    return sp;
+  }
+
+  const sp0 = makeSpec(0);
   const S = {
+    facIdx: 0,
+    sp: sp0,
     mode: startMode === 'start' ? 'start' : startMode === 'bench' ? 'bench' : 'now',
     tab: 'anim',
-    s: eqS ?? 1,
-    benchS: eqS ?? 0.04,
+    s: sp0.eqS ?? 1,
+    f: sp0.eqF ?? f,
+    kY: 1,
+    benchS: sp0.eqS ?? 0.04,
     more: false,
     sim: null,
     trace: [],
@@ -398,8 +563,8 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   const title = ctx.sample ? '誘導電動機（見本）' : `誘導電動機（${ctx.townName}の工場）`;
   const lead = ctx.sample
-    ? `見本の電動機（三相 ${m.Vl} V・${f} Hz・${P} 極・定格 ${m.ratedKw} kW・負荷 ${Math.round(ctx.loadFactor * 100)}%）`
-    : `この町の工場の需要 ${Gm.fmtKw(ctx.factoryKw)} ＝ この電動機 約 ${ctx.unitsCount.toLocaleString('ja-JP')} 台分（三相 ${m.Vl} V・${f} Hz・${P} 極）`;
+    ? `見本の電動機（三相 ${MOTOR_BASE.Vl} V・${f} Hz・${sp0.P} 極・定格 ${MOTOR_BASE.ratedKw} kW・負荷 ${Math.round(ctx.loadFactor * 100)}%）`
+    : `この町の工場の需要 ${Gm.fmtKw(ctx.factoryKw)} ＝ この電動機 約 ${ctx.unitsCount.toLocaleString('ja-JP')} 台分（三相 ${MOTOR_BASE.Vl} V・${f} Hz・${sp0.P} 極）`;
 
   const ov = document.createElement('div');
   ov.className = 'goverlay gmach';
@@ -409,7 +574,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>${esc(title)}</b><small>${esc(lead)}</small></div>
+      <div class="gm-title"><b>${esc(title)}</b><small data-gm="lead">${esc(lead)}</small></div>
       ${ask ? `<button class="btn small primary gm-hbtn" type="button" data-gmconsult="${esc(ask.id)}">相談</button>` : ''}
     </header>
     <div class="gm-top">
@@ -420,10 +585,12 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
       </div>
     </div>
     <div class="gm-body">
+      <div class="gm-facpick" data-gm="facPick" hidden></div>
       <div class="gm-tabs" role="tablist">
         <button type="button" role="tab" data-gmtab="anim" class="on" aria-selected="true">動き</button>
         <button type="button" role="tab" data-gmtab="eq" aria-selected="false">等価回路</button>
         <button type="button" role="tab" data-gmtab="curve" aria-selected="false">特性</button>
+        <button type="button" role="tab" data-gmtab="v3" aria-selected="false">3D</button>
       </div>
       <section class="gm-pane" data-gmpane="anim">
         <svg class="gm-svg" data-gm="animSvg" viewBox="0 0 340 228" role="img" aria-label="三相巻線と回転磁界、かご形回転子"></svg>
@@ -441,6 +608,9 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
         <svg class="gm-svg" data-gm="cSvg" viewBox="0 0 340 206" role="img" aria-label="トルクと回転数の特性"></svg>
         <div class="gm-leg" data-gm="cLeg"></div>
         <p class="gm-note" data-gm="cNote"></p>
+      </section>
+      <section class="gm-pane" data-gmpane="v3" hidden>
+        ${v3BoxHtml({ attr: 'data-gm', extraCls: 'gm-v3box' })}
       </section>
       ${unitButtonsHtml ? `<div class="gm-units">${unitButtonsHtml}</div>` : ''}
     </div>
@@ -464,11 +634,73 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   const $ = (name) => ov.querySelector(`[data-gm="${name}"]`);
   const css = (name) => getComputedStyle(ov).getPropertyValue(name).trim();
-  const cur = () => motor(m, S.s, f, P);
+  const cur = () => (S.sp.custom ? Gm.machMotor(S.sp.m, S.s, S.f, S.sp.P, S.kY, f) : motor(S.sp.m, S.s, S.f, S.sp.P));
+  const curLineI = (r) => (S.sp.custom && S.sp.d.start === 'inv' && S.mode !== 'bench' ? Gm.machLineI(S.sp.d, r) : r.I1);
+
+  let v3 = null;
+  function renderFacPick() {
+    const box = $('facPick');
+    if (!box) return;
+    if (ctx.sample || !facs.length) {
+      box.hidden = true;
+      return;
+    }
+    const counts = [];
+    const seenM = new Map();
+    for (const ld of facs) {
+      const lbl = ld.mach && !ld.mach.auto && ld.mach.modelId ? ld.mach.modelId : '標準品';
+      if (!seenM.has(lbl)) {
+        const entry = { lbl, n: 0 };
+        seenM.set(lbl, entry);
+        counts.push(entry);
+      }
+      seenM.get(lbl).n += 1;
+    }
+    const sum = counts.map((c) => `${c.lbl} ×${c.n}`).join('・');
+    const curLd = facs[S.facIdx];
+    const nextD = curLd?.machNext != null ? Math.max(1, Math.ceil((curLd.machNext - (grid?.t || 0)) / 24)) : null;
+    const btns =
+      facs.length >= 2
+        ? `<div class="gm-facbtns">${facs
+            .map((l, i) => {
+              const lbl = l.mach && !l.mach.auto && l.mach.modelId ? l.mach.modelId : '標準品';
+              return `<button type="button" data-gmfac="${i}" class="${i === S.facIdx ? 'on' : ''}">#${i + 1} ${esc(lbl)}（${Gm.fmtKw(l.kw)}）</button>`;
+            })
+            .join('')}</div>`
+        : '';
+    box.innerHTML = `<p class="gm-facsum">${esc(ctx.townName)}の工場 ${facs.length} 件：${esc(sum)}${nextD != null ? ` ・ 次の入れ替えまであと約 ${nextD} 日（寿命の目安 5 年）` : ''}</p>${btns}`;
+    box.hidden = false;
+    box.querySelectorAll('[data-gmfac]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.gmfac);
+        if (idx === S.facIdx || !facs[idx]) return;
+        S.facIdx = idx;
+        S.sp = makeSpec(idx);
+        S.prev = null;
+        $('lead').textContent = `この町の工場の需要 ${Gm.fmtKw(ctx.factoryKw)} ＝ この電動機 約 ${ctx.unitsCount.toLocaleString('ja-JP')} 台分（三相 ${MOTOR_BASE.Vl} V・${f} Hz・${S.sp.P} 極・${S.sp.modelId}）`;
+        renderFacPick();
+        setMode(S.mode === 'start' ? 'now' : S.mode, true);
+        v3?.rebuild(false);
+      }),
+    );
+  }
+
+  function ensureV3() {
+    if (v3) return;
+    v3 = mount3dPanel({
+      box: $('v3box'),
+      partsEl: $('v3parts'),
+      newEl: $('v3new'),
+      getDesign: () => S.sp.d,
+      getRpm: () => Math.max(0, cur().n),
+      getColor: css,
+      isAlive: () => activeSheet === state && ov.isConnected,
+    });
+  }
 
   function markFlash() {
     const r = cur();
-    const now = { n: r.n, I: S.simI ?? r.I1, tau: r.tau };
+    const now = { n: r.n, I: S.simI ?? curLineI(r), tau: r.tau };
     if (S.prev) {
       const rel = (k) => Math.abs(now[k] - S.prev[k]) / Math.max(1, Math.abs(S.prev[k]));
       S.flash = ['n', 'I', 'tau'].reduce((a, k) => (rel(k) > rel(a) ? k : a), 'n');
@@ -483,11 +715,13 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
       return `試験台：動力計で回転数を決める（${reg}）`;
     }
     if (S.mode === 'start') {
-      if (S.sim) return '始動中（直入れ・1/8 の速さ）';
+      if (S.sim) return `始動中（${S.sp.custom ? Gm.MACH_START[S.sp.d.start].name : '直入れ'}・1/8 の速さ）`;
       return S.stall ? '始動できず停止（トルク不足）' : '始動のあと（定常）';
     }
     const loadPct = Math.round(ctx.loadFactor * 100);
-    return ctx.sample ? `いま（見本・負荷 ${loadPct}%）` : `いま（${ctx.h} 時・工場の負荷 ${loadPct}%）`;
+    if (ctx.sample) return `いま（見本・負荷 ${loadPct}%）`;
+    const tag = S.sp.custom ? `・${S.sp.modelId}${S.sp.d.start === 'inv' && !S.sp.isDay ? `・夜 ${S.f.toFixed(1)} Hz` : ''}` : '';
+    return `いま（${ctx.h} 時・工場の負荷 ${loadPct}%${tag}）`;
   }
 
   function drawTop(drawSvg) {
@@ -495,7 +729,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
       $('benchVal').textContent = `s = ${S.s.toFixed(3)}（${fmtRpm(cur().n)} min⁻¹）`;
     }
     const r = cur();
-    const I = S.simI ?? r.I1;
+    const I = S.simI ?? curLineI(r);
     const fl = (k) => (S.flash === k && performance.now() - S.flashT < 1600 ? ' flash' : '');
     const effStr = r.P1 > 0 && r.P0 > 0 ? `${((r.P0 / r.P1) * 100).toFixed(1)}` : '—';
     const effUnit = r.P1 > 0 && r.P0 > 0 ? '%' : '';
@@ -518,17 +752,19 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const moreBtn = $('more');
     moreBtn.textContent = S.more ? '閉じる' : 'くわしく';
     moreBtn.setAttribute('aria-expanded', String(S.more));
-    if (drawSvg) $('mini').innerHTML = miniRotorSvg(P, ang);
+    if (drawSvg) $('mini').innerHTML = miniRotorSvg(S.sp.P, ang);
   }
 
   function drawAnim() {
+    const sp = S.sp;
     const r = cur();
-    const Il = S.simI ?? r.I1;
+    const Il = S.simI ?? curLineI(r);
     const cols = [css('--mpa'), css('--mpb'), css('--mpc')];
-    $('animSvg').innerHTML = statorRotorSvg({ P, f, s: S.s, r, ang, cols });
+    $('animSvg').innerHTML = statorRotorSvg({ P: sp.P, f: S.f, s: S.s, r, ang, cols });
 
     // 同じ町の電灯のちらつき（ゲームの目安）
-    const dip = flickerDip(Il, m, f, P);
+    const kFlicker = sp.d.start === 'inv' ? 0 : sp.d.start === 'yd' && S.mode === 'start' ? 1 / 3 : 1;
+    const dip = flickerDip(Il, sp.m, f, sp.P) * kFlicker;
     const bright = Math.max(0, (1 - dip) ** 2);
     const flicker = dip > 0.03;
     const bulbFill = bright > 0.9 ? 'var(--mlampon)' : 'var(--mlampoff)';
@@ -540,7 +776,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const L = 34;
     const B = 54;
     const tr = S.trace;
-    const Ist = motor(m, 1, f, P).I1;
+    const Ist = sp.custom ? Gm.machMotor(sp.m, 1, f, sp.P, 1, f).I1 : motor(sp.m, 1, f, sp.P).I1;
     const I3pct = (0.03 / 0.08) * Ist;
     const Imax = Math.max(80, Ist * 1.1, ...tr.map((p) => p.Il));
     const tMax = Math.max(1, tr.length ? tr[tr.length - 1].t : 0);
@@ -560,7 +796,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   function drawEq() {
     const r = cur();
-    const { svg, barHtml, legHtml } = eqCircuitParts({ r, m, s: S.s, nowSec: performance.now() / 1000 });
+    const { svg, barHtml, legHtml } = eqCircuitParts({ r, m: S.sp.m, s: S.s, nowSec: performance.now() / 1000 });
     $('eqSvg').innerHTML = svg;
     $('pBar').innerHTML = barHtml;
     $('pLeg').innerHTML = legHtml;
@@ -569,12 +805,18 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
         ? 's < 0（発電機）：回転子が磁界より速いと R′ = (1−s)/s·r₂′ が負になり、機械入力が電気として電源へ戻る。'
         : S.s > 1
           ? 's > 1（制動機）：逆向きに回すと R′ が負になり、電源と機械の両方から電力が入って内部で熱になる。'
-          : f === 60
-            ? '60 Hz の網：電圧は 200 V のまま、リアクタンス x₁+x₂′ は周波数に比例して 1.44 Ω（b₀ は反比例で 0.025 S）。'
-            : '50 Hz の網：二次入力 P₂ = 3I₂′²(r₂′/s) が二次銅損 sP₂ と機械出力 (1−s)P₂ に分かれる。';
+          : S.kY < 1
+            ? 'Y 結線の間：巻線の電圧が 1/√3 → 線電流とトルクが 1/3。'
+            : S.f < f - 0.05
+              ? `インバータ ${S.f.toFixed(1)} Hz：V/f 一定で回転数を下げて運転。`
+              : f === 60
+                ? '60 Hz の網：電圧は 200 V のまま、リアクタンス x₁+x₂′ は周波数に比例して 1.44 Ω（b₀ は反比例で 0.025 S）。'
+                : '50 Hz の網：二次入力 P₂ = 3I₂′²(r₂′/s) が二次銅損 sP₂ と機械出力 (1−s)P₂ に分かれる。';
   }
 
   function drawCurve() {
+    const sp = S.sp;
+    const P = sp.P;
     const L = 36;
     const R = 334;
     const T = 10;
@@ -584,17 +826,21 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const nMin = bench ? -0.55 * n0 : 0;
     const nMax = bench ? 1.62 * n0 : n0 * 1.04;
     const X = (n) => L + ((n - nMin) / (nMax - nMin)) * (R - L);
+    const calcTau = (s, fq = f) => (sp.custom ? Gm.machMotor(sp.m, s, fq, P, 1, f).tau : motor(sp.m, s, fq, P).tau);
 
     const pts = [];
     const steps = 160;
+    const fCurve = bench ? f : S.f;
+    const nCurve0 = (120 * fCurve) / P;
     for (let i = 0; i <= steps; i++) {
       const n = nMin + ((nMax - nMin) * i) / steps;
-      const s = (n0 - n) / n0;
-      pts.push([n, motor(m, s, f, P).tau]);
+      const s = (nCurve0 - n) / nCurve0;
+      pts.push([n, calcTau(s, fCurve)]);
     }
-    const sm = slipMax(m, f);
-    const rm = motor(m, sm, f, P);
-    const tMax = Math.max(50, rm.tau, ctx.tauL * 1.25, ...pts.map((p) => p[1])) * 1.1;
+    const sm = slipMax(sp.m, fCurve);
+    const rmTau = calcTau(sm, fCurve);
+    const rmN = nCurve0 * (1 - sm);
+    const tMax = Math.max(50, rmTau, sp.tauL * 1.25, ...pts.map((p) => p[1])) * 1.1;
     const tMin = bench ? Math.min(0, ...pts.map((p) => p[1])) * 1.12 : 0;
     const Y = (v) => T + ((tMax - v) / (tMax - tMin)) * (B - T);
 
@@ -607,17 +853,27 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
       h += `<text class="mut" x="${((X(n0) + X(nMax)) / 2).toFixed(1)}" y="${T + 20}" text-anchor="middle">発電機</text>`;
     }
 
-    const ticks = bench ? [-500, 0, 500, 1000, 1500, 2000, 2500] : [0, 500, 1000, 1500, 1800];
-    for (const n of ticks) {
+    const stepTick = nMax - nMin > 2800 ? 1000 : 500;
+    for (let n = Math.ceil(nMin / stepTick) * stepTick; n <= nMax; n += stepTick) {
       if (n >= nMin && n <= nMax) h += `<text class="mut" x="${X(n).toFixed(1)}" y="${B + 13}" text-anchor="middle">${n}</text>`;
     }
     h += `<text class="mut" x="${R}" y="${B + 26}" text-anchor="end">回転数 n [min⁻¹]</text>`;
     h += `<text class="mut" x="${L + 4}" y="${T + 9}">τ [N·m]　最大 ${tMax.toFixed(0)}</text>`;
 
     h += `<polyline points="${pts.map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--primary)" stroke-width="2.4"/>`;
-    h += `<line x1="${X(Math.max(0, nMin)).toFixed(1)}" y1="${Y(ctx.tauL).toFixed(1)}" x2="${X(n0).toFixed(1)}" y2="${Y(ctx.tauL).toFixed(1)}" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>`;
-    h += `<circle cx="${X(rm.n).toFixed(1)}" cy="${Y(rm.tau).toFixed(1)}" r="4" fill="var(--primary)"/>`;
-    h += `<text class="mut" x="${X(rm.n).toFixed(1)}" y="${(Y(rm.tau) - 7).toFixed(1)}" text-anchor="middle" style="fill:var(--primary)">最大 ${rm.tau.toFixed(1)} N·m (s=${sm.toFixed(2)})</text>`;
+    if (sp.pumpLoad) {
+      const pPts = [];
+      for (let i = 0; i <= 80; i++) {
+        const n = (n0 * i) / 80;
+        const v = Gm.pumpTau(n, sp.thr, f);
+        if (v <= tMax) pPts.push([n, v]);
+      }
+      h += `<polyline points="${pPts.map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+    } else {
+      h += `<line x1="${X(Math.max(0, nMin)).toFixed(1)}" y1="${Y(sp.tauL).toFixed(1)}" x2="${X(n0).toFixed(1)}" y2="${Y(sp.tauL).toFixed(1)}" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+    }
+    h += `<circle cx="${X(rmN).toFixed(1)}" cy="${Y(rmTau).toFixed(1)}" r="4" fill="var(--primary)"/>`;
+    h += `<text class="mut" x="${X(rmN).toFixed(1)}" y="${(Y(rmTau) - 7).toFixed(1)}" text-anchor="middle" style="fill:var(--primary)">最大 ${rmTau.toFixed(1)} N·m (s=${sm.toFixed(2)})</text>`;
 
     const r = cur();
     const nx = Math.max(nMin, Math.min(nMax, r.n));
@@ -625,7 +881,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     h += `<circle cx="${X(nx).toFixed(1)}" cy="${Y(ty).toFixed(1)}" r="5.5" fill="var(--ng)" stroke="var(--card)" stroke-width="1.5"/>`;
     $('cSvg').innerHTML = h;
 
-    $('cLeg').innerHTML = `<span><i style="background:var(--primary)"></i>電動機（最大トルク点つき）</span><span><i style="background:var(--muted)"></i>工場の負荷（${ctx.tauL.toFixed(1)} N·m）</span><span><i style="background:var(--ng)"></i>いまの点</span>`;
+    $('cLeg').innerHTML = `<span><i style="background:var(--primary)"></i>電動機（最大トルク点つき）</span><span><i style="background:var(--muted)"></i>${sp.pumpLoad ? '循環ポンプの負荷' : `工場の負荷（${sp.tauL.toFixed(1)} N·m）`}</span><span><i style="background:var(--ng)"></i>いまの点</span>`;
     $('cNote').textContent =
       S.mode === 'start' && S.sim
         ? '始動の再生は 1/8 の速さ。'
@@ -642,22 +898,28 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
   }
 
   function setMode(mode, quiet = false) {
+    const sp = S.sp;
     S.mode = mode;
     ov.querySelectorAll('[data-gmmode]').forEach((b) => b.classList.toggle('on', b.dataset.gmmode === mode));
     S.stall = false;
+    S.kY = 1;
     if (mode === 'start') {
-      const data = startRun(m, f, P, ctx.tauL);
+      const data = sp.custom ? Gm.machStartRun(sp.m, sp.d, f) : startRun(sp.m, f, sp.P, sp.tauL);
       S.sim = { data, i: 0, t0: performance.now() };
       S.trace = data.length ? [data[0]] : [];
       S.s = 1;
+      S.f = data[0]?.f ?? f;
+      S.kY = data[0]?.phase === 'Y' ? 1 / 3 : 1;
       S.simI = data[0]?.Il ?? null;
     } else if (mode === 'now') {
       S.sim = null;
       S.simI = null;
-      S.s = eqS ?? 1;
+      S.f = sp.eqF;
+      S.s = sp.eqS ?? 1;
     } else {
       S.sim = null;
       S.simI = null;
+      S.f = f;
       S.s = S.benchS;
     }
     $('benchRow').hidden = mode !== 'bench';
@@ -682,7 +944,8 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
         x.classList.toggle('on', on);
         x.setAttribute('aria-selected', String(on));
       });
-      ['anim', 'eq', 'curve'].forEach((t) => (ov.querySelector(`[data-gmpane="${t}"]`).hidden = t !== S.tab));
+      ['anim', 'eq', 'curve', 'v3'].forEach((t) => (ov.querySelector(`[data-gmpane="${t}"]`).hidden = t !== S.tab));
+      if (S.tab === 'v3') ensureV3();
       drawAll(true);
     }),
   );
@@ -697,9 +960,9 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     drawAll(true);
   };
   $('benchEq').onclick = () => {
-    if (eqS != null) {
-      S.benchS = eqS;
-      S.s = eqS;
+    if (S.sp.eqS != null) {
+      S.benchS = S.sp.eqS;
+      S.s = S.sp.eqS;
       $('benchS').value = S.s.toFixed(3);
       markFlash();
       drawAll(true);
@@ -722,7 +985,17 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
   // ---- 毎フレーム（表示中かつタブが開いている間のみ。動きタブ・ミニ図は 30 fps） ----
   let last = performance.now();
-  const state = { raf: 0, ov, onClose, onVis: null, onKey: null };
+  const state = {
+    raf: 0,
+    ov,
+    onClose: () => {
+      v3?.dispose();
+      v3 = null;
+      onClose?.();
+    },
+    onVis: null,
+    onKey: null,
+  };
   state.onVis = () => {
     if (!document.hidden) last = performance.now();
   };
@@ -739,6 +1012,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (!document.hidden) {
+      const sp = S.sp;
       const sm = S.sim;
       if (sm) {
         const ts = (now - sm.t0) / 1000 / 8;
@@ -749,19 +1023,25 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
         const p = sm.data[sm.i];
         if (p) {
           S.s = p.s;
+          if (p.f != null) S.f = p.f;
+          S.kY = p.phase === 'Y' ? 1 / 3 : 1;
           S.simI = p.Il;
         }
         if (sm.i >= sm.data.length - 1) {
           S.sim = null;
           S.simI = null;
+          S.kY = 1;
           S.stall = !!p?.stall;
-          if (!S.stall && eqS != null) S.s = eqS;
+          if (!S.stall && sp.eqS != null) {
+            S.s = sp.eqS;
+            S.f = sp.eqF;
+          }
           markFlash();
           drawAll(true);
         }
       }
-      const pp = P / 2;
-      const we = 2 * Math.PI * 1.2 * (f / 50);
+      const pp = sp.P / 2;
+      const we = 2 * Math.PI * 1.2 * (S.f / 50);
       ang.e += we * dt;
       ang.rotor += (we / pp) * (1 - S.s) * dt;
       const animDue = now - S.lastAnimDraw >= 33;
@@ -770,10 +1050,12 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
       if (S.tab === 'anim' && animDue) drawAnim();
       else if (S.tab === 'eq') drawEq();
       else if (S.tab === 'curve' && S.sim) drawCurve();
+      else if (S.tab === 'v3') v3?.render(now);
     }
     state.raf = requestAnimationFrame(frame);
   }
 
+  renderFacPick();
   setMode(S.mode, true);
   markFlash();
   drawAll(true);
@@ -794,10 +1076,11 @@ function attachOverlay(ov, onClose = null) {
   return state;
 }
 
-export function openConsultListSheet({ grid, onOpenConsult = null, onClose = null } = {}) {
+export function openConsultListSheet({ grid, focusModels = false, onOpenConsult = null, onSetStandard = null, onClose = null } = {}) {
   closeMotorSheet();
   const asks = [...(grid?.mach?.asks || [])].sort((a, b) => a.until - b.until);
-  const models = [...(grid?.mach?.models || [])].reverse();
+  const models = grid?.mach?.models || [];
+  const fRef = grid?.hz === 60 ? 60 : 50;
   const ov = document.createElement('div');
   ov.className = 'goverlay gmach gclist';
   ov.setAttribute('role', 'dialog');
@@ -820,30 +1103,39 @@ export function openConsultListSheet({ grid, onOpenConsult = null, onClose = nul
         .join('')
     : '<p class="small">いま届いている工場の相談はありません。</p>';
 
-  const modelRows = models.length
-    ? `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>判定</th><th>設備費</th><th>電気代/日</th></tr></thead><tbody>${models
-        .map(
-          (x) =>
-            `<tr class="${x.delivered ? 'adopt' : ''}"><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}${x.fNet ? ` <small>${x.fNet}Hz</small>` : ''}</td><td>${x.pass ? '○' : '×'}</td><td class="num">${fmtYen(x.cost)}</td><td class="num">${x.yenDay == null ? '—' : fmtYen(x.yenDay)}</td></tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '<p class="small">まだありません（設計画面の「型番として残す」で 20 個まで残せます）。</p>';
-
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
       <div class="gm-title"><b>工場の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
     </header>
     <div class="gm-body gc-body">
+      ${asks.length ? `<p><button type="button" class="btn gwide" data-gcjumpmodels>型番の一覧（${models.length}／${Gm.MACH_MAX_MODELS}）</button></p>` : ''}
       <h3 class="gc-h">受付中の相談</h3>
       ${askRows}
-      <h3 class="gc-h">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
-      ${modelRows}
+      <h3 class="gc-h" data-gc="modelsHead">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
+      <div data-gc="modelsWrap"></div>
     </div>
   </div>`;
 
-  attachOverlay(ov, onClose);
+  const state = attachOverlay(ov, onClose);
+  const modelsWrap = ov.querySelector('[data-gc="modelsWrap"]');
+  const modelsHead = ov.querySelector('[data-gc="modelsHead"]');
+  function drawModels() {
+    if (!modelsWrap || activeSheet !== state) return;
+    modelsWrap.innerHTML = renderModelsTableHtml(grid, { fNet: fRef, reverse: true, interactiveLoad: false, showStandardCol: true });
+    modelsWrap.querySelectorAll('[data-gcstd]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!onSetStandard) return;
+        await onSetStandard(b.dataset.gcstd);
+        drawModels();
+      }),
+    );
+  }
+  drawModels();
   ov.querySelector('[data-gmclose]').onclick = closeMotorSheet;
+  ov.querySelector('[data-gcjumpmodels]')?.addEventListener('click', () => {
+    modelsHead?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   ov.querySelectorAll('[data-gcop]').forEach((b) =>
     b.addEventListener('click', () => {
       const id = b.dataset.gcop;
@@ -851,6 +1143,7 @@ export function openConsultListSheet({ grid, onOpenConsult = null, onClose = nul
       onOpenConsult?.(id);
     }),
   );
+  if (focusModels) requestAnimationFrame(() => modelsHead?.scrollIntoView({ block: 'start' }));
 }
 
 export function openConsultSheet({
@@ -860,6 +1153,7 @@ export function openConsultSheet({
   onSave = null,
   onDeliver = null,
   onAuto = null,
+  onSetStandard = null,
   onGoUnit = null,
   onClose = null,
 } = {}) {
@@ -932,6 +1226,10 @@ export function openConsultSheet({
       </section>
 
       <section class="gc-card" data-gc="designCard">
+        <div class="gc-v3stick" data-gc="v3stick">
+          ${v3BoxHtml({ attr: 'data-gc', withDetails: false })}
+        </div>
+        <details class="gc-det gc-v3parts"><summary>部品の名前（3D）</summary><div data-gc="v3parts"></div></details>
         <div data-gc="design"></div>
       </section>
 
@@ -987,6 +1285,15 @@ export function openConsultSheet({
   const $ = (name) => ov.querySelector(`[data-gm="${name}"]`);
   const $c = (name) => ov.querySelector(`[data-gc="${name}"]`);
   const css = (name) => getComputedStyle(ov).getPropertyValue(name).trim();
+  const v3 = mount3dPanel({
+    box: $c('v3box'),
+    partsEl: $c('v3parts'),
+    newEl: $c('v3new'),
+    getDesign: () => D,
+    getRpm: () => Math.max(0, cur().n),
+    getColor: css,
+    isAlive: () => activeSheet === state && ov.isConnected,
+  });
 
   let toastTimer = 0;
   function showToast(msg) {
@@ -1228,22 +1535,6 @@ export function openConsultSheet({
     );
   }
 
-  function savedRowsHtml() {
-    const models = grid?.mach?.models || [];
-    const passSame = models.filter((x) => x.pass && (x.fNet || 50) === fNet);
-    const passAll = passSame.length ? passSame : models.filter((x) => x.pass);
-    const base = passAll.length ? passAll.reduce((a, x) => (x.cost < a.cost ? x : a), passAll[0]) : null;
-    return models
-      .map((x) => {
-        let pay = '—';
-        if (x.pass && base && x.id !== base.id && x.yenDay != null && base.yenDay != null && x.yenDay < base.yenDay) {
-          pay = `${Math.ceil((x.cost - base.cost) / (base.yenDay - x.yenDay))} 日`;
-        } else if (x === base) pay = '基準';
-        return `<tr class="${x.delivered ? 'adopt' : ''}" data-gcload="${esc(x.id)}"><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}${x.fNet && x.fNet !== fNet ? ` <small>${x.fNet}Hz</small>` : ''}</td><td>${x.pass ? '○' : '×'}</td><td class="num">${fmtYen(x.cost)}</td><td class="num">${x.yenDay == null ? '—' : fmtYen(x.yenDay)}</td><td class="num">${pay}</td></tr>`;
-      })
-      .join('');
-  }
-
   function drawResult() {
     const E = S.E;
     const more = E.day
@@ -1269,7 +1560,7 @@ export function openConsultSheet({
       </div>
       ${
         models.length
-          ? `<p class="gm-lbl">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}・押すと呼び出す）</p><div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>設備費</th><th>電気代/日</th><th>元が取れる</th></tr></thead><tbody>${savedRowsHtml()}</tbody></table></div>`
+          ? `<p class="gm-lbl">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}・押すと呼び出す）</p>${renderModelsTableHtml(grid, { fNet, townId: ask.town, reverse: false, interactiveLoad: true, showStandardCol: true })}`
           : ''
       }`;
 
@@ -1292,6 +1583,16 @@ export function openConsultSheet({
       await onAuto(askId);
       closeMotorSheet();
     };
+    ov.querySelectorAll('[data-gcstd]').forEach((b) =>
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!onSetStandard) return;
+        const id = b.dataset.gcstd;
+        const res = await onSetStandard(id);
+        drawResult();
+        if (res?.ok) showToast(res.standard ? `${res.standard} を標準の型番にした` : '標準の型番を外した');
+      }),
+    );
     ov.querySelectorAll('[data-gcload]').forEach((row) =>
       row.addEventListener('click', () => {
         const mItem = (grid?.mach?.models || []).find((x) => x.id === row.dataset.gcload);
@@ -1357,6 +1658,7 @@ export function openConsultSheet({
     setMode(S.mode === 'start' ? 'day' : S.mode, true);
     drawDesign();
     drawResult();
+    v3?.rebuild(false);
   }
 
   ov.querySelector('[data-gmclose]').onclick = closeMotorSheet;
@@ -1414,6 +1716,7 @@ export function openConsultSheet({
   const prevClose = state.onClose;
   state.onClose = () => {
     clearTimeout(toastTimer);
+    v3?.dispose();
     prevClose?.();
   };
 
@@ -1460,6 +1763,7 @@ export function openConsultSheet({
       if (S.tab === 'anim' && animDue) drawAnim();
       else if (S.tab === 'eq') drawEq();
       else if (S.tab === 'curve' && S.sim) drawCurve();
+      v3?.render(now);
     }
     state.raf = requestAnimationFrame(frame);
   }

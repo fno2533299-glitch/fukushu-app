@@ -711,6 +711,15 @@ export function showYearSummary(g) {
           arrow: '',
         }]
       : []),
+    ...(ys.machReplaced > 0
+      ? [{
+          label: '電動機の入れ替え',
+          val: ys.machReplaced,
+          fmt: (v) => `${Math.round(v)} 件`,
+          sub: Object.entries(ys.machByModel || {}).map(([k, n]) => `${k} ×${n}`).join('・'),
+          arrow: '',
+        }]
+      : []),
   ];
   const ov = document.createElement('div');
   ov.className = `goverlay gyrsum${src ? ' hasimg' : ''}${A.fx() ? ' fx' : ''}`;

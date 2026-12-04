@@ -33,11 +33,21 @@ async function refreshConsultUi(msg) {
   }
 }
 
-export async function openConsultListFromGrid() {
+export async function openConsultListFromGrid(focusModels = false) {
   const M = await import('./gridmach.js');
   M.openConsultListSheet({
     grid: G(),
+    focusModels,
     onOpenConsult: (askId) => openConsultFromGrid(askId),
+    onSetStandard: async (modelId) => {
+      const g = G();
+      const r = Gm.setStandardModel(g, modelId);
+      if (r.ok) {
+        await save();
+        live();
+      }
+      return r;
+    },
   });
 }
 
@@ -64,6 +74,14 @@ export async function openConsultFromGrid(askId) {
       const r = Gm.deliverMachAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の工場はおまかせ（標準品・見返りなし）で済ませた`);
+      return r;
+    },
+    onSetStandard: async (modelId) => {
+      const r = Gm.setStandardModel(g, modelId);
+      if (r.ok) {
+        await save();
+        live();
+      }
       return r;
     },
   });

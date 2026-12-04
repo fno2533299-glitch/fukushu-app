@@ -1755,6 +1755,29 @@ details.imp-row > summary { cursor: pointer; }
 .gc-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .gc-tbl tbody tr[data-gcload] { cursor: pointer; }
 .gc-tbl tbody tr[data-gcload]:hover { background: var(--mchip); }
+
+/* 1.19.0 3D の組み立て図・標準型番・複数工場 */
+.gc-v3stick { position: sticky; top: 0; z-index: 3; background: var(--card); padding-bottom: 6px; margin-bottom: 4px; }
+.gc-v3box { position: relative; height: 190px; border-radius: 10px; background: var(--mchip); overflow: hidden; }
+.gm-v3box { height: 220px; }
+.gc-v3tools { position: absolute; top: 6px; right: 6px; z-index: 2; display: flex; flex-direction: column; gap: 4px; }
+.gc-v3tools button { font: inherit; font-size: 14px; width: 36px; height: 36px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); opacity: .92; cursor: pointer; }
+.gc-v3tools button.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+.gc-v3new { position: absolute; left: 8px; bottom: 6px; right: 50px; z-index: 2; font-size: 0.74rem; background: var(--mflash); color: var(--text); border-radius: 6px; padding: 2px 8px; transition: opacity .45s; pointer-events: none; }
+.gc-v3new[hidden] { display: none; }
+.gc-v3parts > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.gc-v3parts span { font-size: 0.72rem; line-height: 1.35; background: var(--mchip); border-radius: 6px; padding: 2px 6px; }
+.gc-v3parts span.new { background: var(--mflash); font-weight: 700; }
+.gc-no3d { margin: 0; padding: 14px 48px 14px 12px; font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+.gc-stdbtn { min-height: 30px; padding: 2px 7px; font-size: 0.7rem; }
+.gc-stdbtn.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+.gc-warn { font-size: 0.74rem; color: var(--ng); margin: 4px 0; line-height: 1.4; }
+.gc-lifenote { margin-top: 6px; }
+.gm-facpick { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; margin: 0 0 6px; }
+.gm-facsum { margin: 0; font-size: 0.74rem; color: var(--muted); line-height: 1.35; }
+.gm-facbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.gm-facbtns button { font: inherit; font-size: 0.72rem; min-height: 32px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--mchip); color: var(--text); cursor: pointer; }
+.gm-facbtns button.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 700; }
 .gc-tbl tr.adopt { background: var(--ok-bg); }
 .gc-toast { position: fixed; left: 12px; right: 12px; bottom: 72px; z-index: 65; max-width: 440px; margin: 0 auto; background: var(--text); color: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 0.8rem; text-align: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .gc-toast[hidden] { display: none; }

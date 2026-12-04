@@ -571,7 +571,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     ctrl: null, links: [], // 1.15.0 給電指令所・マイクロ波の回線
     lamHist: [], edDays: 0, // 1.15.2 直近24時間の λ 履歴・M32 判定用
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
-    mach: { asks: [], models: [], done: 0, byTown: {}, expired: [] }, // 1.18.0 工場の相談と型番
+    mach: { asks: [], models: [], done: 0, byTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -643,13 +643,31 @@ export function upgrade(G) {
   if (G.ucPlan === undefined) G.ucPlan = null;
   if (G.ucBest === undefined) G.ucBest = null;
   if (G.cdtFiveDays == null) G.cdtFiveDays = 0;
-  // 1.18.0 工場の相談と型番（古い保存データは空で始める）
+  // 1.18.0〜1.19.0 工場の相談と型番・寿命（古い保存データは空で始め、今ある工場はいっせいに入れ替わらないよう散らす）
   if (!G.mach || typeof G.mach !== 'object') G.mach = {};
   if (!Array.isArray(G.mach.asks)) G.mach.asks = [];
   if (!Array.isArray(G.mach.models)) G.mach.models = [];
   if (typeof G.mach.done !== 'number') G.mach.done = 0;
   if (!G.mach.byTown || typeof G.mach.byTown !== 'object') G.mach.byTown = {};
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
+  if (typeof G.mach.standard !== 'string') G.mach.standard = null;
+  const lifeH = 5 * YEAR_DAYS * 24;
+  const lifeRnd = (ld, salt) => {
+    let h = ((G.rng || 1) ^ ((G.t || 0) * 2654435761) ^ (salt * 1597334677)) | 0;
+    const s = `${ld.id || ''}:${ld.town || ''}`;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 2246822519) | 0;
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (const ld of G.loads || []) {
+    if (ld.type !== 'factory') continue;
+    if (ld.machAt == null || ld.machNext == null) {
+      ld.machAt = (G.t || 0) - Math.round(lifeH * lifeRnd(ld, 2));
+      ld.machNext = ld.machAt + Math.round(lifeH * (0.8 + 0.4 * lifeRnd(ld, 1)));
+    }
+  }
   for (const p of G.plants || []) {
     if (p.offAt === undefined) p.offAt = null;
     if (p.type === 'pond' || p.type === 'dam') {
@@ -698,7 +716,7 @@ export function maxPerf(a = {}, b = {}) {
   return out;
 }
 export const newAcc = () => ({ hours: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, unserved: 0, shedH: 0, blackH: 0, badH: 0, fails: 0, apps: 0, notes: [] });
-export const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {} });
+export const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {}, machReplaced: 0, machByModel: {} });
 // 1.10.2 日ごとの電力・収支の記録（30日分）。5.1 の横棒・5.2 の発電所ごと・5.3 の赤字判定・5.4 の再建見込みに使う
 export const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, thMax: 0, thMax0: 0, startCost: 0, starts: 0, ucSave: 0, ucKept: 0, plants: {} });
 // 修理費の増減を系統の残高・まとめ・年・日次収支にまとめて反映する（delta が負なら返金）

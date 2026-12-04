@@ -1,7 +1,7 @@
 // 動く系統の計算（1.18.0）：工場の相談（ポンプ用誘導電動機の設計）と型番・納品効果・期限管理
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
-import { newEconDay, nodeOf, rnd } from './griddata.js';
+import { newEconDay, nodeOf, rnd, YEAR_DAYS } from './griddata.js';
 import { addReport, note } from './gridevents.js';
 import { netHz, spendBase } from './gridbuild.js';
 
@@ -33,6 +33,10 @@ export const MACH_APP_CAP = 3;
 export const MACH_INV_KW_K = 0.8; // インバータ納品で工場の契約電力 ×0.8
 export const MACH_E5_ERA = 6; // 高度成長（E5 = era 6）から Y-Δ・インバータ・アルミ・55 A 条件が開く
 export const MACH_MIN_ERA = 3; // 大正（E3 = era 3）から工場が登場する
+export const MACH_LIFE_YEARS = 5; // ゲームでの電動機寿命（年）。実際は 15 年（日本電機工業会 産 5216 p.4）
+export const machLifeHours = () => MACH_LIFE_YEARS * YEAR_DAYS * 24;
+export const MACH_EVAL_YEARS = 15; // 自動選定で比べる電気代の年数（15 年）
+export const MACH_STD_DESIGN = { P: 4, start: 'dol', cond: 'cu', size: 's55' };
 
 export const MACH_TRIGGERS = {
   app: '新しい工場の接続',
@@ -320,6 +324,7 @@ export function ensureMach(G) {
   if (typeof G.mach.done !== 'number') G.mach.done = 0;
   if (!G.mach.byTown || typeof G.mach.byTown !== 'object') G.mach.byTown = {};
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
+  if (typeof G.mach.standard !== 'string') G.mach.standard = null;
   return G.mach;
 }
 
@@ -402,7 +407,168 @@ export function expireMachAsks(G) {
   return gone;
 }
 
-// 型番を残す（最大 20 個、未納品の古いものから入れ替え、納めた型番は消さない）
+// 工場ごとの使用型番数・標準品数・次の入れ替え時刻を集計する
+export function machUsageCounts(G, townId = null) {
+  const byModel = {};
+  let autoCount = 0;
+  let total = 0;
+  let nextAt = null;
+  for (const ld of G?.loads || []) {
+    if (ld.type !== 'factory') continue;
+    if (townId && ld.town !== townId) continue;
+    total += 1;
+    if (ld.mach && !ld.mach.auto && ld.mach.modelId) {
+      byModel[ld.mach.modelId] = (byModel[ld.mach.modelId] || 0) + 1;
+    } else {
+      autoCount += 1;
+    }
+    if (ld.machNext != null && (nextAt == null || ld.machNext < nextAt)) nextAt = ld.machNext;
+  }
+  return { byModel, autoCount, total, nextAt };
+}
+
+export function isMachAllowedInEra(d, era = 6) {
+  if (!d || (era || 1) < MACH_MIN_ERA) return false;
+  const opts = machEraOpts(era);
+  return opts.poles.includes(Number(d.P)) && !!MACH_SIZES[d.size] && opts.starts.includes(d.start) && opts.conds.includes(d.cond);
+}
+
+// 1 つの型番がその時代・その町の周波数で使えるか、および 15 年分の総費用を評価する
+export function evalModelForTown(model, fNet = 50, era = 6) {
+  if (!model?.d) return { ok: false, reason: 'cond', ev: null, cost15y: Infinity };
+  if (!isMachAllowedInEra(model.d, era)) return { ok: false, reason: 'era', ev: null, cost15y: Infinity };
+  const ev = evaluateMach(model.d, fNet, era);
+  if (!ev.pass || ev.yenDay == null) return { ok: false, reason: 'cond', ev, cost15y: Infinity };
+  return { ok: true, reason: '', ev, cost15y: ev.cost + ev.yenDay * 365 * MACH_EVAL_YEARS };
+}
+
+// 入れ替え・相談なしの新しい工場で入れる型番を選ぶ（標準 → 15 年費用最小 → 標準品）
+export function pickMachForTown(G, townId) {
+  const m = ensureMach(G);
+  const fNet = townMachHz(G, townId);
+  const era = G?.era || 1;
+  if (m?.standard) {
+    const std = m.models.find((x) => x.id === m.standard);
+    if (std) {
+      const r = evalModelForTown(std, fNet, era);
+      if (r.ok) return { kind: 'standard', model: std, d: std.d, fNet, ev: r.ev, auto: false };
+    }
+  }
+  let best = null;
+  for (const mod of m?.models || []) {
+    const r = evalModelForTown(mod, fNet, era);
+    if (!r.ok) continue;
+    if (!best || r.cost15y < best.cost15y) best = { kind: 'autoModel', model: mod, d: mod.d, fNet, ev: r.ev, cost15y: r.cost15y, auto: false };
+  }
+  if (best) return best;
+  return { kind: 'default', model: null, d: { ...MACH_STD_DESIGN }, fNet, ev: null, auto: true };
+}
+
+export function standardModelWhy(G, townId = null) {
+  const m = ensureMach(G);
+  if (!m?.standard) return '';
+  const std = m.models.find((x) => x.id === m.standard);
+  if (!std) return '';
+  const era = G?.era || 1;
+  if (townId) {
+    const fNet = townMachHz(G, townId);
+    const r = evalModelForTown(std, fNet, era);
+    if (r.ok) return '';
+    return r.reason === 'era'
+      ? `標準 ${std.id} はいまの時代では選べない構成 → 自動で選ぶ`
+      : `標準 ${std.id} はこの町（${fNet} Hz）では条件を満たさない → 自動で選ぶ`;
+  }
+  if (!isMachAllowedInEra(std.d, era)) return `標準 ${std.id} はいまの時代では選べない構成 → 自動で選ぶ`;
+  const fRef = std.fNet || 50;
+  if (!evalModelForTown(std, fRef, era).ok) return `標準 ${std.id} は条件を満たさない → 自動で選ぶ`;
+  return '';
+}
+
+export function setStandardModel(G, modelId) {
+  const m = ensureMach(G);
+  if (!modelId || m.standard === modelId) {
+    m.standard = null;
+    return { ok: true, standard: null };
+  }
+  if (!m.models.some((x) => x.id === modelId)) return { ok: false, why: 'その型番は見つからない' };
+  m.standard = modelId;
+  return { ok: true, standard: modelId };
+}
+
+function machLifeRand(G, ld, salt = 0) {
+  let h = ((G?.rng || 1) ^ ((G?.t || 0) * 2654435761) ^ (salt * 1597334677)) | 0;
+  const s = `${ld?.id || ''}:${ld?.town || ''}`;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 2246822519) | 0;
+  h = (h + 0x6d2b79f5) | 0;
+  let t = Math.imul(h ^ (h >>> 15), 1 | h);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function nextMachLifeHours(G, ld = null) {
+  return Math.round(machLifeHours() * (0.8 + 0.4 * machLifeRand(G, ld, 1)));
+}
+
+export function initFactoryMachLife(G, ld, { existing = false } = {}) {
+  if (!ld || ld.type !== 'factory') return;
+  const age = existing ? Math.round(machLifeHours() * machLifeRand(G, ld, 2)) : 0;
+  ld.machAt = (G?.t || 0) - age;
+  ld.machNext = ld.machAt + nextMachLifeHours(G, ld);
+}
+
+// 工場ロードに新しい構成を付け替える（前の構成の効き目を外し、新しい効き目を付ける）
+export function applyFactoryMach(G, ld, { modelId = null, d = null, fNet = 50, auto = false, lifeExisting = false } = {}) {
+  if (!ld || ld.type !== 'factory') return null;
+  ld.kw0 = ld.kw0 ?? ld.kw;
+  if (auto || !d) {
+    ld.mach = { auto: true, ...MACH_STD_DESIGN, fNet, deliveredAt: G.t };
+    ld.kw = ld.kw0;
+  } else {
+    const id = modelId || machModelId(d);
+    ld.mach = { modelId: id, P: d.P, start: d.start, cond: d.cond, size: d.size, fNet, deliveredAt: G.t };
+    ld.kw = d.start === 'inv' ? Math.max(1, Math.round(ld.kw0 * MACH_INV_KW_K)) : ld.kw0;
+  }
+  initFactoryMachLife(G, ld, { existing: lifeExisting });
+  return ld.mach;
+}
+
+// 相談の来なかった新しい工場に、標準の型番または自動選定で電動機を入れる
+export function installOnNewFactory(G, ld) {
+  if (!G || !ld || ld.type !== 'factory') return null;
+  const pick = pickMachForTown(G, ld.town);
+  if (pick.auto) {
+    return applyFactoryMach(G, ld, { fNet: pick.fNet, auto: true });
+  }
+  return applyFactoryMach(G, ld, { modelId: pick.model.id, d: pick.d, fNet: pick.fNet, auto: false });
+}
+
+// 毎日の処理：寿命（machNext）を過ぎた工場の電動機を入れ替える（見返りは付かない）
+export function replaceExpiredMachs(G) {
+  if (!G?.loads?.length) return [];
+  ensureMach(G);
+  const replaced = [];
+  for (const ld of G.loads) {
+    if (ld.type !== 'factory') continue;
+    if (ld.machAt == null || ld.machNext == null) {
+      initFactoryMachLife(G, ld, { existing: true });
+      continue;
+    }
+    if (ld.machNext > G.t) continue;
+    const pick = pickMachForTown(G, ld.town);
+    const label = pick.auto ? '標準品' : pick.model.id;
+    applyFactoryMach(G, ld, { modelId: pick.model?.id || null, d: pick.d, fNet: pick.fNet, auto: pick.auto });
+    const tname = nodeOf(G, ld.town)?.name || ld.town;
+    note(G, `${tname}の工場の電動機が入れ替わった（${label}）`);
+    if (G.yr) {
+      G.yr.machReplaced = (G.yr.machReplaced || 0) + 1;
+      (G.yr.machByModel ||= {})[label] = (G.yr.machByModel[label] || 0) + 1;
+    }
+    replaced.push({ loadId: ld.id, town: ld.town, label, auto: pick.auto });
+  }
+  return replaced;
+}
+
+// 型番を残す（最大 20 個、未納品かつ使用 0・標準以外の古いものから入れ替え）
 export function saveMachModel(G, rawD, fNet = 50, era = G?.era || 6, { delivered = false } = {}) {
   const m = ensureMach(G);
   const ev = evaluateMach(rawD, fNet, era);
@@ -425,8 +591,9 @@ export function saveMachModel(G, rawD, fNet = 50, era = G?.era || 6, { delivered
     return { ok: true, model: item, updated: true };
   }
   if (m.models.length >= MACH_MAX_MODELS) {
-    const rmIdx = m.models.findIndex((x) => !x.delivered);
-    if (rmIdx < 0) return { ok: false, why: `型番は ${MACH_MAX_MODELS} 個まで（納めた型番は消せない）` };
+    const usage = machUsageCounts(G);
+    const rmIdx = m.models.findIndex((x) => !x.delivered && x.id !== m.standard && !(usage.byModel[x.id] > 0));
+    if (rmIdx < 0) return { ok: false, why: `型番は ${MACH_MAX_MODELS} 個まで（納めた・標準・使用中の型番は消せない）` };
     m.models.splice(rmIdx, 1);
   }
   m.models.push(item);
@@ -466,13 +633,7 @@ export function deliverMach(G, askId, rawD) {
   G.rep[ask.town] = Math.min(1, (G.rep[ask.town] ?? 1) + MACH_REP_GAIN);
 
   const ld = findTargetFactory(G, ask);
-  if (ld) {
-    ld.mach = { modelId: ev.id, ...ev.d, fNet, deliveredAt: G.t };
-    if (ev.d.start === 'inv') {
-      ld.kw0 = ld.kw0 ?? ld.kw;
-      ld.kw = Math.max(1, Math.round(ld.kw0 * MACH_INV_KW_K));
-    }
-  }
+  if (ld) applyFactoryMach(G, ld, { modelId: ev.id, d: ev.d, fNet, auto: false });
 
   const tname = nodeOf(G, ask.town)?.name || ask.town;
   const fxParts = [
@@ -498,7 +659,7 @@ export function deliverMachAuto(G, askId) {
   const [ask] = m.asks.splice(idx, 1);
   const fNet = townMachHz(G, ask.town);
   const ld = findTargetFactory(G, ask);
-  if (ld) ld.mach = { auto: true, P: 4, start: 'dol', cond: 'cu', size: 's55', fNet, deliveredAt: G.t };
+  if (ld) applyFactoryMach(G, ld, { fNet, auto: true });
   const tname = nodeOf(G, ask.town)?.name || ask.town;
   note(G, `${tname}の工場はおまかせ（標準品・見返りなし）で済ませた`);
   return { ok: true, town: ask.town, auto: true };

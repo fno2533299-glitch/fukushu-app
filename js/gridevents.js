@@ -16,7 +16,7 @@ import {
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { updateAutoGamma } from './gridecon.js';
-import { factoryFlickerProb, machAppK } from './gridconsult.js';
+import { factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -544,6 +544,8 @@ export function daily(G, lc) {
       if (inc) (G.tramDown ||= {})[tid] = t + 24;
     }
   }
+  // 1.19.0 寿命を迎えた工場の電動機を入れ替える
+  replaceExpiredMachs(G);
   // 年の変わり目：スコアを残す
   if (day > 0 && day % YEAR_DAYS === 0) closeYear(G);
   G.dayMark = { idx: G.yr.idx, profit: G.yr.profit };
@@ -632,6 +634,8 @@ export function buildYearSummary(G, y, prevY = null) {
     fcHelpKwh: Math.round(y.fcHelpKwh || 0),
     hvdcHelpCount: y.hvdcHelpCount || 0,
     hvdcHelpKwh: Math.round(y.hvdcHelpKwh || 0),
+    machReplaced: y.machReplaced || 0,
+    machByModel: y.machByModel ? { ...y.machByModel } : {},
     goal,
   };
 }

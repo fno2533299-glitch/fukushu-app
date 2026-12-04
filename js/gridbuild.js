@@ -16,7 +16,7 @@ import {
 } from './gridnet.js';
 import { addReport, fmtKw, lineName, markTramHist, note, targetOf } from './gridevents.js';
 import { step } from './gridstep.js';
-import { loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
+import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
@@ -852,7 +852,11 @@ export function acceptApp(G, appId) {
   markTramHist(G, app.tramHist);
   const ld = { id: `L${G.nextId++}`, town: app.town, type: app.type, kw: app.kw, cap: false };
   G.loads.push(ld);
-  if (app.type === 'factory') maybeAskOnFactory(G, ld);
+  if (app.type === 'factory') {
+    const ask = maybeAskOnFactory(G, ld);
+    if (ask) initFactoryMachLife(G, ld, { existing: false });
+    else installOnNewFactory(G, ld);
+  }
   return ld;
 }
 

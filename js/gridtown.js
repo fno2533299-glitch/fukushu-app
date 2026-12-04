@@ -336,7 +336,11 @@ export function townObjectInfo(g, townId, key) {
     case 'factory': {
       const f = st.demandBy.factory;
       const pf = f?.inv ? '0.95（インバータあり）' : f?.cap ? '0.95（進相コンデンサあり）' : '0.75（進相コンデンサ等で 0.95 に改善可）';
-      text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。`;
+      const u = Gm.machUsageCounts(g, townId);
+      const list = [...Object.entries(u.byModel).map(([id, n]) => `${id} ×${n}`), ...(u.autoCount ? [`標準品 ×${u.autoCount}`] : [])];
+      const nextDays = u.nextAt != null ? Math.max(0, Math.ceil((u.nextAt - st.t) / 24)) : null;
+      const machLine = list.length ? ` この町の工場の電動機：${list.join('・')}${nextDays != null ? `（次の入れ替え あと ${nextDays} 日・実際は 15 年、ゲームでは 5 年）` : '（寿命：実際は 15 年、ゲームでは 5 年）'}。` : '';
+      text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。${machLine}`;
       break;
     }
     case 'furnace':
