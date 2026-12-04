@@ -2067,6 +2067,7 @@ async function importFlow() {
           S.preview = null;
           await db.putKV('questionData', data);
           navigator.storage?.persist?.();
+          await GU.sync(); // 1.18.1：初めて問題データを入れたときも、すぐ系統を作る（開き直さなくてもホームに出す）
           toast('問題データを読み込みました');
           dataScreen();
         });
@@ -2158,6 +2159,7 @@ async function importFlow() {
         S.preview = null;
         await db.putKV('questionData', cur);
         navigator.storage?.persist?.();
+        await GU.sync(); // 1.18.1：同上
         toast(`問題データ ${results.length}件を読み込みました`);
         if (cardsFiles.length) return importCards(cardsFiles[0].json, { rest: cardsFiles.slice(1) });
         dataScreen();
