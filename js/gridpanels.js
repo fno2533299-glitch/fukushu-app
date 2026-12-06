@@ -20,9 +20,9 @@ import { drawDetail, goUnit, haulShort, lineCircuitStatus, openSel, plantState, 
 import { outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
 import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, startTutorial, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
+import { openFreqOverlay } from './gridfreqfx.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
-let econTab = '7d'; // 1.10.2 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
 // ---- 前回からの結果（開いたとき） ----
 export function summaryPanel() {
   const s = U.summary;
@@ -161,76 +161,6 @@ function restrictHtml(g) {
 }
 export const kwh = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)} GWh` : v >= 1e3 ? `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)} MWh` : `${Math.round(v)} kWh`);
 
-// ---- 需給のパネル：グラフ・いまの系統（開発者モードでは1日の収益の内訳と発電所ごとの出力・効率も） ----
-export function supplyPanel(g, lc) {
-  const o = Gm.overview(g, lc);
-  const hs = g.hist.slice(-72);
-  const W = 340, H = 150;
-  const ev = g.events.filter((e) => e.until > g.t);
-  let chart = '<p class="note">まだ記録がありません</p>';
-  if (hs.length > 1) {
-    const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], h[3] + h[4] + h[5]))) * 1.1;
-    const X = (i) => (i / (hs.length - 1)) * W;
-    const Y = (v) => H - (v / max) * H;
-    const area = (lo, hi) => `M${hs.map((h, i) => `${X(i).toFixed(1)},${Y(hi(h)).toFixed(1)}`).join(' L')} L${hs.map((h, i) => `${X(hs.length - 1 - i).toFixed(1)},${Y(lo(hs[hs.length - 1 - i])).toFixed(1)}`).join(' L')}Z`;
-    const line = (f) => `M${hs.map((h, i) => `${X(i).toFixed(1)},${Y(f(h)).toFixed(1)}`).join(' L')}`;
-    const days = hs.map((h, i) => (h[0] % 24 === 0 ? `<line x1="${X(i)}" x2="${X(i)}" y1="0" y2="${H}" stroke="var(--line)" stroke-width="1"/>` : '')).join('');
-    chart = `<svg class="gchart" viewBox="0 -4 ${W} ${H + 8}" role="img" aria-label="需要と電源ごとの出力">${days}
-        <path d="${area(() => 0, (h) => h[5])}" fill="var(--ghydro)" opacity=".85"/>
-        <path d="${area((h) => h[5], (h) => h[5] + h[4])}" fill="var(--gcoal)" opacity=".85"/>
-        <path d="${area((h) => h[5] + h[4], (h) => h[5] + h[4] + h[3])}" fill="var(--gdc)" opacity=".85"/>
-        <path d="${line((h) => h[1])}" fill="none" stroke="var(--text)" stroke-width="1.6"/>
-        <path d="${line((h) => h[2])}" fill="none" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="3 3"/>
-      </svg>
-      <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>石炭火力（交流）</span><span><i class="gl-dc"></i>直流の火力</span><span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span><span>縦線＝0時 ・ 上端 ${kw(max)}</span></p>`;
-    if (Gm.freqNow(g)) {
-      const FH = 70, r = 2.2;
-      const FY = (x) => FH / 2 - (Math.max(-r, Math.min(r, x)) / r) * (FH / 2);
-      const band = (a, b, col) => `<rect x="0" y="${FY(b)}" width="${W}" height="${FY(a) - FY(b)}" fill="${col}"/>`;
-      chart += `<h3>周波数（基準からのずれ${Gm.hzList(g).length > 1 ? '。いちばん乱れている網' : `。${Gm.freqNow(g)} Hz`}）</h3>
-        <svg class="gchart" viewBox="0 0 ${W} ${FH}" role="img" aria-label="周波数のずれ">${band(-Gm.FREQ.ok, Gm.FREQ.ok, 'var(--ok-bg)')}
-          <line x1="0" x2="${W}" y1="${FY(-Gm.FREQ.shed1)}" y2="${FY(-Gm.FREQ.shed1)}" stroke="var(--idk)" stroke-dasharray="3 3"/>
-          <line x1="0" x2="${W}" y1="${FY(-Gm.FREQ.black)}" y2="${FY(-Gm.FREQ.black)}" stroke="var(--ng)" stroke-dasharray="3 3"/>
-          <path d="M${hs.map((h, i) => `${X(i).toFixed(1)},${FY(h[6]).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--text)" stroke-width="1.4"/></svg>
-        <p class="legend"><span><i class="gl-okband"></i>±0.2 Hz 以内＝正常</span><span>黄の点線＝−0.8 Hz（負荷遮断）</span><span>赤の点線＝−2.0 Hz（全域停電）</span></p>`;
-    } else chart += '<p class="note">直流のあいだは周波数がありません。足りないときは電圧が下がり、電灯が暗くなります。</p>';
-  }
-  const K = g.last?.K || 0;
-  const topOut = Math.max(0, ...g.plants.filter((p) => Gm.PLANTS[p.type].ac).map((p) => g.last?.plants[p.id] || 0));
-  const l = g.last;
-  return {
-    title: '需給',
-    html: `${ev.length ? `<div class="gev">${ev.map((e) => `<p class="gevrow">${pic(e.key, 'mini')}<span><b>${Gm.EVENTS[e.key].name}</b><small>${Gm.EVENTS[e.key].text}（あと ${Mn.hoursText(e.until - g.t)}）</small></span></p>`).join('')}</div>` : ''}
-      ${l ? `<p class="small">いま：需要 ${kw(l.demand)} ・ 届いた ${kw(l.served)} ・ 損失 ${kw(l.loss)}${l.pump > 0.5 ? ` ・ くみ上げ ${kw(l.pump)}` : ''}${l.pumpedGen > 0.5 ? ` ・ 揚水の発電 ${kw(l.pumpedGen)}` : ''}${Gm.freqNow(g) ? ` ・ 周波数 ${(Gm.freqNow(g) + l.x).toFixed(2)} Hz` : ''} ・ ${gridState(g).text}</p>` : ''}
-      ${l?.why && Object.keys(l.why).length ? `<button class="btn small" data-nowsheet>届いていない町と原因（${Object.values(l.why).filter((w) => w.k !== 'dim').length}か所）</button>` : ''}
-      ${netsHtml(g)}
-      <h3>需要と電源（直近 ${hs.length}時間）</h3>
-      ${chart}
-      ${genMixHtml(g)}
-      ${econSummaryHtml(g, lc)}
-      ${devMode() ? devSupplyHtml(g, lc) : ''}
-      <h3>いまの系統</h3>
-      <p class="spread grow"><span>需要の上限（学習で決まる）</span><b>${kw(o.dmax)}</b></p>
-      <p class="small">Lv ${lc.level} ・ 定着 ${lc.mastered}問。お金では増えない。レベルと定着で広がる</p>
-      <p class="spread grow"><span>受けている需要（契約）</span><b>${kw(o.accepted)}</b></p>
-      <p class="spread grow"><span>これから24時間のピーク（予測）</span><b>${kw(o.peak)}</b></p>
-      <p class="spread grow"><span>使える発電機の合計（すべての網）</span><b class="${o.cap < o.peak ? 'gneg' : ''}">${kw(o.cap)}</b></p>
-      <p class="spread grow"><span>予備力の目標（${pct(g.reserve)}）</span><b>${kw(o.reserveKw)}</b></p>
-      ${lc.gate.rel ? `<p class="small">最大の発電機1台分は ${kw(o.biggest)}。${o.reserveKw >= o.biggest ? '1台止まっても埋められる（N-1）' : '<b class="gneg">1台止まると埋めきれない</b>'}</p>` : `<p class="small">電力系統工学「信頼度指標」を1問正解すると、予備力の目安（最大の発電機1台分との比較）が出ます</p>`}
-      ${Gm.freqNow(g) && K ? `<p class="spread grow"><span>系統定数 K</span><b>${kw(K)}/Hz</b></p><p class="small">Δf＝−ΔP/K。いまいちばん出力の大きい発電機（${kw(topOut)}）が止まると、余裕が足りていれば ${(topOut / K).toFixed(2)} Hz 下がる</p>` : ''}`,
-    bind: ({ onAll }) => {
-      onAll('[data-nowsheet]', 'click', nowSheet);
-      onAll('[data-focus]', 'click', (e) => {
-        const [kind, id] = e.currentTarget.dataset.focus.split(':');
-        focusOn(kind, id);
-      });
-      onAll('[data-econtab]', 'click', (e) => {
-        econTab = e.currentTarget.dataset.econtab;
-        drawPanel(true);
-      });
-    },
-  };
-}
 // 1.10.2 5.2：発電所の性能の単元と、石炭火力の燃料費・効率の1行（運び代倍率込み）
 export function perfUnitsOf(lc, key) {
   return (lc.tables || Gm.gridTables(null)).perf[key] || Gm.PERF[key] || [];
@@ -254,123 +184,12 @@ export function plantFuelText(g, lc, p) {
   return `燃料費（${fName}） ${cost.toFixed(1)} 円/kWh（効率 ${(eff * 100).toFixed(1)}%${haul}。${A.esc(perfUnitLabel(lc, D.perf))}の定着で最大 ${(D.eff[1] * 100).toFixed(0)}%）`;
 }
 // 1.12.1 運転・収支パネルに料金（売値）を並べて、燃料費（円/kWh）と比べられるようにする
-function tariffLineHtml(g) {
+export function tariffLineHtml(g) {
   const list = Object.entries(Gm.LOADS)
     .filter(([k, D]) => D.era <= g.era || g.loads.some((l) => l.type === k))
     .map(([, D]) => `${D.name} ${D.rate}`)
     .join('・');
   return `<p class="small">料金（売値）：${list} 円/kWh${Gm.evOn(g, 'priceWar') ? '（値下げ競争中は 2 割引き）' : ''}</p>`;
-}
-// 1.16.1 需給のパネル：今年（と前の年）の発電電力量の電源構成比
-function genMixHtml(g) {
-  const cur = Mn.genMixOf(g.yr);
-  const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
-  const prev = prevY ? Mn.genMixOf(prevY) : null;
-  if (!cur && !prev) return '';
-  const bar = (m, cls = 'gebar') => {
-    const segs = m.items.filter((x) => x.v > 1e-6).map((x) => `<i class="gm-${x.key}" style="width:${((x.v / m.total) * 100).toFixed(1)}%"></i>`).join('');
-    const lbl = m.items.filter((x) => x.v > 1e-6).map((x) => `${x.name} ${x.pct}%`).join('、');
-    return `<div class="${cls}" role="img" aria-label="発電の割合：${lbl}">${segs}</div>`;
-  };
-  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}`;
-  let html = '<div class="gmix"><h3>今年の発電の割合</h3>';
-  if (cur) {
-    const leg = cur.items.filter((x) => x.v > 1e-6).map((x) => `<span><i class="gm-${x.key}"></i>${x.name} ${x.pct}%</span>`).join('');
-    html += `${bar(cur)}<p class="small gekey">${leg}</p><p class="small">${sumLine(cur)}</p>`;
-  } else {
-    html += '<p class="small note">今年はまだ発電の記録がありません</p>';
-  }
-  if (prev) {
-    html += `<p class="small gmixprev">前の年（${prevY.idx + 1}年目）：${sumLine(prev)}</p>${bar(prev, 'gebar thin')}`;
-  }
-  return `${html}</div>`;
-}
-// 1.10.2 5.1・5.2：収支のまとめ（電力の横棒・お金の横棒・売れた 1 kWh あたり・発電所ごとの燃料費と捨てた分）
-function econSummaryHtml(g, lc) {
-  const raw = Gm.econSummary(g, econTab);
-  const s = raw.days > 0 || raw.hours > 0 ? raw : Gm.econEstimate(g, lc);
-  const tabs = `<div class="gseg gecontabs">${[['7d', '直近 7日の1日あたり'], ['1d', '昨日']].map(([k, lb]) => `<button class="btn small ${econTab === k ? 'on' : ''}" data-econtab="${k}">${lb}</button>`).join('')}</div>`;
-  const span = s.estimated ? '記録がまだないため、いまの系統の1日の見込み' : s.partial ? `今日のこれまで（${s.hours}時間分）` : econTab === '1d' ? '昨日の1日分' : `直近 ${s.days}日の1日あたり`;
-  if (!(s.gen > 0 || s.rev > 0 || s.expense > 0)) {
-    return `<div class="gecon"><h3>収支のまとめ</h3>${tabs}<p class="note">まだ記録がありません</p></div>`;
-  }
-  // 電力の横棒：発電＝売れた分＋送電の損失＋変圧器の損失＋捨てた分＋（揚水のくみ上げ）＋そのほか
-  const hasPump = g.plants.some((p) => p.type === 'pumped') || (s.pump || 0) > 0.5 || (s.pumpedGen || 0) > 0.5;
-  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + s.other, 1e-6);
-  const pw = (v) => `${Math.max(0, (v / gTot) * 100).toFixed(1)}%`;
-  const pPct = (v) => `${Math.round((v / gTot) * 100)}%`;
-  const pItems = [
-    ['gs-sold', '売れた', s.served],
-    ['gs-loss', '送電の損失', s.lineLoss],
-    ['gs-subloss', '変圧器の損失', s.subLoss],
-    ['gs-waste', '捨てた分', s.waste],
-    ...(hasPump ? [['gs-pump', '揚水のくみ上げ', s.pump]] : []),
-    ['gs-oth', 'そのほか', s.other],
-  ];
-  const pAria = `発電 ${kwh(s.gen)}：${pItems.map(([, lb, v]) => `${lb} ${pPct(v)}`).join('、')}`;
-  const pBar = `<div class="gebar" role="img" aria-label="${pAria}">
-    ${pItems.map(([cls, , v]) => `<i class="${cls}" style="width:${pw(v)}"></i>`).join('')}
-  </div>
-  <p class="small gekey">${pItems.map(([cls, lb, v]) => `<span><i class="${cls}"></i>${lb} ${kwh(v)}（${pPct(v)}）</span>`).join('')}</p>
-  ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}`;
-  // お金の横棒：収入（売電）と支出（燃料・保守・修理・返済）を同じ縮尺で 2 本並べる
-  const mMax = Math.max(s.rev, s.expense, 1);
-  const mw = (v) => `${Math.max(0, (v / mMax) * 100).toFixed(1)}%`;
-  const netCls = s.net < -0.5 ? 'gneg' : '';
-  const netText = s.net < -0.5 ? `−${yen(-s.net)}（赤字）` : `${s.net >= 0.5 ? '+' : ''}${yen(s.net)}`;
-  const mBars = `<div class="gebar2">
-    <div class="gebarrow"><span class="geblab">収入</span><div class="gebar"><i class="gs-rev" style="width:${mw(s.rev)}"></i></div><b class="gebval">${yenShort(s.rev)}</b></div>
-    <div class="gebarrow"><span class="geblab">支出</span><div class="gebar"><i class="gs-fuel" style="width:${mw(s.fuel)}"></i><i class="gs-maint" style="width:${mw(s.maint)}"></i><i class="gs-rep" style="width:${mw(s.repair)}"></i><i class="gs-loan" style="width:${mw(s.loan)}"></i></div><b class="gebval">${yenShort(s.expense)}</b></div>
-  </div>
-  <p class="spread grow"><span>差し引き（1日あたり）</span><b class="${netCls}">${netText}</b></p>
-  <p class="small gekey"><span><i class="gs-rev"></i>売電 ${yen(s.rev)}</span><span><i class="gs-fuel"></i>燃料 ${yen(s.fuel)}</span><span><i class="gs-maint"></i>保守 ${yen(s.maint)}</span><span><i class="gs-rep"></i>修理 ${yen(s.repair)}</span><span><i class="gs-loan"></i>返済 ${yen(s.loan)}</span></p>
-  ${s.reward > 0.5 ? `<p class="small">ミッションのご褒美（棒には含めない）：+${yen(s.reward)}/日</p>` : ''}`;
-  const perKwh = `<p class="small geunit">売れた 1 kWh あたり：売電 <b>${s.revPerKwh.toFixed(1)} 円</b>・燃料費 <b>${s.fuelPerKwh.toFixed(1)} 円</b>（損失と捨てた分を含む）</p>${tariffLineHtml(g)}`;
-  const hasAcTh = g.plants.some((p) => Gm.PLANTS[p.type].ac && Gm.PLANTS[p.type].coal);
-  const startsTxt = s.starts >= 1 ? (econTab === '1d' || s.partial ? Math.round(s.starts) : s.starts.toFixed(1).replace(/\.0$/, '')) : s.starts > 0 ? s.starts.toFixed(1) : '0';
-  const startRow = (s.startCost > 0.5 || hasAcTh)
-    ? `<div class="gedsave"><p class="small">起動費 <b>${yen(s.startCost)}</b>（${startsTxt}回）<small>${A.esc(Gm.START_WHY)}</small></p>${unitButtons(Gm.UC_UNITS)}</div>`
-    : '';
-  // 5.2 発電所ごとの行
-  const pRows = g.plants
-    .map((p) => {
-      const D = Gm.PLANTS[p.type];
-      const ps = s.plants?.[p.id];
-      const wasteStr = ps && ps.waste > 0.5 ? `<span class="gneg">最低出力で捨てた分 ${kwh(ps.waste)}/日</span>` : '';
-      const genStr = ps && ps.gen > 0.5 ? `発電 ${kwh(ps.gen)}/日` : '発電 0 kWh/日';
-      return `<div class="geplant"><p class="spread grow"><b>${D.short} ${kw(p.kw)}（${A.esc(Gm.nodeOf(g, p.site).name)}）</b><small>${genStr}</small></p>
-        <p class="small">${D.coal ? plantFuelText(g, lc, p) : '燃料なし'}${wasteStr ? `<br>${wasteStr}` : ''}</p>
-        ${D.coal ? unitButtons(perfUnitsOf(lc, D.perf)) : ''}</div>`;
-    })
-    .join('');
-  return `<div class="gecon">
-    <h3>収支のまとめ</h3>
-    ${tabs}
-    <p class="small">${span} ・ 発電 ${kwh(s.gen)}</p>
-    ${pBar}
-    ${mBars}
-    ${perKwh}
-    ${startRow}
-    ${Eu.econSaveHtml(g)}
-    ${pRows ? `<h4>発電所ごとの燃料費・捨てた分</h4>${pRows}` : ''}
-  </div>`;
-}
-// 開発者モード：数値を確かめやすいように、1日の収益の内訳と発電所ごとの出力・効率
-function devSupplyHtml(g, lc) {
-  const d = Dv.moneyDay(DEV.state.money);
-  const rows = g.plants.map((p) => {
-    const D = Gm.PLANTS[p.type];
-    const out = g.last?.plants[p.id] || 0;
-    return `<p class="spread grow"><span>${D.short} ${kw(p.kw)}（${A.esc(Gm.nodeOf(g, p.site).name)}）<small> ${plantState(g, p)}</small></span><small>出力 ${kw(out)}（${pct(p.kw ? out / p.kw : 0)}）${D.coal ? ` ・ 効率 ${(Gm.plantEff(p, lc, g) * 100).toFixed(1)}%${Gm.isJapan(g) ? ` ・ 燃料費 ${haulShort(g, p.site)}` : ''}` : ''}</small></p>`;
-  }).join('');
-  return `<div class="gdevbox"><h3>${DEV.demo ? "デモ" : "開発者モード"}：直近 ${d.hours}時間の収益の内訳</h3>
-    <p class="spread grow"><span>料金（売電）</span><b>${yen(d.rev)}</b></p>
-    <p class="spread grow"><span>燃料費</span><b>−${yen(d.fuel)}</b></p>
-    <p class="spread grow"><span>保守費</span><b>−${yen(d.maint)}</b></p>
-    <p class="spread grow"><span>修理費</span><b>−${yen(d.repair)}</b></p>
-    <p class="spread grow"><span>返済</span><b>−${yen(d.loan)}</b></p>
-    <p class="spread grow"><span>利益</span><b class="${d.profit < 0 ? 'gneg' : ''}">${yen(d.profit)}</b></p>
-    <h3>発電所ごとの出力・効率</h3>${rows || '<p class="note">発電所がありません</p>'}</div>`;
 }
 
 // 1.8.1 町の詳細から、その町の申し込みのカードへ
@@ -448,7 +267,8 @@ export function listPanel(g, lc) {
     .slice(0, 15)
     .map((r) => {
       const canC = r.consultTown && (g.era || 1) >= Gm.MACH_MIN_ERA && g.loads.some((l) => l.town === r.consultTown && l.type === 'factory');
-      const btns = `${r.motorTown ? `<button class="btn small primary" data-gomotor="${A.esc(r.motorTown)}">拡大図で見る</button>` : ''}${canC ? `<button class="btn small${r.motorTown ? '' : ' primary'}" data-goconsult="${A.esc(r.consultTown)}">この工場の相談に行く</button>` : ''}`;
+      const fqRec = r.fqAt != null ? (g.fqLog || []).find((e) => e.t === r.fqAt && (!r.fqMain || e.main === r.fqMain)) : null;
+      const btns = `${r.motorTown ? `<button class="btn small primary" data-gomotor="${A.esc(r.motorTown)}">拡大図で見る</button>` : ''}${canC ? `<button class="btn small${r.motorTown ? '' : ' primary'}" data-goconsult="${A.esc(r.consultTown)}">この工場の相談に行く</button>` : ''}${fqRec ? `<button class="btn small" data-fqrep="${r.fqAt}:${A.esc(r.fqMain || '')}">事故の瞬間を見る（再現）</button>` : ''}`;
       return `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${btns ? `<p class="gincbtns">${btns}</p>` : ''}${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`;
     })
     .join('');
@@ -491,6 +311,20 @@ export function listPanel(g, lc) {
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
       onAll('[data-gomotor]', 'click', (e) => openMotorFromGrid(e.currentTarget.dataset.gomotor, 'start'));
       onAll('[data-goconsult]', 'click', (e) => openConsultForTownFromGrid(e.currentTarget.dataset.goconsult, 'motor'));
+      onAll('[data-fqrep]', 'click', (e) => {
+        const [tStr, main] = e.currentTarget.dataset.fqrep.split(':');
+        const tNum = Number(tStr);
+        const rec = (G().fqLog || []).find((x) => x.t === tNum && (!main || x.main === main));
+        if (!rec) return A.toast('この事故の記録は古くなって消えました');
+        openFreqOverlay(G(), learningNow(), {
+          tab: 'trip',
+          rec,
+          unitButtons,
+          onUnit: goUnit,
+          esc: A.esc,
+          timeLabel: (tt) => timeLabel({ t: tt }),
+        });
+      });
       onAll('[data-gosupply]', 'click', () => setPanel('supply'));
     },
   };

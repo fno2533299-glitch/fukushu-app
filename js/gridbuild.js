@@ -1318,6 +1318,16 @@ export function overview(G, lc) {
   return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: lc.dmax, reserveKw: G.reserve * peak };
 }
 
+// 1.20.0 N-1 予備力の判定（cap - biggest と peak を比べる）
+export function n1Summary(o) {
+  const n1Cap = Math.max(0, (o.cap || 0) - (o.biggest || 0));
+  const peak = o.peak || 0;
+  const margin = (o.cap || 0) - peak;
+  const diff = n1Cap - peak;
+  const ok = diff >= -1e-9;
+  return { n1Cap, margin, diff, ok, shortfall: Math.max(0, -diff), surplus: Math.max(0, diff) };
+}
+
 // 1.14.3 事故の対処直後の残り停止時間（時間）
 export function incidentDownHours(G, inc) {
   if (!inc) return 0;

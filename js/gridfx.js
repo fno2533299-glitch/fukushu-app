@@ -29,6 +29,7 @@ export function leaveGrid() {
   U.townView = null;
   AL.queue = [];
   document.querySelector('.gmach')?.dispatchEvent(new CustomEvent('gmach:close'));
+  document.querySelector('.gfreqov')?.dispatchEvent(new CustomEvent('gfreqov:close'));
   // 1.7.3：地図の canvas のメモリを手放す。別の画面に入れ替わってから（保存を待つ間に地図が消えて見えないように）
   const cv = U.liveCv;
   U.liveCv = null;
@@ -47,7 +48,7 @@ export function collectAlerts() {
   AL.queue.push(...fresh);
   drainAlerts();
 }
-const alertIdle = () => onGrid() && !tutOn() && !DEV.running && !document.querySelector('.modal, .goverlay, .galert, .gtut');
+const alertIdle = () => onGrid() && !tutOn() && !DEV.running && !document.querySelector('.modal, .goverlay, .galert, .gtut, .gfreqov');
 export async function drainAlerts() {
   if (AL.busy || !AL.queue.length || !alertIdle()) return;
   AL.busy = true;
@@ -273,7 +274,7 @@ function netReserve(g) {
   return { margin: m.margin, main: m.main, many: ns.length > 1 };
 }
 // 網ごとの一覧（需給のパネル・いま起きていること）
-export function netsHtml(g, { inNow = false } = {}) {
+export function netsHtml(g, { inNow = false, noTitle = false } = {}) {
   const ns = g.last?.nets || [];
   if (!ns.length) return '';
   const name = (n) => A.esc(Gm.nodeOf(g, n.main)?.name || '');
@@ -324,7 +325,7 @@ export function netsHtml(g, { inNow = false } = {}) {
       return `<p class="gnetrow"><b>直流 ${nA}〜${nB}</b><small>${txt}</small></p>`;
     }),
   ].join('');
-  return `<h3>網ごと（いま）</h3><p class="small">直流の網と交流の網は別々に動きます（直流の発電所は直流の線にだけ、交流の発電所は交流の線にだけ送れる）。</p>${rows}${links ? `<h4>連系（FC・直流送電）</h4>${links}` : ''}`;
+  return `${noTitle ? '' : '<h3>網ごと（いま）</h3>'}<p class="small">直流の網と交流の網は別々に動きます（直流の発電所は直流の線にだけ、交流の発電所は交流の線にだけ送れる）。</p>${rows}${links ? `<h4>連系（FC・直流送電）</h4>${links}` : ''}`;
 }
 // ---- 1.7.4 いま起きていること：届いていない町と原因（1行ずつ）・電圧の低下・使用率 100% 超の線・網ごとの予備。行を押すとその場所へ地図が寄る ----
 export function nowSheet() {

@@ -750,12 +750,19 @@ function runNet(G, lc, t, net, dem, fc, o) {
   // 実際：この時間に止まった発電機（o.trip）を外し、実際の需要との差をガバナが受ける
   const alive = units.filter((u) => !o.trip?.has(u.p.id));
   res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
+  res.trippedInfo = units.filter((u) => o.trip?.has(u.p.id)).map((u) => ({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.kw, out: plan.out.get(u.p.id) || 0 }));
   const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
   const R = A + fcOut - fcIn + est;
   const dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
   const out = new Map(alive.map((u) => [u.p.id, plan.out.get(u.p.id)]));
   let ratio = 1;
   if (!alive.length) {
+    if (!net.dc) {
+      res.dP = Math.max(0, dP);
+      res.freqLoad = Math.max(A, A_eff);
+      res.aliveUnits = [];
+      res.xAfterShed = 0;
+    }
     if (fcIn > 1e-6 && A > 0) {
       ratio = Math.min(1, fcIn / Math.max(A + est, 1e-9));
       res.noGen = ratio < 0.999;
@@ -775,11 +782,16 @@ function runNet(G, lc, t, net, dem, fc, o) {
     ratio = Math.max(0, 1 - res.dim); // 足りない分は交流の網が受け持つ。どこからも来なければ、電圧の低下になる（solve）
   } else if (dP > 0) {
     for (const u of alive) u.head = Math.max(0, u.cap - out.get(u.p.id));
-    const fo = freqOutcome(alive, dP, Math.max(A, A_eff), f0);
+    const freqLoad = Math.max(A, A_eff);
+    const fo = freqOutcome(alive, dP, freqLoad, f0);
     res.x = -fo.x;
     res.x0 = fo.x0;
     res.shed = fo.shed;
     res.K = systemK(alive, A, f0);
+    res.dP = dP;
+    res.freqLoad = freqLoad;
+    res.aliveUnits = alive.map((u) => [u.kw, u.head]);
+    res.xAfterShed = -fo.x;
     if (fo.black) {
       res.black = true;
       ratio = 0;
@@ -806,6 +818,10 @@ function runNet(G, lc, t, net, dem, fc, o) {
     const K = alive.reduce((a, u) => a + u.kw / (DROOP * f0), 0) + KL * A;
     res.x = Math.min(sur, room) / Math.max(K, 1e-9);
     res.K = K;
+    res.dP = 0;
+    res.freqLoad = Math.max(A, A_eff);
+    res.aliveUnits = alive.map((u) => [u.kw, Math.max(0, u.cap - (out.get(u.p.id) || 0))]);
+    res.xAfterShed = res.x;
     const downOrder = [...alive.filter((u) => u.p.type !== 'nuclear').reverse(), ...alive.filter((u) => u.p.type === 'nuclear').reverse()];
     const cut = new Map();
     for (const u of downOrder) {

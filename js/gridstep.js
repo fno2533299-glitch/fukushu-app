@@ -207,23 +207,60 @@ export function step(G, lc) {
       if (net.dc && f.p > 0 && f.loss / f.p > 0.1) raise(G, lc, 'dcDrop', { town: nodeOf(G, e.b).town ? e.b : e.a, line: e.id, what: `${lineName(G, e)}の末端で、電圧が 1 割以上 下がっている。`, cool: 24 * 30 });
     }
     if (r.subs) for (const [n, s] of r.subs) last.subs[n] = s.util;
-    if (r.black && !r.noGen && r.bs !== undefined) {
+    const isNewBlack = !!(r.black && !r.noGen && r.bs !== undefined);
+    const isShed = (r.shed || 0) > 0;
+    const trippedFail = (r.trippedInfo || []).filter((tr) => trip.has(tr.id));
+    let fqMain = null;
+    if (!net.dc && (isNewBlack || isShed || trippedFail.length) && r.load > 0) {
+      const towns = net.nodes.filter((n) => (sol.dem.get(n)?.a || 0) > 1e-6);
+      fqMain = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || net.plants[0]?.site || null;
+      const topTrip = trippedFail.length ? [...trippedFail].sort((a, b) => b.out - a.out || b.kw - a.kw)[0] : null;
+      (G.fqLog ||= []).unshift({
+        t,
+        main: fqMain,
+        f0: r.hz || G.hz || 50,
+        cause: trippedFail.length ? 'trip' : 'short',
+        plantId: topTrip?.id || null,
+        plantSite: topTrip?.site || null,
+        plantType: topTrip?.type || null,
+        plantKw: topTrip?.kw || 0,
+        lostKw: trippedFail.length ? Math.round(trippedFail.reduce((a, x) => a + x.out, 0) * 100) / 100 : 0,
+        dP: Math.round((r.dP || 0) * 100) / 100,
+        load: Math.round((r.freqLoad ?? r.load ?? 0) * 100) / 100,
+        units: (r.aliveUnits || []).map(([k, h]) => [Math.round(k * 100) / 100, Math.round(h * 100) / 100]),
+        x0: Math.round((r.x0 || 0) * 10000) / 10000,
+        xShed: Math.round(Math.max(0, -(r.xAfterShed ?? r.x ?? 0)) * 10000) / 10000,
+        xEnd: Math.round(Math.max(0, -(r.x ?? 0)) * 10000) / 10000,
+        shed: r.shed || 0,
+        black: isNewBlack,
+        afc: !!(r.afc && r.afc.kw > 0.5),
+        afcKw: Math.round((r.afc?.kw || 0) * 100) / 100,
+      });
+    }
+    const freqNumReason = () => {
+      const dP = r.dP || 0;
+      const headSum = (r.aliveUnits || []).reduce((a, [, h]) => a + h, 0);
+      const resGoal = (r.load || 0) * G.reserve;
+      const biggestNet = Math.max(0, ...net.plants.filter((p) => p.readyAt <= t && !p.idle && (p.downUntil <= t || trip.has(p.id))).map((p) => p.kw));
+      return `足りなかった ${fmtKw(dP)} のうち、回っていた発電機の余裕は ${fmtKw(headSum)} だけ（予備力の目標 ${Math.round(G.reserve * 100)}%＝${fmtKw(resGoal)}、いちばん大きい1台 ${fmtKw(biggestNet)}）。`;
+    };
+    if (isNewBlack) {
       const recMsg = r.bsFast
         ? '総合自動給電で復旧の手順を早めた（6 → 3 時間）。'
         : r.bs
           ? 'ブラックスタートできる電源から、6時間で復旧する。'
           : 'ブラックスタートできる電源がなく、復旧に3日かかる。';
-      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${recMsg}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${freqNumReason()}${recMsg}`, why: '予備力の不足', units: INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
       note(G, '全域停電が起きた');
       G.blackoutFx = true;
-    } else if (r.shed > 0) {
+    } else if (isShed) {
       const dualHelp = !net.dc && r.hz
         ? G.plants.filter((p) => p.dualHz && plantReady(p, t) && (p.dualSide || p.hz) !== r.hz && (net.vnodes || []).includes(`${p.site}@${r.hz}`))
         : [];
       const dualTip = dualHelp.length
         ? ` もう片方の側に出している両サイクル発電所（${dualHelp.map((p) => nodeOf(G, p.site).name).join('・')}）がある。切り替えれば助けられる。`
         : '';
-      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units });
+      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${freqNumReason()}${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
     }
     if (r.over) addReport(G, { title: '周波数の上がりすぎ', what: '需要が急に減り、発電機が1台 保護で外れた。', why: '需要の急減', units: INCIDENTS.genTrip.units });
     if (r.fcSaved && r.fcHelpers?.length) {
@@ -402,6 +439,7 @@ export function step(G, lc) {
   if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * (loss / Math.max(served, 1e-9)));
   G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100]);
   if (G.hist.length > 168) G.hist.shift();
+  if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
   G.t = t + 1;
   finishCircuits(G, G.t);
   finishUpgradeLines(G, G.t);

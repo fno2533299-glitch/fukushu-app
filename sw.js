@@ -1,6 +1,6 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // アプリを更新したら CACHE の番号を上げる（index.html の APP_VERSION も合わせる）
-const CACHE = 'fukushu-1.19.0';
+const CACHE = 'fukushu-1.20.0';
 const FILES = [
   './',
   './index.html',
@@ -25,6 +25,8 @@ const FILES = [
   './js/gridsel.js',
   './js/griddetail.js',
   './js/gridpanels.js',
+  './js/gridsupply.js',
+  './js/gridfreqfx.js',
   './js/gridquiz.js',
   './js/gridctrlui.js',
   './js/grideconui.js',

@@ -20,7 +20,8 @@ import {
   buildPanel, closeSel, detailAt, drawDetail, drawMenu, exitBuild, goUnit, renderBuildBarInto, renderBuildCardInto, renderDetailInto, sheet,
 } from './gridsel.js';
 import { bindOutlook, hvdcPanel, linePanel, nodePanel, sourcesSheet } from './griddetail.js';
-import { drainMissions, listPanel, managePanel, rebuildDialog, runPanel, summaryPanel, supplyPanel } from './gridpanels.js';
+import { drainMissions, listPanel, managePanel, rebuildDialog, runPanel, summaryPanel } from './gridpanels.js';
+import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
@@ -143,7 +144,7 @@ export function seen(id) {
 // いま出している系統を保存する（開発者モードでは kv「gridDev」）
 export const save = () => store.save();
 export const onGrid = () => A.S.view === 'grid' && !!document.querySelector('.gscreen');
-const idle = () => onGrid() && !document.querySelector('.modal, .goverlay');
+const idle = () => onGrid() && !document.querySelector('.modal, .goverlay, .gfreqov');
 
 async function tick() {
   if (!A?.S.grid || document.hidden) return;

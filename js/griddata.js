@@ -577,6 +577,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
     perfMax: { ...perfMax },
     hist: [], last: null, lossRatio: 0.03,
+    fqLog: [], // 1.20.0 負荷遮断・全域停電・発電機故障の瞬間再現用ログ（新しい順、最大20件・168時間）
     acc: newAcc(), yr: newYear(0, 20), years: [], best: null, past,
     litTowns: {}, freshLit: [], // 1.10.3 初めて電気が届いた町
     econCur: newEconDay(), econDays: [], deficitAlerted: false, deficitAlertAt: null,
@@ -639,6 +640,7 @@ export function upgrade(G) {
     if (G.ctrl.gammaAutoVal === undefined) G.ctrl.gammaAutoVal = null;
   }
   if (!Array.isArray(G.lamHist)) G.lamHist = [];
+  if (!Array.isArray(G.fqLog)) G.fqLog = [];
   if (G.edDays == null) G.edDays = 0;
   if (G.ucPlan === undefined) G.ucPlan = null;
   if (G.ucBest === undefined) G.ucBest = null;

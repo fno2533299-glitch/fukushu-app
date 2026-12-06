@@ -1781,3 +1781,76 @@ details.imp-row > summary { cursor: pointer; }
 .gc-tbl tr.adopt { background: var(--ok-bg); }
 .gc-toast { position: fixed; left: 12px; right: 12px; bottom: 72px; z-index: 65; max-width: 440px; margin: 0 auto; background: var(--text); color: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 0.8rem; text-align: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .gc-toast[hidden] { display: none; }
+
+/* 1.20.0 需給パネル（札・畳める見出し・予備力の棒・給電の得・メリットオーダー）・拡大・事故の瞬間（再現） */
+.gschips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+details.gdsec summary .v { text-align: right; }
+details.gdsec summary .v.ng { color: var(--ng); font-weight: 700; }
+.gdsec .gecon, .gdsec .gmix { border-top: 0; padding-top: 0; margin-top: 2px; }
+.gscharthead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.gscharthead .btn { margin: 0; }
+details.gsub { border-top: 1px dashed var(--line); margin-top: 8px; }
+details.gsub summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 2px; font-size: 0.86rem; font-weight: 600; cursor: pointer; }
+details.gsub summary::-webkit-details-marker { display: none; }
+details.gsub summary .v { margin-left: auto; font-weight: 500; font-size: 0.78rem; color: var(--muted); text-align: right; }
+details.gsub summary::after { content: "›"; color: var(--muted); transition: transform .15s; margin-left: 4px; }
+details.gsub[open] summary::after { transform: rotate(90deg); }
+details.gsub.gq summary { color: var(--primary); font-weight: 600; }
+.gtrip { background: var(--ng-bg); border-radius: 10px; padding: 8px 10px; margin: 8px 0 4px; font-size: 0.84rem; line-height: 1.5; }
+.gtrip b { color: var(--ng); }
+
+/* 供給力と予備力の棒 */
+.ggverdict { font-size: 1.05rem; font-weight: 700; margin: 6px 0 2px; }
+.ggcmp { margin: 0 0 6px; }
+.gg { margin: 4px 0 8px; }
+.ggrow { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); align-items: center; gap: 6px; font-size: 0.78rem; margin: 5px 0; }
+.ggtrack { position: relative; height: 20px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.ggtrack i { position: absolute; top: 0; bottom: 0; display: block; }
+.ggtrack .pk { width: 0; border-left: 2px dashed var(--text); opacity: .7; }
+.c-need { background: var(--primary); opacity: .8; }
+.c-res { background: repeating-linear-gradient(135deg, var(--primary) 0 3px, transparent 3px 6px); opacity: .55; }
+.c-cap { background: var(--ok); opacity: .75; }
+.c-big { background: repeating-linear-gradient(135deg, var(--gwarn) 0 4px, color-mix(in srgb, var(--gwarn) 35%, transparent) 4px 8px); }
+.c-n1 { background: var(--ok); opacity: .75; }
+.c-n1.ng { background: var(--ng); opacity: .8; }
+.c-acc { background: var(--muted); opacity: .55; }
+.ggkey { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.76rem; color: var(--muted); margin: 4px 0 6px; }
+.ggkey span { display: inline-flex; align-items: center; gap: 4px; }
+.ggkey i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; flex: none; }
+
+/* 給電で得した分 */
+.gbignum { font-size: 1.65rem; font-weight: 800; line-height: 1.15; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.gbignum small { font-size: 0.8rem; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.gsbar { display: grid; grid-template-columns: 6.8em minmax(0, 1fr) auto; gap: 6px; align-items: center; font-size: 0.8rem; margin: 4px 0; }
+.gsbar .t { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.gsbar .t i { display: block; height: 100%; background: var(--ok); }
+.gsbar .t i.h { background: var(--ghydro); }
+
+/* メリットオーダー SVG */
+.gmo { width: 100%; height: auto; display: block; }
+.gmo text { font-size: 9px; fill: var(--text); }
+.gmo .mut { fill: var(--muted); }
+
+/* 拡大・事故の瞬間（再現）全画面シート */
+.gfreqov { position: fixed; inset: 0; background: var(--card); z-index: 60; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.gfreqov .govin { max-width: 760px; margin: 0 auto; padding: calc(8px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom)); }
+.gfreqov .ovhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gfreqov .ovhead h2 { font-size: 1.04rem; margin: 0; }
+.gfreqov .ovhead .x { border: 0; background: none; font-size: 1.3rem; color: var(--muted); min-width: 44px; min-height: 44px; }
+.gfreqov h3 { font-size: 0.9rem; margin: 10px 0 4px; color: var(--muted); }
+.gfreqov .readout { display: flex; align-items: baseline; gap: 12px; margin: 6px 0 2px; flex-wrap: wrap; }
+.gfreqov .readout .hz { font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.gfreqov .readout .sec { font-size: 0.9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gfreqov .phase { background: var(--bg); border-radius: 10px; padding: 8px 10px; font-size: 0.86rem; line-height: 1.55; min-height: 4.5em; margin: 6px 0; }
+.gfreqov .phase b { display: block; margin-bottom: 2px; }
+.gfreqov .ctrl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.gfreqov .ctrl .btn { margin: 0; }
+.gfreqov .ctrl input[type=range] { flex: 1 1 140px; min-height: 44px; accent-color: var(--primary); }
+.gfreqov .gtl { list-style: none; padding: 0; margin: 8px 0; font-size: 0.84rem; }
+.gfreqov .gtl li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.gfreqov .gtl li.on { font-weight: 700; }
+.gfreqov .gtl .tt { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.gfreqov .gzread { font-size: 0.84rem; background: var(--bg); border-radius: 10px; padding: 6px 10px; min-height: 3.2em; margin: 6px 0; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) {
+  details.gsub summary::after { transition: none; }
+}

@@ -318,6 +318,64 @@ export function hydroInflow(G, p, t) {
   const f = flowFactor(G, t);
   return p.type === 'dam' ? p.kw * f * 0.4 : p.kw * f * (POND_HOURS / 24);
 }
+
+// 1.20.0 メリットオーダー図のデータ（網ごとの運転できる発電所を 1 kWh あたりの燃料費の安い順に並べる）
+export function meritOrderNets(G, lc, econPlants = null) {
+  const t = G.t;
+  const prioIdx = new Map((G.priority || []).map((id, i) => [id, i]));
+  const acNets = networks(G, t, false);
+  const dcNets = networks(G, t, true);
+  const fc24 = Array.from({ length: 24 }, (_, h) => {
+    const m = new Map();
+    for (const ld of G.loads) m.set(ld.town, (m.get(ld.town) || 0) + loadKw(G, ld, t + h));
+    return m;
+  });
+  const out = [];
+  for (const net of [...acNets, ...dcNets]) {
+    const ready = net.plants.filter((p) => plantReady(p, t));
+    if (!ready.length) continue;
+    const f0 = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+    const netRec = (G.last?.nets || []).find((n) => !!n.dc === !!net.dc && (!net.dc ? n.hz === f0 : true) && net.nodes.includes(n.main));
+    const towns = net.nodes.filter((id) => nodeOf(G, id)?.town);
+    const demand = netRec ? netRec.load : towns.reduce((a, id) => a + (G.last?.towns?.[id]?.d || 0), 0);
+    const mainId = netRec?.main || [...towns].sort((a, b) => (G.last?.towns?.[b]?.d || 0) - (G.last?.towns?.[a]?.d || 0))[0] || ready[0].site;
+    const mainName = nodeOf(G, mainId)?.name || mainId;
+    const label = net.dc ? `直流（${mainName}）` : `交流 ${f0} Hz（${mainName}）`;
+    const key = net.dc ? `dc:${mainId}` : `ac:${f0}:${mainId}`;
+    let peak = 0;
+    for (const fm of fc24) {
+      let s = 0;
+      for (const id of net.nodes) s += fm.get(id) || 0;
+      if (s > peak) peak = s;
+    }
+    const items = ready.map((p) => {
+      const D = P(p);
+      const kwNow = capNow(G, p, t, false, lc);
+      const fk = D.fuel || 'coal';
+      const cost = D.coal ? fuelPrice(G, t, p.site, fk) / plantEff(p, lc, G) : 0;
+      const colorKey = !D.ac ? 'dc' : !D.coal ? 'hydro' : fk;
+      const name = nodeOf(G, p.site)?.name || p.site;
+      const waste = (econPlants?.[p.id]?.waste || 0) > 0.5;
+      return { id: p.id, name, short: D.short, type: p.type, kw: kwNow, full: p.kw, cost, colorKey, waste, prio: prioIdx.get(p.id) ?? 1e9 };
+    });
+    const list = [...items].sort((a, b) => a.cost - b.cost || a.prio - b.prio);
+    const byPrio = [...items].sort((a, b) => a.prio - b.prio);
+    let prioDiff = false;
+    if (!edEnabled(G, t) && byPrio.length >= 2) {
+      for (let i = 0; i < byPrio.length && !prioDiff; i++) {
+        for (let j = i + 1; j < byPrio.length; j++) {
+          if (byPrio[i].cost > byPrio[j].cost + 0.05) {
+            prioDiff = true;
+            break;
+          }
+        }
+      }
+    }
+    const totalKw = list.reduce((a, x) => a + x.kw, 0);
+    out.push({ key, label, dc: !!net.dc, hz: f0, demand, peak, totalKw, list, prioDiff });
+  }
+  return out;
+}
 export function hydroMaxStore(p) {
   return p.kw * (p.type === 'dam' ? DAM_HOURS : POND_HOURS);
 }
