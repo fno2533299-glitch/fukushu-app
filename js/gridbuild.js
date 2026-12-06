@@ -14,7 +14,7 @@ import {
   assignSplitSides, capNow, evOn, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantReady, plantVNode, sideOfVNode,
   solve, townForecast, townVNode, townWhy, whyText,
 } from './gridnet.js';
-import { addReport, fmtKw, lineName, markTramHist, note, targetOf } from './gridevents.js';
+import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetOf } from './gridevents.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 
@@ -749,24 +749,241 @@ export function setHz(G, hz) {
 export function previewApp(G, lc, appId) {
   const app = G.apps.find((a) => a.id === appId);
   if (!app) return null;
-  const C = structuredClone(G);
-  C.loads.push({ id: 'preview', town: app.town, type: app.type, kw: app.kw, cap: false });
   const day = Math.floor(G.t / 24) * 24;
   const t = day + peakHour(app.type) + (day + peakHour(app.type) < G.t ? 24 : 0);
+  const sol0 = solve(G, lc, t, { dry: true, assume: true, noNoise: true });
+  const C = structuredClone(G);
+  C.loads.push({ id: 'preview', town: app.town, type: app.type, kw: app.kw, cap: false });
   const sol = solve(C, lc, t, { dry: true, assume: true, noNoise: true });
-  let line = 0, sub = 0, cap = 0, load = 0;
-  for (const r of sol.results) {
-    for (const f of r.flows.values()) line = Math.max(line, f.util || 0);
-    for (const s of (r.subs || new Map()).values()) sub = Math.max(sub, s.util);
+  const rsAll = sol.results.filter((r) => r.net?.nodes.includes(app.town));
+  const rs = app.type === 'tram' ? rsAll.filter((r) => !r.net?.dc) : rsAll;
+  const net = app.type === 'tram' ? rs.length > 0 : rsAll.length > 0;
+  const scan = net ? rs : sol.results;
+  let line = 0, lineId = null, sub = 0, subTown = null, cap = 0, load = 0;
+  for (const r of scan) {
+    for (const [lid, f] of r.flows) if ((f.util || 0) > line) (line = f.util), (lineId = lid);
+    for (const [tn, s] of r.subs || new Map()) if (s.util > sub) (sub = s.util), (subTown = tn);
     cap += r.cap;
     load += r.load;
   }
+  let beforeLine = 0, beforeSub = 0;
+  for (const r of sol0.results) {
+    if (lineId && r.flows.has(lineId)) beforeLine = r.flows.get(lineId).util || 0;
+    if (subTown && r.subs?.has(subTown)) beforeSub = r.subs.get(subTown).util || 0;
+  }
   const reach = (sol.served.get(app.town) || 0) > 0.999;
   // 1.6.4 net：町が発電機のある網（交流・直流）に入っているか。届かないときの文を、道がないのか・設備が足りないのかで分ける
-  const net = sol.results.some((r) => r.net?.nodes.includes(app.town));
   const conv = sol.convs?.get(app.town) || 0;
+  const beforeConv = sol0.convs?.get(app.town) || 0;
   const tramWhy = sol.tramWhy?.get(app.town) || null;
-  return { reach, net, served: sol.served.get(app.town) || 0, line, sub, conv, tramWhy, cap, load, margin: load > 0 ? cap / load - 1 : 0, hour: t % 24 };
+  const hasHvLineNoSub = G.lines.some((l) => !LINES[l.kind].dc && LINES[l.kind].hv && (l.a === app.town || l.b === app.town)) && !G.subs.some((s) => s.town === app.town);
+  const from = !net ? nearestLitTown(G, app.town, { sameIslandFirst: true }) : null;
+  let fromCap = 0, fromLoad = 0;
+  if (from) {
+    for (const r of sol0.results.filter((x) => x.net?.nodes.includes(from.town))) {
+      fromCap += r.cap;
+      fromLoad += r.load;
+    }
+  }
+  const addPeakKw = loadKw(G, { town: app.town, type: app.type, kw: app.kw, cap: false }, t);
+  return {
+    reach, net, served: sol.served.get(app.town) || 0, line, lineId, beforeLine, sub, subTown, beforeSub,
+    conv, beforeConv, tramWhy, cap, load, margin: load > 0 ? cap / load - 1 : 0, hour: t % 24,
+    hasHvLineNoSub, from, fromCap, fromLoad, addPeakKw,
+  };
+}
+
+function bestSubQuote(G, lc, town, needKw) {
+  const sizes = SUB_SIZES.filter((m) => m * 1000 >= needKw);
+  for (const mva of sizes) {
+    const q = quoteSub(G, lc, { town, mva });
+    if (q.ok) return { mva, q };
+  }
+  for (const mva of [...SUB_SIZES].reverse()) {
+    const q = quoteSub(G, lc, { town, mva });
+    if (q.ok) return { mva, q };
+  }
+  return null;
+}
+
+function bestConvQuote(G, lc, town, needKw, assumeSub = false) {
+  const gProxy = assumeSub && !G.subs.some((s) => s.town === town) ? { ...G, subs: [...G.subs, { town }] } : G;
+  const types = eraStatus(lc, CONVS.mercury.era) === 'ok' && !gateCheck(lc, CONVS.mercury.gates, true) ? ['mercury', 'rotary'] : ['rotary', 'mercury'];
+  const sizes = CONV_SIZES.filter((k) => k >= needKw);
+  for (const type of types) {
+    for (const kw of sizes) {
+      const q = quoteConv(gProxy, lc, { type, kw, town });
+      if (q.ok) return { type, kw, q };
+    }
+  }
+  for (const type of types) {
+    for (const kw of [...CONV_SIZES].reverse()) {
+      const q = quoteConv(gProxy, lc, { type, kw, town });
+      if (q.ok) return { type, kw, q };
+    }
+  }
+  return null;
+}
+
+function estimateNewTownWork(G, lc, app, from) {
+  if (!from) return { text: '線と変圧器（発電所のある町から線を引く）', cost: null, yen: null, hours: null };
+  const fromHasAc = G.plants.some((x) => P(x).ac && x.site === from.town) || G.lines.some((l) => !LINES[l.kind].dc && (l.a === from.town || l.b === from.town));
+  const fromHasDc = G.plants.some((x) => !P(x).ac && x.site === from.town) || G.lines.some((l) => LINES[l.kind].dc && (l.a === from.town || l.b === from.town));
+  const tryKinds = (kinds) => {
+    const ok = [];
+    for (const kind of kinds) {
+      const K = LINES[kind];
+      if (app.type === 'tram' && K.dc) continue;
+      const q = quoteLine(G, lc, { a: from.town, b: app.town, kind, route: 'direct' });
+      if (q.ok) ok.push({ kind, K, q, cap: q.cableCap ?? K.cap });
+    }
+    return ok;
+  };
+  const allKinds = Object.keys(LINES);
+  let cands = [];
+  if (app.type === 'tram') cands = tryKinds(allKinds.filter((k) => !LINES[k].dc));
+  else if (fromHasAc && !fromHasDc) cands = tryKinds(allKinds.filter((k) => !LINES[k].dc));
+  else if (fromHasDc && !fromHasAc) cands = tryKinds(allKinds.filter((k) => LINES[k].dc));
+  if (!cands.length) cands = tryKinds(allKinds);
+  if (!cands.length) {
+    return { text: `${from.name}から線を引く（距離 約 ${from.km.toFixed(1)} km）`, cost: null, yen: null, hours: null };
+  }
+  const fit = cands.filter((c) => c.cap >= app.kw);
+  const chosen = fit.length
+    ? fit.sort((a, b) => a.q.base - b.q.base || a.K.cap - b.K.cap)[0]
+    : cands.sort((a, b) => b.cap - a.cap || a.q.base - b.q.base)[0];
+  const needSub = (chosen.K.hv || app.type === 'tram') && !G.subs.some((s) => s.town === app.town);
+  const subEst = needSub ? bestSubQuote(G, lc, app.town, app.kw) : null;
+  const convEst = app.type === 'tram' ? bestConvQuote(G, lc, app.town, app.kw, !!subEst) : null;
+  const cost = chosen.q.cost + (subEst?.q.cost || 0) + (convEst?.q.cost || 0);
+  const yen = (chosen.q.yen || 0) + (subEst?.q.yen || 0) + (convEst?.q.yen || 0);
+  const hours = Math.max(chosen.q.hours || 0, subEst?.q.hours || 0, convEst?.q.hours || 0);
+  const parts = [`${from.name}から ${chosen.K.short} 約 ${chosen.q.km.toFixed(1)} km`];
+  if (subEst) parts.push(`変圧器 ${subEst.mva} MVA`);
+  else if (needSub) parts.push('変圧器');
+  if (convEst) parts.push(`変換所 ${fmtKw(convEst.kw)}`);
+  else if (app.type === 'tram') parts.push('変換所');
+  return {
+    text: `${parts.join('・')}（目安）`,
+    cost,
+    yen,
+    hours,
+    lineKind: chosen.kind,
+    subMva: subEst?.mva || null,
+    convKw: convEst?.kw || null,
+  };
+}
+
+// 1.21.0 申し込みカードの受けやすさ判定・比べた数字・要る工事の見積もり・売上
+export function assessApp(G, lc, appId) {
+  const app = G.apps.find((a) => a.id === appId);
+  if (!app) return null;
+  const p = previewApp(G, lc, appId);
+  const pctTxt = (v) => `${Math.round(v * 100)}%`;
+  let dayKwh = 0;
+  for (let k = 0; k < 24; k++) dayKwh += loadKw(G, { town: app.town, type: app.type, kw: app.kw, cap: false }, G.t + k);
+  const war = evOn(G, 'priceWar', G.t) ? 0.8 : 1;
+  const revPerDay = dayKwh * LOADS[app.type].rate * war;
+
+  // 道がない・または 11 kV 以上の線があるが変圧器がない
+  if (!p.net) {
+    if (p.hasHvLineNoSub) {
+      const subEst = bestSubQuote(G, lc, app.town, app.kw);
+      const shortKw = p.from ? Math.max(0, p.fromLoad + p.addPeakKw - p.fromCap) : 0;
+      const alsoGen = p.from && shortKw > 0.5;
+      const cmpLines = ['変電所（変圧器）がない（11 kV 以上の線をつなぐには変圧器が要る）'];
+      if (alsoGen) cmpLines.push(`受けるとピーク（${p.hour}時）で ${fmtKw(shortKw)} 足りない（使える ${fmtKw(p.fromCap)} ＜ 需要 ${fmtKw(p.fromLoad + p.addPeakKw)}）`);
+      const text = `${subEst ? `変圧器 ${subEst.mva} MVA` : '変圧器'}${alsoGen ? ` ＋ 足りない分 ${fmtKw(shortKw)} 以上の発電所` : ''}`;
+      return {
+        p, revPerDay, ease: 2, alsoGen, sortKey: 2 + (alsoGen ? 0.5 : 0),
+        badge: `線・変圧器が要る${alsoGen ? '（発電所も）' : ''}`,
+        cmpLines,
+        work: { text, cost: subEst?.q.cost ?? null, yen: subEst?.q.yen ?? null, hours: subEst?.q.hours ?? null, subMva: subEst?.mva || null },
+      };
+    }
+    const work = estimateNewTownWork(G, lc, app, p.from);
+    const shortKw = p.from ? Math.max(0, p.fromLoad + p.addPeakKw - p.fromCap) : 0;
+    const alsoGen = !!p.from && shortKw > 0.5;
+    const cmpLines = [p.from ? `電気の届く道がない（いちばん近い届いている町：${p.from.name}から ${p.from.km.toFixed(1)} km）` : '電気の届く道がない'];
+    if (alsoGen) {
+      cmpLines.push(`受けるとピーク（${p.hour}時）で ${fmtKw(shortKw)} 足りない（使える ${fmtKw(p.fromCap)} ＜ 需要 ${fmtKw(p.fromLoad + p.addPeakKw)}）`);
+      work.text = `${work.text} ＋ 足りない分 ${fmtKw(shortKw)} 以上の発電所`;
+    }
+    return {
+      p, revPerDay, ease: 2, alsoGen, sortKey: 2 + (alsoGen ? 0.5 : 0),
+      badge: `線・変圧器が要る${alsoGen ? '（発電所も）' : ''}`,
+      cmpLines,
+      work,
+    };
+  }
+
+  // 網につながっている場合：変換所・変圧器・線・発電所を判定
+  const needConv = app.type === 'tram' && (p.conv > 1 || (p.tramWhy && ['noConv', 'convCap'].includes(p.tramWhy.k)));
+  const needSub = p.sub > 1 || p.tramWhy?.k === 'noSub';
+  const needLine = p.line > 1;
+  const genShort = Math.max(0, p.load - p.cap);
+  const needGen = genShort > 0.5;
+
+  if (needConv || needSub || needLine) {
+    const cmpLines = [];
+    const parts = [];
+    let cost = 0, yen = 0, hours = 0, hasPrice = false;
+    if (needConv) {
+      cmpLines.push(p.tramWhy ? whyText(G, p.tramWhy) : `変換所の使用率 ${pctTxt(p.beforeConv)} → ${pctTxt(p.conv)}`);
+      const cEst = bestConvQuote(G, lc, app.town, app.kw, false);
+      parts.push(cEst ? `変換所 ${fmtKw(cEst.kw)}` : '直流 600 V の変換所');
+      if (cEst) (cost += cEst.q.cost), (yen += cEst.q.yen || 0), (hours = Math.max(hours, cEst.q.hours || 0)), (hasPrice = true);
+    }
+    if (needSub) {
+      const sTown = p.tramWhy?.k === 'noSub' ? p.tramWhy.town || app.town : p.subTown || app.town;
+      cmpLines.push(p.tramWhy?.k === 'noSub' ? whyText(G, p.tramWhy) : `変圧器の使用率 ${pctTxt(p.beforeSub)} → ${pctTxt(p.sub)}`);
+      const sEst = bestSubQuote(G, lc, sTown, app.kw);
+      parts.push(sEst ? `${nodeOf(G, sTown)?.name || ''}に変圧器 ${sEst.mva} MVA` : `${nodeOf(G, sTown)?.name || ''}に変圧器`);
+      if (sEst) (cost += sEst.q.cost), (yen += sEst.q.yen || 0), (hours = Math.max(hours, sEst.q.hours || 0)), (hasPrice = true);
+    }
+    if (needLine) {
+      cmpLines.push(`線の使用率 ${pctTxt(p.beforeLine)} → ${pctTxt(p.line)}`);
+      const lObj = p.lineId ? G.lines.find((x) => x.id === p.lineId) : null;
+      const cq = p.lineId ? quoteCircuit(G, lc, p.lineId) : null;
+      parts.push(lObj ? `${lineName(G, lObj)}の回線増設` : '線の回線増設');
+      if (cq?.ok) (cost += cq.cost), (yen += cq.yen || 0), (hours = Math.max(hours, cq.hours || 0)), (hasPrice = true);
+    }
+    if (needGen) {
+      cmpLines.push(`受けるとピーク（${p.hour}時）で ${fmtKw(genShort)} 足りない（使える ${fmtKw(p.cap)} ＜ 需要 ${fmtKw(p.load)}）`);
+      parts.push(`足りない分 ${fmtKw(genShort)} 以上の発電所`);
+    }
+    const onlyConv = needConv && !needSub && !needLine;
+    return {
+      p, revPerDay, ease: 2, alsoGen: needGen, sortKey: 2 + (needGen ? 0.5 : 0),
+      badge: `${onlyConv ? '変換所が要る' : '線・変圧器が要る'}${needGen ? '（発電所も）' : ''}`,
+      cmpLines,
+      work: { text: parts.join(' ＋ '), cost: hasPrice ? cost : null, yen: hasPrice ? yen : null, hours: hasPrice ? hours : null },
+    };
+  }
+
+  if (needGen || !p.reach) {
+    if (needGen) {
+      return {
+        p, revPerDay, ease: 3, alsoGen: false, sortKey: 3,
+        badge: '発電所が要る',
+        cmpLines: [`受けるとピーク（${p.hour}時）で ${fmtKw(genShort)} 足りない（使える ${fmtKw(p.cap)} ＜ 需要 ${fmtKw(p.load)}）`],
+        work: { text: `足りない分 ${fmtKw(genShort)} 以上の発電所`, cost: null, yen: null, hours: null },
+      };
+    }
+    return {
+      p, revPerDay, ease: 2, alsoGen: false, sortKey: 2,
+      badge: '設備の確認が要る',
+      cmpLines: [p.tramWhy ? whyText(G, p.tramWhy) : 'いまは電気が届かない（工事中・停止中・周波数違い）'],
+      work: { text: '地図でつながり・工事の状況を確認する', cost: null, yen: null, hours: null },
+    };
+  }
+
+  return {
+    p, revPerDay, ease: 1, alsoGen: false, sortKey: 1,
+    badge: 'すぐ受けられる',
+    cmpLines: [`受けたあと：ピーク（${p.hour}時）の余裕 ${pctTxt(p.margin)}・線 最大 ${pctTxt(p.line)}`],
+    work: { text: '工事なし', cost: 0, yen: 0, hours: 0 },
+  };
 }
 // 1.8.1 町の次の24時間の需給の見込み（申し込みのカード・町の詳細のグラフ）。previewApp と同じ考え：
 // 使える発電機がすべて動いているとして、申し込み（appIds）を足して dry で解く。時刻は今から step 時間おきに 24 時間分。

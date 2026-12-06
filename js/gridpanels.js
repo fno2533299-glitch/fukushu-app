@@ -10,14 +10,14 @@ import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import { U } from './gridstate.js';
 import {
-  A, albumSheet, bindVersion, DEV, devMode, drawPanel, eraName, G, gridState, kw, learningNow, learningReal, live, onGrid, overlay, pct, pic,
-  PIC, picSrc, rec, save, screen, seen, setPanel, store, timeLabel, tutOn, versionHtml, yen, yenShort,
+  A, albumSheet, bindVersion, detailOpen, DEV, devMode, drawPanel, eraName, G, gridState, kw, learningNow, learningReal, live, onGrid,
+  overlay, pct, pic, PIC, picSrc, rec, save, screen, seen, setPanel, store, timeLabel, tutOn, versionHtml, yen, yenShort,
 } from './gridui.js';
 import {
   act, band, bindChips, chipsHtml, drainAlerts, focusOn, mapAnimOn, miniOn, netsHtml, nowSheet, setMapAnim, setMini, setTerrain, terrainOn,
 } from './gridfx.js';
 import { drawDetail, goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, sheet, stateOf, unitButtons } from './gridsel.js';
-import { outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
+import { bindOutlook, outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
 import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, startTutorial, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
 import { openFreqOverlay } from './gridfreqfx.js';
@@ -195,16 +195,84 @@ export function tariffLineHtml(g) {
 // 1.8.1 町の詳細から、その町の申し込みのカードへ
 export function goApp(appId) {
   listTab = 'list';
+  const a = G()?.apps?.find((x) => x.id === appId);
+  if (a) {
+    detailOpen.add('list-init');
+    detailOpen.add(`list-${Gm.inferAppKind(G(), a)}`);
+  }
   setPanel('list');
-  const el = document.querySelector(`[data-pin] [data-appcard="${appId}"]`);
+  const el = document.querySelector(`[data-sbody] [data-appcard="${appId}"]`);
   if (!el) return;
   el.scrollIntoView({ block: 'start' });
   el.classList.add('gflash');
   setTimeout(() => el.classList.remove('gflash'), 1600);
 }
+
+const APP_KINDS = [
+  { key: 'grow', name: '町の伸び', note: 'もう電気が届いている町の需要が少しずつ増える。同じ町なら 1 件にまとまる' },
+  { key: 'new', name: '新しい町', note: 'まだ線が届いていない町から。受けるには線と変圧器が要る。近い町ほど届きやすい' },
+  { key: 'big', name: '大口', note: '工場・電鉄などの大きな需要。発電所や変換所から建てることが多い' },
+];
+const APP_SHORT = { lamp: '電灯', home: '住宅', shop: '動力', factory: '工場', tram: '電鉄', cool: '冷房' };
+const ST_KEY = [
+  ['run', '運転中'], ['full', '全開'], ['start', '起動中'], ['wait', '待機'],
+  ['idle', '休止'], ['down', '故障'], ['build', '工事中'], ['insp', '定期検査'], ['pump', 'くみ上げ'],
+];
+const listSec = (key, label, v, body, { vcls = '', count = null } = {}) =>
+  `<details class="gdsec" data-dsec="${key}"${detailOpen.has(key) ? ' open' : ''}><summary>${label}${count != null ? ` <span class="cnt">${count}</span>` : ''}<span class="v${vcls ? ` ${vcls}` : ''}">${v}</span></summary><div class="in">${body}</div></details>`;
+
+function plantStatusBadge(g, lc, p) {
+  const t = g.t;
+  if (Gm.nucInspecting(p, t)) return { cls: 'insp', label: '定期検査', bar: null };
+  if (p.readyAt > t) return { cls: 'build', label: '工事中', bar: null };
+  if (p.downUntil > t) return { cls: 'down', label: '故障', bar: null };
+  if (p.hold > t) return { cls: 'down', label: '復旧待ち', bar: null };
+  if (p.idle) return { cls: 'idle', label: '休止', bar: null };
+  if (p.switchUntil > t) return { cls: 'wait', label: '切替中', bar: null };
+  if ((g.last?.pumpBy?.[p.id] || 0) > 0.05) return { cls: 'pump', label: 'くみ上げ', bar: null };
+  if (p.on) {
+    const out = g.last?.plants?.[p.id] || 0;
+    const cap = Math.max(0, Gm.capNow(g, p, t, false, lc));
+    const full = cap > 1e-6 ? out >= cap * 0.98 : out >= p.kw * 0.98;
+    const bar = Math.max(0, Math.min(100, (out / Math.max(p.kw, 1)) * 100));
+    return { cls: full ? 'full' : 'run', label: full ? '全開' : '運転中', bar };
+  }
+  if (p.onAt != null) return { cls: 'start', label: '起動中', bar: null };
+  return { cls: 'wait', label: '待機', bar: null };
+}
+
+function utilBadge(util, build, down) {
+  if (build) return { cls: 'build', label: '工事中', bar: false, over: false };
+  if (down) return { cls: 'down', label: '故障', bar: false, over: false };
+  if (util > 1) return { cls: 'down', label: '過負荷', bar: true, over: true };
+  if (util >= 0.7) return { cls: 'warn', label: '混み気味', bar: true, over: false };
+  if (util > 0.005) return { cls: 'run', label: '送電中', bar: true, over: false };
+  return { cls: 'wait', label: '流れなし', bar: true, over: false };
+}
+
+function eqRowHtml(attr, badge, titleHtml, subHtml, util = 0) {
+  const barCls = badge.over ? 'ng' : util >= 0.7 ? 'full' : '';
+  const barHtml = badge.bar === true
+    ? `<div class="eqbar"><i${barCls ? ` class="${barCls}"` : ''} style="width:${Math.min(100, Math.max(0, util * 100)).toFixed(1)}%"></i></div>`
+    : typeof badge.bar === 'number'
+      ? `<div class="eqbar"><i${badge.cls === 'full' ? ' class="full"' : ''} style="width:${badge.bar.toFixed(1)}%"></i></div>`
+      : '';
+  return `<button class="eqrow" ${attr}><span class="st st-${badge.cls}">${badge.label}</span><span class="mid"><b>${titleHtml}</b><small>${subHtml}</small>${barHtml}</span><span class="go">›</span></button>`;
+}
+
 // ---- 一覧のパネル：事故・申し込み・発電所と線の一覧・報告書 ----
 export function listPanel(g, lc) {
   const t = g.t;
+  if (!detailOpen.has('list-init')) {
+    detailOpen.add('list-init');
+    detailOpen.add('list-grow');
+    detailOpen.add('list-new');
+    detailOpen.add('list-big');
+    detailOpen.add('list-plants');
+    detailOpen.add('list-lines');
+  }
+  if (g.incidents.length > 0 && !detailOpen.has('list-inc-closed')) detailOpen.add('list-inc');
+
   // 1.8.0 史実モード：一覧のパネルに「ミッション」のタブ
   const mOn = Gm.missionsOn(g);
   if (!mOn) listTab = 'list';
@@ -226,43 +294,153 @@ export function listPanel(g, lc) {
       },
     };
   }
+
+  // 1. 事故
   const incs = g.incidents.map((i) => `<div class="gitem"><p class="spread"><b>${A.esc(Gm.INCIDENTS[i.key].title)}</b><small>あと ${Math.max(0, i.deadline - t)}時間</small></p><p class="small">${A.esc(i.what || '')}</p><button class="btn primary" data-inc="${i.id}">対処を選ぶ</button></div>`).join('');
+  const incBody = `${incs || '<p class="note">いまはありません</p>'}<p class="small secnote" style="margin-top:6px">正しく対処すると被害が小さく、誤ると大きくなります。ゲームの1日（現実の1時間）答えなければ、標準の被害で片づきます。</p>`;
+  const incSec = listSec('list-inc', '事故', `対処待ち ${g.incidents.length}／最大 ${Gm.MAX_INCIDENTS}件`, incBody, { vcls: g.incidents.length ? 'ng' : '' });
+
+  // 2. 接続の申し込み
+  const capBase = Gm.appCapBase(g);
+  const capN = Gm.appCap(g, lc);
   const ecList = Gm.econSummary(g, '7d');
   const fuelPerKwhNow = ecList.served > 1e-6 ? `${ecList.fuelPerKwh.toFixed(1)} 円` : '—';
-  const apps = g.apps
-    .map((a) => {
-      const p = Gm.previewApp(g, lc, a.id);
-      const n = Gm.nodeOf(g, a.town);
-      if (PIC[`load_${a.type}`]) seen(PIC[`load_${a.type}`]);
-      const warn = [!p.reach ? (p.tramWhy ? Gm.whyText(g, p.tramWhy) : p.net ? '今の設備では電気が足りない（受けると停電する）' : '電気が届く道がない（線・変電所がつながっていない）') : '', p.reach && p.margin < g.reserve ? `供給の余裕が小さい（${pct(p.margin)}）` : '', p.line > 1 ? `線の使用率 ${pct(p.line)}` : '', p.sub > 1 ? `変圧器の使用率 ${pct(p.sub)}` : '', p.conv > 1 ? `変換所の使用率 ${pct(p.conv)}` : ''].filter(Boolean);
-      return `<div class="gitem" data-appcard="${a.id}"><p class="spread gapphead"><span class="gappname">${pic(`load_${a.type}`, 'mini gapppic')}<b>${A.esc(n.name)}：${Gm.LOADS[a.type].name} ${kw(a.kw)}</b></span><small>${Gm.LOADS[a.type].rate} 円/kWh</small></p>
-        <p class="small">売値 ${Gm.LOADS[a.type].rate} 円/kWh（${Gm.LOADS[a.type].name}）${a.type === 'tram' ? ' ・ 直流 600 V（変換所が要る）' : ''}・いまの燃料費は売れた 1 kWh あたり ${fuelPerKwhNow}</p>
+  const war = Gm.evOn(g, 'priceWar', t) ? 0.8 : 1;
+  const assessed = g.apps.map((a) => ({ a, kind: Gm.inferAppKind(g, a), as: Gm.assessApp(g, lc, a.id) }));
+  const totAppKw = g.apps.reduce((s, a) => s + a.kw, 0);
+  const quickItems = assessed.filter((x) => x.as.ease === 1);
+  const quickKw = quickItems.reduce((s, x) => s + x.a.kw, 0);
+  const appChips = `<div class="gschips">
+    <span class="gschip">申し込み <b>${g.apps.length}／${capN}件</b></span>
+    <span class="gschip">合計 <b>${kw(totAppKw)}</b></span>
+    <span class="gschip ok">すぐ受けられる <b>${quickItems.length}件・${kw(quickKw)}</b></span>
+  </div>
+  <p class="gssub">枠は時代の ${capBase}件＋定着 ${Gm.APP_CAP_STEP} 問ごとに 1 件（最大 +${Gm.APP_CAP_BONUS_MAX}）。保留に罰はありません（枠がいっぱいのときは、古い保留から取り下げられます）</p>`;
+
+  const appCardHtml = ({ a, as }) => {
+    const p = as.p;
+    const n = Gm.nodeOf(g, a.town);
+    if (PIC[`load_${a.type}`]) seen(PIC[`load_${a.type}`]);
+    const types = Array.isArray(a.types) && a.types.length ? a.types : [a.type];
+    const tn = types.map((tp) => Gm.LOADS[tp]?.name || tp).join('・');
+    const rate = (Gm.LOADS[a.type].rate * war).toFixed(1).replace(/\.0$/, '');
+    const est = as.work.cost != null
+      ? `${as.work.yen > 0 ? `約 ${yenShort(as.work.yen)} ＋ ` : ''}${A.num(as.work.cost)} コイン${as.work.hours > 0 ? `・工期 ${Mn.hoursText(as.work.hours)}` : ''}`
+      : '';
+    const marginStr = !p.net ? '道をつなぐと計算できる' : p.cap < p.load - 0.5 ? `不足 −${kw(p.load - p.cap)}` : `ピークの余裕 ${pct(p.margin)}`;
+    const warn = [
+      !p.reach ? (p.tramWhy ? Gm.whyText(g, p.tramWhy) : p.net ? '今の設備では電気が足りない（受けると停電する）' : '電気が届く道がない（線・変電所がつながっていない）') : '',
+      p.reach && p.margin < g.reserve ? `供給の余裕が小さい（${pct(p.margin)}）` : '',
+      p.line > 1 ? `線の使用率 ${pct(p.line)}` : '',
+      p.sub > 1 ? `変圧器の使用率 ${pct(p.sub)}` : '',
+      p.conv > 1 ? `変換所の使用率 ${pct(p.conv)}` : '',
+    ].filter(Boolean);
+    const subKey = `list-app-${a.id}`;
+    return `<div class="gapp" data-appcard="${a.id}">
+      <div class="gaphead">
+        <span class="gapico k-${a.type}">${APP_SHORT[a.type] || '需要'}</span>
+        <span class="nm"><b>${A.esc(n.name)}</b><small>${A.esc(tn)}${a.times > 1 ? ` ・ ${a.times}回分の伸びをまとめた` : ''} ・ 売値 ${rate} 円/kWh</small></span>
+        <span class="kwv">${kw(a.kw)}</span>
+      </div>
+      <span class="ease e${as.ease}">${A.esc(as.badge)}</span>
+      <div class="gapcmp">${as.cmpLines.map((ln) => `<p class="small">${A.esc(ln)}</p>`).join('')}</div>
+      <p class="need"><b>受けるには：</b>${A.esc(as.work.text)}${est ? `<br><small class="note">見積もり（目安） ${A.esc(est)}</small>` : ''}</p>
+      <p class="gain">受けると：売上 +${yenShort(as.revPerDay)}/日 ・ ${A.esc(marginStr)}</p>
+      <details class="gsub" data-dsec="${subKey}"${detailOpen.has(subKey) ? ' open' : ''}><summary>くわしく<span class="v">24時間の見込み・燃料費</span></summary>
+        <p class="small">売値 ${rate} 円/kWh（${Gm.LOADS[a.type].name}）${a.type === 'tram' ? ' ・ 直流 600 V（変換所が要る）' : ''}・いまの燃料費は売れた 1 kWh あたり ${fuelPerKwhNow}</p>
         ${Eu.appMarginalHtml(g, lc, a.id)}
         <p class="small">受けたときの見込み（${p.hour}時ごろのピーク）：供給の余裕 ${pct(p.margin)} ・ 線の使用率 最大 ${pct(p.line)}${p.sub ? ` ・ 変圧器 ${pct(p.sub)}` : ''}${p.conv ? ` ・ 変換所 ${pct(p.conv)}` : ''}${Gm.LOADS[a.type].pf < 1 ? ' ・ 力率 0.75（受けたあと、町の建設から進相コンデンサで直せる）' : ''}</p>
         ${warn.length ? `<p class="warn small">${warn.join(' ・ ')}</p>` : ''}
         ${outlookHtml(g, lc, a.town, [a.id], true)}
-        <button class="btn primary" data-accept="${a.id}">受ける</button>${a.held ? '<span class="tag">保留中</span>' : `<button class="btn" data-hold="${a.id}">保留する</button>`}<span class="small">保留に罰はありません（保留が多いと、古いものから取り下げられます）</span></div>`;
-    })
-    .join('');
+      </details>
+      <div class="gapbtns">
+        <button class="btn primary small" data-accept="${a.id}">受ける</button>
+        ${as.ease > 1 ? `<button class="btn small" data-fixmap="${a.town}">地図で建てる場所を見る</button>` : ''}
+        ${a.held ? '<span class="tag">保留中</span>' : `<button class="btn small" data-hold="${a.id}">保留</button>`}
+      </div>
+    </div>`;
+  };
+
+  const appSections = APP_KINDS.map((K) => {
+    const list = assessed
+      .filter((x) => x.kind === K.key)
+      .sort((x, y) => x.as.sortKey - y.as.sortKey || x.a.at - y.a.at);
+    const sumKw = list.reduce((s, x) => s + x.a.kw, 0);
+    const quickN = list.filter((x) => x.as.ease === 1).length;
+    const body = `<p class="secnote">${K.note}</p>${list.map(appCardHtml).join('') || '<p class="note">いまはありません</p>'}`;
+    return listSec(`list-${K.key}`, K.name, `${kw(sumKw)}${quickN ? ` ・ すぐ ${quickN}件` : ''}`, body, { count: list.length });
+  }).join('');
+
+  const emptyAppNote = !g.apps.length
+    ? `<p class="note">${Gm.overview(g, lc).accepted >= lc.dmax - 1 ? '需要の上限に達しています。レベルと定着が増えると、また届きます' : 'いまはありません（1日に1件ほど届きます）'}</p>`
+    : '';
+
+  // 3. 発電所
   const order = g.priority.map((id) => g.plants.find((p) => p.id === id)).filter(Boolean);
-  const plants = order.map((p) => `<button class="gitem grow2" data-gonode="${p.site}"><span><b>${Gm.PLANTS[p.type].short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b><small>${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${plantState(g, p)}${Gm.isJapan(g) && Gm.PLANTS[p.type].coal ? ` ・ 燃料費 ${haulShort(g, p.site)}` : ''}</small></span><span class="go">›</span></button>`).join('');
-  const lines = g.lines.map((l) => {
+  let fullCount = 0;
+  const plantRows = order.map((p) => {
+    const b = plantStatusBadge(g, lc, p);
+    if (b.cls === 'full') fullCount++;
+    const title = `${Gm.PLANTS[p.type].short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}`;
+    const sub = `${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${A.esc(plantState(g, p))}${Gm.isJapan(g) && Gm.PLANTS[p.type].coal ? ` ・ 燃料費 ${haulShort(g, p.site)}` : ''}`;
+    return eqRowHtml(`data-gonode="${p.site}"`, b, title, sub, 0);
+  }).join('');
+  const plantKey = `<p class="stkey">${ST_KEY.map(([k, lb]) => `<span class="st st-${k}">${lb}</span>`).join('')}</p>`;
+  const plantBody = order.length ? `${plantKey}${plantRows}` : '<p class="note">ありません</p>';
+  const plantSec = listSec('list-plants', '発電所', `${order.length}か所${fullCount ? ` ・ 全開 ${fullCount}` : ''}`, plantBody);
+
+  // 4. 送電線・配電線・変電所・変換所
+  let overCount = 0;
+  const lineRows = g.lines.map((l) => {
+    const util = g.last?.lines[l.id]?.util || 0;
+    const down = l.hzTrip || l.downUntil > t || Gm.lineCircuits(l, t) <= 0;
+    const b = utilBadge(util, l.readyAt > t, down);
+    if (b.over) overCount++;
     const st = lineCircuitStatus(l, t);
-    return `<button class="gitem grow2" data-goline="${l.id}"><span><b>${A.esc(Gm.lineName(g, l))}</b><small>${l.km.toFixed(1)} km・${l.n}回線${l.cAdd?.length ? `（+${l.cAdd.length}増設工事中）` : ''} ・ ${st !== '送電中' ? st : `使用率 ${pct(g.last?.lines[l.id]?.util || 0)}`}</small></span><span class="go">›</span></button>`;
+    const sub = `${l.km.toFixed(1)} km・${l.n}回線${l.cAdd?.length ? `（+${l.cAdd.length}増設工事中）` : ''} ・ ${st !== '送電中' ? st : `使用率 ${pct(util)}`}`;
+    return eqRowHtml(`data-goline="${l.id}"`, b, A.esc(Gm.lineName(g, l)), A.esc(sub), util);
   }).join('');
-  const subs = g.subs.map((x) => `<button class="gitem grow2" data-gonode="${x.town}"><span><b>${A.esc(Gm.nodeOf(g, x.town).name)}の変圧器 ${x.mva} MVA</b><small>${stateOf(x, t) || `使用率 ${pct(g.last?.subs[x.town] || 0)}`}</small></span><span class="go">›</span></button>`).join('');
-  const convs = (g.convs || []).map((x) => `<button class="gitem grow2" data-gonode="${x.town}"><span><b>${A.esc(Gm.nodeOf(g, x.town).name)}の${Gm.CONVS[x.type].short} ${kw(x.kw)}</b><small>${stateOf(x, t) || `使用率 ${pct(g.last?.convs?.[x.town] || 0)}`}</small></span><span class="go">›</span></button>`).join('');
-  const fcs = (g.fcs || []).map((x) => {
+  const subRows = g.subs.map((x) => {
+    const util = g.last?.subs[x.town] || 0;
+    const b = utilBadge(util, x.readyAt > t, x.downUntil > t);
+    if (b.over) overCount++;
+    const sub = stateOf(x, t) || `使用率 ${pct(util)}`;
+    return eqRowHtml(`data-gonode="${x.town}"`, b, `${A.esc(Gm.nodeOf(g, x.town).name)}の変圧器 ${x.mva} MVA`, A.esc(sub), util);
+  }).join('');
+  const convRows = (g.convs || []).map((x) => {
+    const util = g.last?.convs?.[x.town] || 0;
+    const b = utilBadge(util, x.readyAt > t, x.downUntil > t);
+    if (b.over) overCount++;
+    const sub = stateOf(x, t) || `使用率 ${pct(util)}`;
+    return eqRowHtml(`data-gonode="${x.town}"`, b, `${A.esc(Gm.nodeOf(g, x.town).name)}の${Gm.CONVS[x.type].short} ${kw(x.kw)}`, A.esc(sub), util);
+  }).join('');
+  const fcRows = (g.fcs || []).map((x) => {
     const fl = g.last?.fcs?.[x.site];
+    const util = fl?.util ?? (fl?.totalKw > 0.5 && x.kw > 0 ? fl.totalKw / x.kw : 0);
+    const b = utilBadge(util, x.readyAt > t, x.downUntil > t);
+    if (b.over) overCount++;
     const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || (fl?.totalKw > 0.5 ? `${fl.dir === '50to60' ? '50→60' : '60→50'} ${kw(fl.totalKw)}` : '待機');
-    return `<button class="gitem grow2" data-gonode="${x.site}"><span><b>${A.esc(Gm.nodeOf(g, x.site).name)}の${Gm.FCS[x.type].short} ${kw(x.kw)}</b><small>${st}</small></span><span class="go">›</span></button>`;
+    return eqRowHtml(`data-gonode="${x.site}"`, b, `${A.esc(Gm.nodeOf(g, x.site).name)}の${Gm.FCS[x.type].short} ${kw(x.kw)}`, A.esc(st), util);
   }).join('');
-  const hvdcs = (g.hvdcs || []).map((x) => {
+  const hvdcRows = (g.hvdcs || []).map((x) => {
     const fl = g.last?.hvdcs?.[x.id];
+    const util = fl?.util ?? (fl?.totalKw > 0.5 && x.kw > 0 ? fl.totalKw / x.kw : 0);
+    const b = utilBadge(util, x.readyAt > t, x.downUntil > t);
+    if (b.over) overCount++;
     const nA = Gm.nodeOf(g, x.a)?.name || x.a, nB = Gm.nodeOf(g, x.b)?.name || x.b;
     const st = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Mn.hoursText(Math.max(1, x.downUntil - t))}）` : stateOf(x, t) || (fl?.totalKw > 0.5 ? `${fl.dir === 'b2a' ? `${nB}→${nA}` : `${nA}→${nB}`} ${kw(fl.totalKw)}` : fl?.status === 'sameNet' ? '同じ網' : fl?.status === 'blackout' ? '片側停電' : '待機');
-    return `<button class="gitem grow2" data-gohvdc="${x.id}"><span><b>${A.esc(Gm.hvdcName(g, x))} ${kw(x.kw)}</b><small>${x.km.toFixed(1)} km ・ ${st}</small></span><span class="go">›</span></button>`;
+    return eqRowHtml(`data-gohvdc="${x.id}"`, b, `${A.esc(Gm.hvdcName(g, x))} ${kw(x.kw)}`, `${x.km.toFixed(1)} km ・ ${A.esc(st)}`, util);
   }).join('');
+  const eqTotal = g.lines.length + g.subs.length + (g.convs || []).length + (g.fcs || []).length + (g.hvdcs || []).length;
+  const lineSec = listSec(
+    'list-lines',
+    '送電線・配電線・変電所・変換所',
+    `${eqTotal}${overCount ? ` ・ 過負荷 ${overCount}` : ''}`,
+    lineRows + subRows + convRows + fcRows + hvdcRows || '<p class="note">まだありません（建設から建てます）</p>',
+    { vcls: overCount ? 'ng' : '' },
+  );
+
+  // 5. 報告書
   const reports = g.reports
     .slice(0, 15)
     .map((r) => {
@@ -272,16 +450,27 @@ export function listPanel(g, lc) {
       return `<div class="gitem grep${r.ok === true ? ' ok' : r.ok === false ? ' ng' : ''}"><p class="spread"><b>${A.esc(r.title)}</b><small>${timeLabel({ t: r.t })}</small></p><p class="small">${A.esc(r.what)}${r.why ? `<br>なぜ：${A.esc(r.why)}` : ''}</p>${btns ? `<p class="gincbtns">${btns}</p>` : ''}${r.goSupply ? '<p><button class="btn small" data-gosupply>需給を見る</button></p>' : ''}${unitButtons(r.units || [])}</div>`;
     })
     .join('');
+  const reportSec = listSec('list-reports', '報告書', `${g.reports.length}件`, reports || '<p class="note">まだありません</p>');
+
   return {
     title: '一覧',
-    html: `${tabs}<h3>事故（対処待ち ${g.incidents.length}／最大 ${Gm.MAX_INCIDENTS}件）</h3>${incs || '<p class="note">いまはありません</p>'}
-      <p class="small">正しく対処すると被害が小さく、誤ると大きくなります。ゲームの1日（現実の1時間）答えなければ、標準の被害で片づきます。</p>
-      <h3>接続の申し込み（${g.apps.length}／${Gm.appCap(g)}件）</h3>${apps || `<p class="note">${Gm.overview(g, lc).accepted >= lc.dmax - 1 ? '需要の上限に達しています。レベルと定着が増えると、また届きます' : 'いまはありません（1日に1件ほど届きます）'}</p>`}
-      <h3>発電所（${g.plants.length}）</h3>${plants || '<p class="note">ありません</p>'}
-      <h3>送電線・配電線・変電所・変換所（${g.lines.length + g.subs.length + (g.convs || []).length + (g.fcs || []).length + (g.hvdcs || []).length}）</h3>${lines + subs + convs + fcs + hvdcs || '<p class="note">まだありません（建設から建てます）</p>'}
-      <h3>報告書</h3>${reports || '<p class="note">まだありません</p>'}`,
+    html: `${tabs}${appChips}${incSec}<h3 class="glist-h">接続の申し込み</h3>${emptyAppNote}${appSections}${plantSec}${lineSec}${reportSec}`,
     bind: ({ onAll, g: gg }) => {
       bindTabs(onAll);
+      const sb = document.querySelector('[data-sbody]');
+      sb?.querySelectorAll('[data-dsec]').forEach((d) =>
+        d.addEventListener('toggle', () => {
+          const k = d.dataset.dsec;
+          if (d.open) {
+            detailOpen.add(k);
+            if (k === 'list-inc') detailOpen.delete('list-inc-closed');
+            if (d.querySelector('[data-fc] .note')) bindOutlook(sb);
+          } else {
+            detailOpen.delete(k);
+            if (k === 'list-inc') detailOpen.add('list-inc-closed');
+          }
+        }),
+      );
       onAll('[data-inc]', 'click', (e) => incidentScreen(e.currentTarget.dataset.inc));
       onAll('[data-accept]', 'click', async (e) => {
         const a = gg.apps.find((x) => x.id === e.currentTarget.dataset.accept);

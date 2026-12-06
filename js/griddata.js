@@ -4,7 +4,7 @@
 import * as L from './logic.js';
 import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
-import { addReport } from './gridevents.js';
+import { addReport, migrateApps121 } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
 import { ctrlMaintBase } from './gridctrl.js';
 
@@ -573,7 +573,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
     mach: { asks: [], models: [], done: 0, byTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
-    apps: [], rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
+    apps: [], appRule121: true, rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
     perfMax: { ...perfMax },
     hist: [], last: null, lossRatio: 0.03,
@@ -591,7 +591,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
 export const newJapan = (seed, nowMs, start = J.TOKYO, o = {}) => newGrid(seed, nowMs, { ...o, terrain: 'japan', start });
 // 古い記録を今の形に直す（読み込んだとき）。1.6.0：周波数は系統ごと → 島の周波数（G.hz）を交流の発電機に配る
 // 古い島では G.hz を島の決まりとして残す（まだ周波数のない網に建てるときも、その周波数になる）
-export function upgrade(G) {
+export function upgrade(G, lc = null) {
   if (!G) return G;
   if ((G.v || 1) < 2) {
     for (const p of G.plants || []) if (PLANTS[p.type]?.ac && !p.hz && G.hz) p.hz = G.hz;
@@ -706,6 +706,7 @@ export function upgrade(G) {
     }
   }
   if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+  migrateApps121(G, lc);
   return G;
 }
 // ---- 1.8.0 史実モードと自由モード ----

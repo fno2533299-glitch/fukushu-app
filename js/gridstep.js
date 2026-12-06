@@ -11,8 +11,8 @@ import {
   restrictOn, solve,
 } from './gridnet.js';
 import {
-  addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, missionHour, missionsOn, newMissions,
-  note, oosDisturb, raise,
+  addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
+  newMissions, note, oosDisturb, raise,
 } from './gridevents.js';
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
@@ -461,6 +461,7 @@ function finishCircuits(G, t) {
 // 現実の時刻まで進める（閉じていた分は開いたときに計算。上限は現実の14日）。戻り値：進めた刻みの数
 // 学習の状況を系統に映す：性能の上乗せの最大値と、時代が進んだこと
 export function applyLearning(G, lc) {
+  if (!G.appRule121) migrateApps121(G, lc);
   // 性能の上乗せは、これまでの最大値を残す（下がらない）
   for (const k of Object.keys(lc.perf)) G.perfMax[k] = Math.max(G.perfMax[k] || 0, lc.perf[k]);
   if (lc.era > G.era) {

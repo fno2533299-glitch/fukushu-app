@@ -715,7 +715,7 @@ export function tutorialAction(g, lc, name, advance) {
   if (name === 'spawnApp') {
     // 京橋・銀座から電灯の申し込み（10 kW）
     // 一覧のいちばん上に出す（1.6.0：区が多く、ほかの区からの申し込みが先に届いていることがあるので）
-    const app = { id: `A${g.nextId++}`, town: TUT_NEXT, type: 'lamp', kw: 10, at: g.t };
+    const app = { id: `A${g.nextId++}`, kind: 'new', town: TUT_NEXT, type: 'lamp', types: ['lamp'], times: 1, kw: 10, at: g.t };
     g.apps.unshift(app);
     return { ok: true, app };
   }

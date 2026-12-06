@@ -5,7 +5,7 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, FCS, FUELS, GATES, HVDC, hvdcName,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, HVDC, hvdcName,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
@@ -458,7 +458,7 @@ export function daily(G, lc) {
   let used = G.loads.reduce((a, l) => a + l.kw, 0) + G.apps.reduce((a, l) => a + l.kw, 0);
   const towns = nodesOf(G).filter((n) => n.town && townActive(G, n));
   const repAvg = towns.reduce((a, n) => a + (G.rep[n.id] ?? 1), 0) / towns.length;
-  const capN = appCap(G);
+  const capN = appCap(G, lc);
   let fits = used < lc.dmax - 1 && G.apps.length < capN;
   // 1.6.4：枠（1.8.1 時代の枠 appCap）か D_max で入らないとき、保留した申し込みがあれば、抽選に当たったら古い保留から取り下げて新しいものを入れる（罰なし）
   // 保留していない（未対応の）申し込みは取り下げない。保留を全部外しても入らないときは取り下げない
@@ -484,38 +484,88 @@ export function daily(G, lc) {
     if (isJapan(G) && modeOf(G) === 'history' && G.era >= 2 && !G.apps.some((a) => a.tramHist != null)) {
       histIdx = J.TRAM_HISTORY.findIndex((x, i) => !tramDone.includes(i) && towns.some((n) => n.id === x.town) && histTownLit(x.town));
     }
-    let town, type, tramHist = null;
+    const S = appScaleKw(G, lc);
+    let kind, town, type, tramHist = null;
     if (histIdx >= 0) {
+      kind = 'big';
       town = J.TRAM_HISTORY[histIdx].town;
       type = 'tram';
       tramHist = histIdx;
     } else {
-      town = pickWeighted(G, towns.map((n) => [n.id, (G.rep[n.id] ?? 1) * appWeight(G, n)]));
-      const mix = { ...loadMix(G.era, lc.level) };
-      const tn = nodeOf(G, town);
-      const sz = tn?.size || 2;
-      const canRandomTram =
+      // 1.21.0：町の伸び(grow 6割)・新しい町(new 3割)・大口(big 1割) の3種類に分け、出せる町がない種類が当たったらほかへ回す
+      const baseMix = loadMix(G.era, lc.level);
+      const nonBigMix = Object.fromEntries(Object.entries(baseMix).filter(([k]) => k !== 'factory' && k !== 'tram'));
+      const hasNonBig = Object.keys(nonBigMix).length > 0;
+      const canRandomTram = (n) =>
         G.era >= 2 &&
         (isJapan(G) && modeOf(G) === 'history'
-          ? (tramDone.length >= J.TRAM_HISTORY.length || G.era >= 3) && sz >= 3
-          : !isJapan(G) || sz >= 2);
-      if (canRandomTram) mix.tram = 1;
-      type = pickWeighted(G, Object.entries(mix));
+          ? (tramDone.length >= J.TRAM_HISTORY.length || G.era >= 3) && (n.size || 2) >= 3
+          : !isJapan(G) || (n.size || 2) >= 2);
+      const bigMixFor = (n) => {
+        const m = {};
+        if (baseMix.factory) m.factory = baseMix.factory;
+        if (canRandomTram(n)) m.tram = 1;
+        return m;
+      };
+      const hasLoad = new Set(G.loads.map((l) => l.town));
+      const hasLine = new Set();
+      for (const l of G.lines) {
+        hasLine.add(l.a);
+        hasLine.add(l.b);
+      }
+      const candByKind = {
+        grow: hasNonBig ? towns.filter((n) => hasLoad.has(n.id)) : [],
+        new: hasNonBig ? towns.filter((n) => !hasLoad.has(n.id) && !hasLine.has(n.id)) : [],
+        big: towns.filter((n) => Object.keys(bigMixFor(n)).length > 0),
+      };
+      // 線だけ先に引いてまだ需要がない町があれば new 候補に含める（すべて落ちるのを防ぐ）
+      if (!candByKind.new.length && hasNonBig) candByKind.new = towns.filter((n) => !hasLoad.has(n.id));
+      const availKinds = APP_KIND_WEIGHTS.filter(([k]) => candByKind[k].length > 0);
+      if (availKinds.length) {
+        kind = pickWeighted(G, availKinds);
+        const candTowns = candByKind[kind];
+        town = pickWeighted(G, candTowns.map((n) => [n.id, (G.rep[n.id] ?? 1) * appWeight(G, n)]));
+        const tn = nodeOf(G, town);
+        const tMix = kind === 'big' ? bigMixFor(tn) : nonBigMix;
+        type = pickWeighted(G, Object.entries(tMix));
+      }
     }
-    const raw = type === 'tram' ? lc.dmax * (0.1 + 0.15 * rnd(G)) : lc.dmax * (0.05 + 0.15 * rnd(G));
-    const kw = Math.max(1, Math.min(raw, lc.dmax - used));
-    const r = kw >= 100 ? Math.round(kw / 10) * 10 : Math.round(kw);
-    const app = { id: `A${G.nextId++}`, town, type, kw: Math.max(1, r), at: t, ...(tramHist != null ? { tramHist } : {}) };
-    G.apps.push(app);
-    G.acc.apps++;
-    if (type === 'factory') raise(G, lc, 'factoryPf', { town, what: `${nodeOf(G, town).name}の工場（${fmtKw(app.kw)}、力率 0.75）から申し込みが来た。`, cool: 24 * 30 });
-    if (type === 'cool' && !G.coolFact) {
-      G.coolFact = t;
-      addReport(G, {
-        title: '冷房・家電の申し込みが届いた',
-        what: '夏の昼の冷房とテレビなどの家電の需要が届いた。史実：ルームエアコンを持つ世帯は、1966年の 2% から 1975年に 17%、1980年に 39% へ増えた。カラーテレビは 1970年の 26% から 1975年に 90% へ（S35）。',
-        units: ['generation-U01', 'power-system-U06'],
-      });
+    if (town && type && kind) {
+      const [lo, hi] = APP_KIND_RANGES[kind];
+      const raw = S * (lo + (hi - lo) * rnd(G));
+      const roundKw = (v) => (v >= 100 ? Math.round(v / 10) * 10 : Math.round(v));
+      const existing = kind === 'grow' ? G.apps.find((a) => !a.held && a.kind === 'grow' && a.town === town) : null;
+      let addedKw;
+      if (existing) {
+        const availGrow = lc.dmax - (used - existing.kw);
+        const nextRaw = Math.min(existing.kw + Math.max(1, raw), availGrow);
+        const nextR = Math.min(roundKw(nextRaw), Math.floor(availGrow));
+        addedKw = Math.max(1, nextR - existing.kw);
+        existing.kw = Math.max(existing.kw, nextR);
+        existing.times = (existing.times || 1) + 1;
+        const ts = Array.isArray(existing.types) && existing.types.length ? [...existing.types] : [existing.type];
+        if (!ts.includes(type)) ts.push(type);
+        existing.types = ts;
+        existing.at = t;
+        G.acc.apps++;
+      } else {
+        const avail = lc.dmax - used;
+        const kw = Math.max(1, Math.min(raw, avail));
+        const r = Math.min(Math.max(1, roundKw(kw)), Math.max(1, Math.floor(avail)));
+        addedKw = Math.max(1, r);
+        const app = { id: `A${G.nextId++}`, kind, town, type, types: [type], times: 1, kw: addedKw, at: t, ...(tramHist != null ? { tramHist } : {}) };
+        G.apps.push(app);
+        G.acc.apps++;
+      }
+      if (type === 'factory') raise(G, lc, 'factoryPf', { town, what: `${nodeOf(G, town).name}の工場（${fmtKw(addedKw)}、力率 0.75）から申し込みが来た。`, cool: 24 * 30 });
+      if (type === 'cool' && !G.coolFact) {
+        G.coolFact = t;
+        addReport(G, {
+          title: '冷房・家電の申し込みが届いた',
+          what: '夏の昼の冷房とテレビなどの家電の需要が届いた。史実：ルームエアコンを持つ世帯は、1966年の 2% から 1975年に 17%、1980年に 39% へ増えた。カラーテレビは 1970年の 26% から 1975年に 90% へ（S35）。',
+          units: ['generation-U01', 'power-system-U06'],
+        });
+      }
     }
   }
   // ときどき起きる相談ごと（故障ではない）
@@ -564,16 +614,76 @@ function withdrawApp(G, a) {
   note(G, withdrawText(G, a));
 }
 // 1.8.1 申し込みの枠（未対応＋保留の件数の上限）：明治 5件・大正 8件・昭和前期 10件・戦後復興（E4b。n 5）から 12件。
-// 需要の上限（D_max）は変えない（枠が増えても、受けられる需要の合計は増えない）
+// 1.21.0 定着 50 問ごとに +1（最大 +4）。需要の上限（D_max）は変えない
 export const APP_CAP = [5, 5, 8, 10, 12];
-export const appCap = (G) => APP_CAP[Math.min(Math.max(G.era || 1, 1), APP_CAP.length) - 1];
+export const APP_CAP_STEP = 50;
+export const APP_CAP_BONUS_MAX = 4;
+export const appCapBase = (G) => APP_CAP[Math.min(Math.max(G?.era || 1, 1), APP_CAP.length) - 1];
+export const appCapBonus = (lc = null) => Math.min(APP_CAP_BONUS_MAX, Math.floor(Math.max(0, lc?.mastered || 0) / APP_CAP_STEP));
+export const appCap = (G, lc = null) => appCapBase(G) + appCapBonus(lc);
+
+// 1.21.0 申し込みの大きさの基準 S ＝ max(受けた需要, D_max × 2%)、3種類の幅と割合
+export const APP_KIND_RANGES = { grow: [0.02, 0.08], new: [0.05, 0.15], big: [0.15, 0.35] };
+export const APP_KIND_WEIGHTS = [['grow', 0.6], ['new', 0.3], ['big', 0.1]];
+export const appScaleKw = (G, lc) => Math.max((G?.loads || []).reduce((a, l) => a + l.kw, 0), (lc?.dmax || 0) * 0.02);
+
+// 電気が届いている町（受けた需要がある町。なければ開始町）
+export function litTownIds(G) {
+  const ids = [...new Set((G?.loads || []).map((l) => l.town))];
+  return ids.length ? ids : [startId(G)];
+}
+export function nearestLitTown(G, townId, { sameIslandFirst = false } = {}) {
+  const cand = litTownIds(G).filter((id) => id !== townId && nodeOf(G, id));
+  if (!cand.length) return null;
+  const isl = nodeOf(G, townId)?.island;
+  const same = sameIslandFirst && isl ? cand.filter((id) => nodeOf(G, id)?.island === isl) : [];
+  const list = same.length ? same : cand;
+  let best = null;
+  for (const id of list) {
+    const km = distKm(G, townId, id);
+    if (!best || km < best.km) best = { town: id, name: nodeOf(G, id)?.name || id, km };
+  }
+  return best;
+}
+export function inferAppKind(G, app) {
+  if (app?.kind === 'grow' || app?.kind === 'new' || app?.kind === 'big') return app.kind;
+  if (app?.type === 'factory' || app?.type === 'tram' || app?.tramHist != null) return 'big';
+  if (!(G?.loads || []).some((l) => l.town === app?.town)) return 'new';
+  return 'grow';
+}
+// 1.21.0 移行：古い申し込みに kind を付け、新しい上限（S × 35%、史実電鉄除く）を超える待機分を罰なしで取り下げる
+export function migrateApps121(G, lc = null) {
+  if (!G || !Array.isArray(G.apps)) return { removed: 0, maxKw: 0 };
+  for (const a of G.apps) if (!a.kind) a.kind = inferAppKind(G, a);
+  if (!lc || G.appRule121) return { removed: 0, maxKw: 0 };
+  G.appRule121 = true;
+  const maxKw = appScaleKw(G, lc) * 0.35;
+  const kept = [];
+  let removed = 0;
+  for (const a of G.apps) {
+    if (a.tramHist == null && a.kw > maxKw + 1e-9) removed++;
+    else kept.push(a);
+  }
+  if (removed > 0) {
+    G.apps = kept;
+    addReport(G, { title: '申し込みの大きさの決まりが変わった', what: `申し込みの大きさの決まりが変わり、${removed}件を取り下げた。`, units: [] });
+  }
+  return { removed, maxKw };
+}
+
 // 申し込みの届きやすさ。古い島：中央の町が2倍。日本列島（1.6.0）：町の大きさ（大・中・小）で 3:2:1、
-// まだ線も需要もない町は 0.3 倍（町が多いので、遠い町の申し込みばかりで保留が埋まらないように）
+// 1.21.0：線も需要もない町は電気が届いている町からの距離 d で max(0.1, min(1, 20 / d))
 export function appWeight(G, n) {
   const mk = machAppK(G, n.id);
   if (!isJapan(G)) return (n.id === 'T1' ? 2 : 1) * investK(G, n.id, INVEST_APP) * mk;
   const reached = n.id === startId(G) || G.loads.some((l) => l.town === n.id) || G.lines.some((l) => l.a === n.id || l.b === n.id);
-  return (n.size || 1) * (reached ? 1 : 0.3) * investK(G, n.id, INVEST_APP) * mk;
+  let nearK = 1;
+  if (!reached) {
+    const near = nearestLitTown(G, n.id);
+    const d = near ? near.km : Infinity;
+    nearK = Math.max(0.1, Math.min(1, 20 / d));
+  }
+  return (n.size || 1) * nearK * investK(G, n.id, INVEST_APP) * mk;
 }
 // 1.10.3 1年のまとめ（年の変わり目のスナップショットと次の1年のねらい）
 export function buildYearSummary(G, y, prevY = null) {
