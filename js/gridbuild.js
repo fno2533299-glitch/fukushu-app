@@ -5,9 +5,9 @@ import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
   BLUEPRINTS, buildPrice, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
-  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
+  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GOV_DROOPS, GOV_NUC_WHY, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, optCostK, peakHour, PERF, plantEra, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_SIZES, subCost, subSizeEra,
+  OPT_K, optCostK, peakHour, PERF, plantEra, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_OPTS, SUB_SIZES, subCost, subSizeEra,
   TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
@@ -15,6 +15,7 @@ import {
   solve, townForecast, townVNode, townWhy, whyText,
 } from './gridnet.js';
 import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetOf } from './gridevents.js';
+import { ctrlDurK } from './gridctrl.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 
@@ -204,6 +205,9 @@ export function buildPlant(G, lc, spec) {
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
   const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
+  if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && lc?.gate?.freq && spec.gov) {
+    p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };
+  }
   if (q.newHz) addReport(G, { title: `周波数を ${q.freq} Hz に決めた`, what: `${nodeOf(G, spec.site).name}の交流の網は、これから ${q.freq} Hz で動く。周波数の違う網と交流の線でつなぐと、脱調して切れる（網が分かれたり、つながったりしても、発電機の周波数は変わらない）。`, units: [] });
   G.plants.push(p);
   G.yr.built = (G.yr.built || 0) + 1;
@@ -212,6 +216,20 @@ export function buildPlant(G, lc, spec) {
   else if (spec.type === 'pumped' || PLANTS[spec.type].coal) G.priority.push(p.id);
   else G.priority.unshift(p.id);
   return { ...q, plant: p };
+}
+// 1.23.0 発電所の調速機（ガバナ）の運転設定（費用なし・次の 1 時間から効く）
+export function setPlantGov(G, lc, plantId, gov) {
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所には調速機の設定がない' };
+  if (p.type === 'nuclear') return { ok: false, why: GOV_NUC_WHY };
+  const gc = gateCheck(lc, ['freq'], false);
+  if (gc) return gc;
+  const mode = gov?.mode === 'limit' ? 'limit' : 'free';
+  const d = Number(gov?.droop);
+  const droop = GOV_DROOPS.includes(d) ? d : 0.05;
+  p.gov = { mode, droop };
+  return { ok: true, plant: p, gov: p.gov };
 }
 // 2つの地点が、同じ種類の網ですでにつながっているか（輪になる線は作れない。1.5.0 の計算は木の形だけ）
 // 1.13.0 分割地点では同じ側どうしだけ輪を禁止（50 側と 60 側は別節点）
@@ -492,7 +510,7 @@ export function addLineOpt(G, lc, id, o) {
   l.unit += q.unit; // これから増やす回線にも、この対策が付く
   return q;
 }
-export function quoteSub(G, lc, { town, mva }) {
+export function quoteSub(G, lc, { town, mva, opts = {} }) {
   if (!nodeOf(G, town)?.town || !SUB_SIZES.includes(mva)) return { ok: false, why: '町と容量を選ぶ' };
   if (!nodeOpen(G, town)) return { ok: false, why: closedWhy(G, nodeOf(G, town)), closed: true };
   const st = eraStatus(lc, subSizeEra(mva));
@@ -500,18 +518,79 @@ export function quoteSub(G, lc, { town, mva }) {
   const gc = gateCheck(lc, TR.gates, !!TR.masteredGate);
   if (gc) return gc;
   if (G.subs.filter((s) => s.town === town).length >= 2) return { ok: false, why: '変圧器は1つの変電所に2台まで' };
+  let optK = 0;
+  for (const [o, on] of Object.entries(opts || {})) {
+    if (!on) continue;
+    const O = SUB_OPTS[o];
+    if (!O) return { ok: false, why: '保護リレーの種類が選べない' };
+    if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+    const og = gateCheck(lc, O.gates, !!O.masteredGate);
+    if (og) return og;
+    optK += O.costK;
+  }
   const proto = st === 'proto';
-  const base = subCost(mva) * (proto ? 3 : 1);
+  const base = Math.round(subCost(mva) * (1 + optK) * (proto ? 3 : 1));
   const pr = buildPrice(base, subSizeEra(mva), lc, TR.perf);
   return { ok: true, ...pr, base, hours: buildHours(TR.build, lc, TR.perf, G), proto };
 }
 export function buildSub(G, lc, spec) {
   const q = quoteSub(G, lc, spec);
   if (!q.ok) return q;
-  const s = { id: `S${G.nextId++}`, town: spec.town, mva: spec.mva, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, lossK: 1, failK: 1, failUntil: 0, done: false };
+  const opts = Object.fromEntries(Object.entries(spec.opts || {}).filter(([k, v]) => v && SUB_OPTS[k]));
+  const s = { id: `S${G.nextId++}`, town: spec.town, mva: spec.mva, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, lossK: 1, failK: 1, failUntil: 0, opts, optAt: {}, done: false };
   G.subs.push(s);
   G.yr.built = (G.yr.built || 0) + 1;
   return { ...q, sub: s };
+}
+// 1.23.0 既設の変電所（変圧器）に後から保護リレーを足す（費用は建設のときより RETRO_K 倍・工期は変圧器と同じ・工事中も変圧器は止めない）
+export function subOptChoices(G, lc, id) {
+  const s = G.subs.find((x) => x.id === id);
+  if (!s) return [];
+  return Object.entries(SUB_OPTS)
+    .filter(([o, O]) => !s.opts?.[o] && eraStatus(lc, O.era) === 'ok')
+    .map(([o, O]) => ({ key: o, name: O.name, q: quoteSubOpt(G, lc, id, o) }));
+}
+export function quoteSubOpt(G, lc, id, o) {
+  const s = G.subs.find((x) => x.id === id);
+  const O = SUB_OPTS[o];
+  if (!s || !O) return { ok: false, why: '変電所と保護リレーを選ぶ' };
+  if (s.opts?.[o]) return { ok: false, why: s.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
+  if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+  const gc = gateCheck(lc, O.gates, !!O.masteredGate);
+  if (gc) return gc;
+  const proto = eraStatus(lc, subSizeEra(s.mva)) === 'proto';
+  const one = subCost(s.mva) * O.costK * (proto ? 3 : 1);
+  const base = Math.max(50, Math.round(one * RETRO_K));
+  const hours = buildHours(TR.build, lc, TR.perf, G);
+  const pr = buildPrice(base, subSizeEra(s.mva), lc, TR.perf);
+  return { ok: true, ...pr, base, hours, sub: s, opt: o, readyAt: Math.max(s.readyAt, G.t + hours) };
+}
+export function addSubOpt(G, lc, id, o) {
+  const q = quoteSubOpt(G, lc, id, o);
+  if (!q.ok) return q;
+  const s = q.sub;
+  s.opts = { ...(s.opts || {}), [o]: true };
+  s.optAt = { ...(s.optAt || {}), [o]: q.readyAt };
+  s.cost += q.base;
+  return q;
+}
+// 故障 1 回あたりの止まる時間（平均）・修理費倍率の見込み（見積もり・詳細表示用）
+export function subAvgOutage(G, lc, subOrNull, opts = {}) {
+  const protK = 1 - 0.3 * perfNow(G, lc, 'prot');
+  const ctrlK = subOrNull?.id ? ctrlDurK(G, 'sub', subOrNull) : 1;
+  const baseHours = 48 * protK * ctrlK;
+  const diff = !!opts.diff;
+  const buchholz = !!opts.buchholz;
+  const staticRelay = !!opts.staticRelay;
+  const diffMul = diff ? (staticRelay ? SUB_OPTS.staticRelay.diffDurK : SUB_OPTS.diff.durK) : 1;
+  const diffCost = diff ? (staticRelay ? SUB_OPTS.staticRelay.diffCostMul : SUB_OPTS.diff.costMul) : 1;
+  const avgHours = buchholz
+    ? SUB_OPTS.buchholz.earlyRate * SUB_OPTS.buchholz.earlyHours + (1 - SUB_OPTS.buchholz.earlyRate) * baseHours * diffMul
+    : baseHours * diffMul;
+  const avgCostMul = buchholz
+    ? SUB_OPTS.buchholz.earlyRate * SUB_OPTS.buchholz.earlyCostK + (1 - SUB_OPTS.buchholz.earlyRate) * diffCost
+    : diffCost;
+  return { baseHours, avgHours, avgCostMul };
 }
 // 1.10.4 電鉄用の変換所（回転変流機・水銀整流器）：交流の変圧器がある町に2台まで
 export function quoteConv(G, lc, { type, kw, town }) {

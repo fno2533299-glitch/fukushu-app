@@ -14,12 +14,14 @@ import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
-  plantState, plantWhy, sheet, stateOf, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
+  plantState, plantWhy, sheet, stateOf, subOptDialog, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf } from './gridpanels.js';
 import { T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
+
+const govDraft = new Map();
 
 // 1.7.4 町に、どこから届いているか（直流・交流・届いていない）
 // ---- 1.8.1 町の次の24時間の需給（申し込みのカード・町の詳細）----
@@ -289,6 +291,34 @@ export function nodePanel(g, lc, id) {
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';
+    let govLine = '';
+    if (D.ac && lc.gate.freq) {
+      const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
+      const gKey = `gov-${p.id}`;
+      const gOpen = detailOpen.has(gKey) ? ' open' : '';
+      if (p.type === 'nuclear') {
+        govLine = `<details class="gopts ggov" data-dsec="${gKey}"${gOpen}><summary>調速機：負荷制限（固定）　詳しく</summary><div class="in"><p class="small">${A.esc(Gm.GOV_NUC_WHY)}（ガバナに加わらない・故障率 ×0.9）。</p>${unitButtons(fUnits)}</div></details>`;
+      } else {
+        const cur = Gm.plantGov(p);
+        const draft = govDraft.get(p.id) || { mode: cur.mode, droop: cur.droop };
+        const changed = draft.mode !== cur.mode || (draft.mode === 'free' && draft.droop !== cur.droop);
+        const isLim = draft.mode === 'limit';
+        const pv = Gm.govPreview(g, lc, { plantId: p.id, gov: draft });
+        const curLabel = cur.mode === 'limit' ? '負荷制限' : `ガバナフリー・${Math.round(cur.droop * 100)}%`;
+        const effLine = isLim
+          ? `ガバナに加わらない。${D.coal ? '燃料費 −2% ・ ' : ''}故障率 ×0.9`
+          : '調定率が小さいほど同じ周波数のずれで多く出力を変える（故障率 3% ×1.1・4% ×1.05・5% ×1）';
+        govLine = `<details class="gopts ggov" data-dsec="${gKey}"${gOpen}><summary>調速機：${curLabel}　詳しく</summary><div class="in">
+          <div class="gseg">${[['free', 'ガバナフリー'], ['limit', '負荷制限']].map(([m, lb]) => `<button class="btn small ${draft.mode === m ? 'on' : ''}" data-govm="${p.id}:${m}">${lb}</button>`).join('')}</div>
+          <p class="small">速度調定率</p>
+          <div class="gseg">${Gm.GOV_DROOPS.map((d) => `<button class="btn small ${draft.droop === d ? 'on' : ''}" data-govd="${p.id}:${d}" ${isLim ? 'disabled' : ''}>${Math.round(d * 100)}%</button>`).join('')}</div>
+          <p class="small">${effLine}</p>
+          <p class="small ggovcmp">網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b><br>いちばん大きい 1 台が外れたときの周波数の落ち込み：${pv.dropBefore.toFixed(2)} Hz → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${pv.dropAfter.toFixed(2)} Hz</b>（負荷遮断の 1 段目は 0.8 Hz）</p>
+          <p><button class="btn small${changed ? ' primary' : ''}" data-govapply="${p.id}" ${changed ? '' : 'disabled'}>${changed ? 'この設定にする（費用なし・次の 1 時間から）' : 'いまの設定'}</button></p>
+          ${unitButtons(fUnits)}
+        </div></details>`;
+      }
+    }
     let dualLine = '';
     if (p.dualHz) {
       dualLine = `<div class="gdualbox"><p class="small"><b>両サイクル運転（手動切替）</b>：切り替えると 1 時間出力 0 になる。</p>
@@ -300,10 +330,25 @@ export function nodePanel(g, lc, id) {
       const qd = Gm.quoteDualHz(g, lc, p.id);
       dualLine = `<p><button class="btn small" data-dualhz="${p.id}">両サイクルにする${qd.ok ? `（${A.num(qd.cost)} コイン）` : ''}</button></p>`;
     }
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${Cu.plantCtrlLine(g, p)}${fuelLine}${inspLine}${dualLine}${wasteLine}</div>`;
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
+  const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
   const subRows = n.town
-    ? `<h3>変電所</h3>${subs.length ? subs.map((x) => `<p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.subs[id] || 0)}`}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p>`).join('') : '<p class="small">なし（11 kV 以上の送電線をつなぐには変電所が要る）</p>'}
+    ? `<h3>変電所</h3>${subs.length ? subs.map((x) => {
+        const stTxt = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `使用率 ${pct(g.last?.subs[id] || 0)}`;
+        const ri = Gm.subRelayInfo(x, t);
+        const pendTxt = ri.pending.length ? `（${ri.pending.map((p) => `${p.name} 工事中 あと${Mn.hoursText(p.until - t)}`).join('・')}）` : '';
+        const addBtn = Gm.subOptChoices(g, lc, x.id).length ? `<button class="btn small" data-subopt="${x.id}">対策を足す</button>` : '';
+        const rDescs = [
+          ri.diff ? `<li>${optIcon('diff')}<b>比率差動リレー（${ri.genName}）</b>：${A.esc(Gm.SUB_OPTS.diff.desc)}</li>` : '',
+          ri.buchholz ? `<li>${optIcon('buchholz')}<b>ブッフホルツ継電器</b>：${A.esc(Gm.SUB_OPTS.buchholz.desc)}</li>` : '',
+          ri.staticRelay ? `<li>${optIcon('staticRelay')}<b>静止形リレー</b>：${A.esc(Gm.SUB_OPTS.staticRelay.desc)}</li>` : '',
+        ].filter(Boolean).join('');
+        const avg = Gm.subAvgOutage(g, lc, x, { diff: ri.diff, buchholz: ri.buchholz, staticRelay: ri.staticRelay });
+        const relKey = `subrel-${x.id}`;
+        const relBody = `${rDescs ? `<ul class="gnotes">${rDescs}</ul>` : '<p class="small">過電流リレーのみ：大きな電流が流れたときに切る基本の保護。内部の小さな故障は止めにくい。</p>'}<p class="small">故障 1 回あたりの止まる時間：平均 <b>${avg.avgHours.toFixed(1)} 時間</b>（修理費 平均 ${Math.round(avg.avgCostMul * 100)}%）</p>${unitButtons(subProtUnits)}`;
+        return `<div class="gnodesub"><p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stTxt}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p><div class="spread grow gsubrow"><details class="gsubrel" data-dsec="${relKey}"${detailOpen.has(relKey) ? ' open' : ''}><summary>保護：${A.esc(ri.label)}${A.esc(pendTxt)}</summary><div class="in">${relBody}</div></details>${addBtn}</div></div>`;
+      }).join('') : '<p class="small">なし（11 kV 以上の送電線をつなぐには変電所が要る）</p>'}
        <h3>電鉄用の変換所</h3>${convs.length ? convs.map((x) => `<p class="spread grow"><span>${Gm.CONVS[x.type].short} ${kw(x.kw)}${x.proto ? '（試作）' : ''} ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.convs?.[id] || 0)}`}</span><button class="btn small" data-rm="conv:${x.id}">撤去</button></p>`).join('') : loads.some((l) => l.type === 'tram') ? '<p class="small warn">なし（電鉄を動かすには交流の変圧器と電鉄用の変換所が要る）</p>' : '<p class="small">なし（電鉄の直流 600 V に変換する設備）</p>'}`
     : '';
   const fcRows = fcs.length || n.fc ? fcSectionHtml(g, lc, id, fcs) : '';
@@ -458,6 +503,35 @@ export function nodePanel(g, lc, id) {
           A.toast(`定期検査の時期を${Gm.SEASONS[r.season]}にした`);
         } else A.toast(r.why);
       });
+      onAll('[data-govm]', 'click', (e) => {
+        const [pid, mode] = e.currentTarget.dataset.govm.split(':');
+        const p = G().plants.find((x) => x.id === pid);
+        const cur = govDraft.get(pid) || Gm.plantGov(p);
+        govDraft.set(pid, { mode, droop: cur.droop });
+        detailOpen.add(`gov-${pid}`);
+        drawDetail(true);
+      });
+      onAll('[data-govd]', 'click', (e) => {
+        const [pid, d] = e.currentTarget.dataset.govd.split(':');
+        const p = G().plants.find((x) => x.id === pid);
+        const cur = govDraft.get(pid) || Gm.plantGov(p);
+        govDraft.set(pid, { mode: cur.mode, droop: Number(d) });
+        detailOpen.add(`gov-${pid}`);
+        drawDetail(true);
+      });
+      onAll('[data-govapply]', 'click', async (e) => {
+        const pid = e.currentTarget.dataset.govapply;
+        const p = G().plants.find((x) => x.id === pid);
+        const draft = govDraft.get(pid);
+        if (!p || !draft) return;
+        const r = Gm.setPlantGov(G(), learningNow(), pid, draft);
+        if (!r.ok) return A.toast(r.why);
+        govDraft.delete(pid);
+        await save();
+        drawDetail(true);
+        act('plantGov', { plant: p, gov: r.gov });
+      });
+      onAll('[data-subopt]', 'click', (e) => subOptDialog(e.currentTarget.dataset.subopt));
     },
   };
 }

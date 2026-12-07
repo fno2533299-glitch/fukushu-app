@@ -686,16 +686,23 @@ const HAZ_ICON = {
   reactor: '<path d="M-4.2,-1.6 H3.6 M1.8,-3.5 L3.8,-1.6 L1.8,0.3 M4.2,1.8 H-3.6 M-1.8,-0.1 L-3.8,1.8 L-1.8,3.7"/>',
   anchor: '<circle cx="0" cy="-3.6" r="1.2"/><path d="M0,-2.4 V4.5 M-2.4,-0.8 H2.4 M-4.2,1.6 C-3.8,3.9 -1.8,4.6 0,4.6 C1.8,4.6 3.8,3.9 4.2,1.6 M-4.8,2.2 L-4.2,1.4 L-3.2,2.2 M4.8,2.2 L4.2,1.4 L3.2,2.2"/>',
   phone: '<path d="M-4.6,-2.6 C-4.6,-4.4 -3.4,-4.8 -2.4,-4.6 L-1.2,-2.4 C-1,-2 -1.2,-1.6 -1.6,-1.3 L-2.2,-0.9 C-1.5,0.7 -0.4,1.9 1.1,2.5 L1.6,1.9 C1.9,1.5 2.3,1.4 2.7,1.6 L4.7,2.8 C4.9,3.8 4.4,4.8 2.7,4.8 C-1.3,4.6 -4.6,1.4 -4.6,-2.6Z"/>', // 1.15.0 電力線搬送（保安通信）
+  diff: '<path d="M-4.8,0 H-1.5 M-2.8,-1.8 L-1,0 L-2.8,1.8 M4.8,0 H1.5 M2.8,-1.8 L1,0 L2.8,1.8"/>', // 1.23.0 比率差動
+  buchholz: '<circle cx="-1.8" cy="1.8" r="1.5"/><circle cx="1.8" cy="-0.4" r="1.3"/><circle cx="-0.4" cy="-3.2" r="1.1"/>', // 1.23.0 ブッフホルツ
+  staticRelay: '<rect x="-3.4" y="-3.4" width="6.8" height="6.8" rx="1.1"/><path d="M-1.8,0.4 L-0.4,-1.8 L0.6,1.4 L1.8,-0.6"/>', // 1.23.0 静止形
 };
-const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信' };
+const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信', diff: '内部故障', buchholz: 'ガス検知', staticRelay: '静止形' };
 // 1.6.5 送電線の対策の印：その対策で防ぐ危険の絵に、右下の小さな ✓（緑）。架空地線＝雷・耐塩がいし＝塩害・相間スペーサ＝雪・消弧リアクトル＝地絡・分路リアクトル＝充電電流・埋設＝錨
 const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor', carrier: 'phone' };
+const SUB_OPT_HAZ = { diff: 'diff', buchholz: 'buchholz', staticRelay: 'staticRelay' };
 const CHECK = '<path class="gchkb" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/><path class="gchk" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/>';
-const optGlyph = (o) => `<g class="gh-${OPT_HAZ[o]}" transform="translate(-1.1,-1.1) scale(.78)">${HAZ_ICON[OPT_HAZ[o]]}</g>${CHECK}`;
+const optGlyph = (o) => {
+  const h = OPT_HAZ[o] || SUB_OPT_HAZ[o];
+  return `<g class="gh-${h}" transform="translate(-1.1,-1.1) scale(.78)">${HAZ_ICON[h]}</g>${CHECK}`;
+};
 // 文字の前に添える小さな絵（HTML）
 export const hazIcon = (h) => (HAZ_ICON[h] ? `<svg class="ghazi" viewBox="-6 -6 12 12" aria-hidden="true"><g class="gh-${h}">${HAZ_ICON[h]}</g></svg>` : '');
 export const optIcon = (o) => `<svg class="ghazi" viewBox="-6.5 -6.5 13 13" aria-hidden="true">${optGlyph(o)}</svg>`;
-export const optKey = (o) => (o === 'carrier' ? `${optIcon(o)}＝${HAZ_WORD.phone}（${Gm.LINE_OPTS[o].name}）` : `${optIcon(o)}＝${HAZ_WORD[OPT_HAZ[o]]}の対策（${Gm.LINE_OPTS[o].name}）`);
+export const optKey = (o) => (o === 'carrier' ? `${optIcon(o)}＝${HAZ_WORD.phone}（${Gm.LINE_OPTS[o].name}）` : Gm.SUB_OPTS[o] ? `${optIcon(o)}＝${Gm.SUB_OPTS[o].name}` : `${optIcon(o)}＝${HAZ_WORD[OPT_HAZ[o]]}の対策（${Gm.LINE_OPTS[o].name}）`);
 // 7px の文字の幅（おおよそ。半角 4px・全角 7px）
 const textW7 = (str) => [...str].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 4 : 7), 0);
 // x・y：left なら左端の印の中心（線の名前の右に並べる）、そうでなければ真ん中

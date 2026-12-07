@@ -3,11 +3,11 @@
 
 import * as J from './gridjapan.js';
 import {
-  CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, HOUR_MS, hvdcName, isJapan, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, openEra, POND_HOURS, PUMPED_HOURS, seasonOf, SEASONS, yearOf,
+  CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  NUC_INSPECT_DAYS, openEra, optOn, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
-  evOn, explainStep, flowFactor, FREQ, fuelPrice, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
+  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
   restrictOn, solve,
 } from './gridnet.js';
 import {
@@ -52,9 +52,28 @@ export function step(G, lc) {
     }
   }
   for (const s of G.subs) {
-    if (s.done || s.readyAt > t) continue;
-    s.done = true;
-    if (G.subs.filter((x) => x.town === s.town && x.done).length >= 2) raise(G, lc, 'trParallel', { sub: s.id, what: `${nodeOf(G, s.town).name}の変電所で、2台目の変圧器の並行運転を始める。`, cool: 1 });
+    let energized = false;
+    if (!s.done && s.readyAt <= t) {
+      s.done = true;
+      energized = true;
+      if (G.subs.filter((x) => x.town === s.town && x.done).length >= 2) raise(G, lc, 'trParallel', { sub: s.id, what: `${nodeOf(G, s.town).name}の変電所で、2台目の変圧器の並行運転を始める。`, cool: 1 });
+    } else if (s.done && s.reEnergize && s.downUntil <= t) {
+      s.reEnergize = false;
+      energized = true;
+    }
+    // 1.23.0 電磁形の比率差動リレーだけは、電圧をかけた時にまれ（5%）に励磁突入電流で誤って切れる（1時間・静止形で防げる）
+    if (energized && optOn(s, 'diff', t) && !optOn(s, 'staticRelay', t) && rnd(G) < SUB_INRUSH_RATE) {
+      s.downUntil = Math.max(s.downUntil || 0, t + 1);
+      s.downWhy = '励磁突入電流';
+      const name = `${nodeOf(G, s.town).name}の変電所`;
+      addReport(G, {
+        title: `${name}の変圧器が誤って切れた（励磁突入電流）`,
+        what: `${name}の変圧器（${s.mva} MVA）に電圧をかけた時、電磁形の比率差動リレーが励磁突入電流を内部の故障と取り違えて切ってしまった（1時間停止・修理費なし）。第 2 高調波で見分ける抑制（静止形で付く）があれば防げる。`,
+        why: '励磁突入電流の誤動作',
+        units: [...new Set([...GATES.prot, ...GATES.tr])],
+      });
+      note(G, `${name}の変圧器が励磁突入電流で誤って切れた（1時間停止）`);
+    }
   }
   for (const c of G.convs || []) if (!c.done && c.readyAt <= t) (c.done = true), note(G, `${nodeOf(G, c.town).name}の${CONVS[c.type].short}（${fmtKw(c.kw)}）が使えるようになった`);
   for (const f of G.fcs || []) if (!f.done && f.readyAt <= t) (f.done = true), note(G, `${nodeOf(G, f.site).name}の${FCS[f.type].short}（${fmtKw(f.kw)}）が使えるようになった`);
@@ -227,7 +246,10 @@ export function step(G, lc) {
         lostKw: trippedFail.length ? Math.round(trippedFail.reduce((a, x) => a + x.out, 0) * 100) / 100 : 0,
         dP: Math.round((r.dP || 0) * 100) / 100,
         load: Math.round((r.freqLoad ?? r.load ?? 0) * 100) / 100,
-        units: (r.aliveUnits || []).map(([k, h]) => [Math.round(k * 100) / 100, Math.round(h * 100) / 100]),
+        units: (r.aliveUnits || []).map(([k, h, d, lim]) => [Math.round(k * 100) / 100, Math.round(h * 100) / 100, d || DROOP, lim ? 1 : 0]),
+        govFree: r.govFree || 0,
+        govLimit: r.govLimit || 0,
+        govRespKw: Math.round((r.govRespKw ?? r.govHead ?? 0) * 100) / 100,
         x0: Math.round((r.x0 || 0) * 10000) / 10000,
         xShed: Math.round(Math.max(0, -(r.xAfterShed ?? r.x ?? 0)) * 10000) / 10000,
         xEnd: Math.round(Math.max(0, -(r.x ?? 0)) * 10000) / 10000,
@@ -239,10 +261,11 @@ export function step(G, lc) {
     }
     const freqNumReason = () => {
       const dP = r.dP || 0;
-      const headSum = (r.aliveUnits || []).reduce((a, [, h]) => a + h, 0);
+      const headSum = (r.aliveUnits || []).reduce((a, [, h, , lim]) => a + (lim ? 0 : h), 0);
       const resGoal = (r.load || 0) * G.reserve;
       const biggestNet = Math.max(0, ...net.plants.filter((p) => p.readyAt <= t && !p.idle && (p.downUntil <= t || trip.has(p.id))).map((p) => p.kw));
-      return `足りなかった ${fmtKw(dP)} のうち、回っていた発電機の余裕は ${fmtKw(headSum)} だけ（予備力の目標 ${Math.round(G.reserve * 100)}%＝${fmtKw(resGoal)}、いちばん大きい1台 ${fmtKw(biggestNet)}）。`;
+      const limTxt = (r.govLimit || 0) > 0 ? `負荷制限の発電所が ${r.govLimit} 台あり、ガバナで応えられたのは ${fmtKw(r.govRespKw ?? r.govHead ?? 0)} だけだった。` : '';
+      return `足りなかった ${fmtKw(dP)} のうち、回っていた発電機の余裕は ${fmtKw(headSum)} だけ（予備力の目標 ${Math.round(G.reserve * 100)}%＝${fmtKw(resGoal)}、いちばん大きい1台 ${fmtKw(biggestNet)}）。${limTxt}`;
     };
     if (isNewBlack) {
       const recMsg = r.bsFast

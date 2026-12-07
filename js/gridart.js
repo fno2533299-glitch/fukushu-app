@@ -121,7 +121,8 @@ export function assetGroups(g, nodeId) {
     }
     else if (type === 'sub' || type === 'rotary' || type === 'mercury') state = 'run';
     else state = built.some((i) => !i.x.idle && (g.last?.plants[i.x.id] || 0) > 0) ? 'run' : 'stop';
-    out.push({ type, icon: ICON_OF[type], count: items.length, kw, tier: sizeTier(type, kw), state, building: built.length < items.length, ids: items.map((i) => i.x.id) });
+    const subOpts = type === 'sub' ? Object.keys(Gm.SUB_OPTS).filter((k) => built.some((i) => Gm.optOn(i.x, k, t))) : undefined;
+    out.push({ type, icon: ICON_OF[type], count: items.length, kw, tier: sizeTier(type, kw), state, building: built.length < items.length, ids: items.map((i) => i.x.id), ...(subOpts?.length ? { subOpts } : {}) });
   }
   return out;
 }
@@ -173,7 +174,8 @@ export function assetIcon(grp, x, y, slot, side = -1) {
   const conn = `<line class="gi-link" x1="${f1(x + (dx / len) * 13)}" y1="${f1(y + (dy / len) * 13)}" x2="${f1(cx - (dx / len) * r * s)}" y2="${f1(cy - (dy / len) * r * s)}"/>`;
   const body = grp.state === 'work' ? `<g opacity=".35">${SHAPE[grp.icon]}</g>${SCAFFOLD}` : SHAPE[grp.icon];
   const count = grp.count > 1 ? `<g class="gi-n"><rect x="5" y="5.5" width="13" height="9" rx="4.5"/><text x="11.5" y="12.4">×${grp.count}</text></g>` : '';
-  return `${conn}<g class="gasset k-${grp.icon} s-${grp.state}" data-asset="${grp.type}" transform="translate(${f1(cx)},${f1(cy)}) scale(${s})"><circle r="${r}" class="gi-bg${grp.state === 'down' ? ' gblink gsync' : ''}"/>${body}${count}</g>`;
+  const rel = grp.subOpts?.length ? `<g class="gsubmark" transform="translate(7.5,-7.5)"><circle r="3.4"/><path d="M-1.5,0.1 L-0.3,1.3 L1.8,-1.3"/></g>` : '';
+  return `${conn}<g class="gasset k-${grp.icon} s-${grp.state}" data-asset="${grp.type}" transform="translate(${f1(cx)},${f1(cy)}) scale(${s})"><circle r="${r}" class="gi-bg${grp.state === 'down' ? ' gblink gsync' : ''}"/>${body}${count}${rel}</g>`;
 }
 // 地点のアイコンをまとめて（町はアイコンが家並みの左右に、用地は菱形の左右に並ぶ）
 export function assetsSvg(g, n, x, y, side = -1) {

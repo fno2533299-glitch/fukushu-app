@@ -20,7 +20,7 @@ export function simulateFreqEvent(rec) {
   const wantS2 = (rec?.shed || 0) >= 0.29;
   const wantBlack = !!rec?.black;
 
-  const govAt = (y) => (y <= 0 ? 0 : units.reduce((a, [kw, head]) => a + Math.min(head || 0, ((kw || 0) * y) / (Gm.DROOP * f0)), 0));
+  const govAt = (y) => (y <= 0 ? 0 : units.reduce((a, [kw, head, droop, limit]) => (limit ? a : a + Math.min(head || 0, ((kw || 0) * y) / ((droop > 0 ? droop : Gm.DROOP) * f0))), 0));
   const respAt = (y, aCur) => govAt(y) + Gm.KL * aCur * Math.max(0, y);
 
   let y = 0;
@@ -182,7 +182,13 @@ export function buildWhatIfRec(g, lc) {
     lostKw: Math.round(lostKw * 100) / 100,
     dP: Math.round(dP * 100) / 100,
     load: Math.round(load * 100) / 100,
-    units: units.map((u) => [Math.round(u.kw * 100) / 100, Math.round(u.head * 100) / 100]),
+    units: units.map((u) => {
+      const gGov = Gm.plantGov(u.p);
+      return [Math.round(u.kw * 100) / 100, Math.round(u.head * 100) / 100, gGov.droop, gGov.mode === 'limit' ? 1 : 0];
+    }),
+    govFree: units.filter((u) => Gm.plantGov(u.p).mode !== 'limit').length,
+    govLimit: units.filter((u) => Gm.plantGov(u.p).mode === 'limit').length,
+    govRespKw: Math.round(fo.up.reduce((a, b) => a + b, 0) * 100) / 100,
     x0: Math.round(fo.x0 * 10000) / 10000,
     xShed: Math.round(fo.x * 10000) / 10000,
     xEnd: Math.round(xEnd * 10000) / 10000,
@@ -288,7 +294,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
     } else {
       const settleAt = Math.max(2.5, (s.s2At ?? s.s1At ?? 0) + 1.5);
       if (r.afc) {
-        list.push([settleAt, `ガバナだけでは ${s.f0} Hz に戻りきらない`, `調速機（ガバナ・垂下特性 5%）と負荷の自己制御で ${(s.f0 - s.settleY).toFixed(2)} Hz あたりでいったん釣り合う（定常偏差）。`]);
+        list.push([settleAt, `ガバナだけでは ${s.f0} Hz に戻りきらない`, `調速機（ガバナ）と負荷の自己制御で ${(s.f0 - s.settleY).toFixed(2)} Hz あたりでいったん釣り合う（定常偏差）。`]);
         list.push([s.afcStart, `AFC で ${s.f0} Hz へ戻す`, `AFC（自動周波数制御。指令所の段 3）が、つながった調整池式・ダムの出力を ${kw(r.afcKw || 0)} 上げて周波数を戻す。`]);
       } else {
         list.push([settleAt, 'ガバナと負荷の自己制御で落ち着いた', `AFC（指令所の段 3）がないので、運転員が手で出力を上げるまで（数分〜）このずれ（${(s.f0 - s.settleY).toFixed(2)} Hz）が続く。`]);
@@ -390,7 +396,10 @@ export function openFreqOverlay(g, lc, opts = {}) {
       : r.cause === 'short'
         ? `<p class="small gswarn">この 1 時間の不足 ${kw(sim.dP)} が、まとめて急に起きたとして再現（本当は需要がゆっくり増える）</p>`
         : `<p class="small note">${esc(fqLogTitle(g, r))}（${esc(timeLabel(r.t))}）</p>`;
-    return `${notice}
+    const govLimitNote = r.govLimit > 0 && (r.shed > 0 || r.black || r.whatIf)
+      ? `<p class="small gswarn">負荷制限の発電所が ${r.govLimit} 台あり、ガバナで応えられたのは ${kw(r.govRespKw ?? 0)} だけだった。</p>`
+      : '';
+    return `${notice}${govLimitNote}
       <div data-tripread>${tripReadoutHtml(playT)}</div>
       <div class="ctrl"><button class="btn small" data-play>${playing ? '❚❚ 止める' : '▶ 再生'}</button>
         ${[[0.1, '0.1倍'], [0.25, '0.25倍'], [1, '1倍']].map(([v, lb]) => `<button class="btn small ${speed === v ? 'on' : ''}" data-spd="${v}">${lb}</button>`).join('')}

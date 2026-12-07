@@ -68,6 +68,31 @@ export const DAM_HOURS = 480; // 1.11.0 貯水池式：池＝出力の20日分�
 export const PUMPED_HOURS = 8; // 1.12.0 揚水：池＝出力の8時間分（くみ上げ量 kWh）。往復効率 0.66〜0.72
 export const PUMPED_EFF = [0.66, 0.72];
 export const NUC_INSPECT_DAYS = 84; // 1.12.0 原子力の定期検査：1年（672日）に1回、84日停止（設備利用率の上限 87.5%）
+// 1.23.0 発電所の調速機（ガバナ）の運転設定：原子力は負荷制限固定、それ以外の交流発電所はガバナフリー（調定率 3・4・5%）／負荷制限を選べる
+export const GOV_DROOPS = [0.03, 0.04, 0.05];
+export const GOV_MODES = { free: 'ガバナフリー', limit: '負荷制限' };
+export const GOV_DEFAULT = { mode: 'free', droop: 0.05 };
+export const GOV_LIMIT_FUEL_K = 0.98; // ゲームの値：負荷制限の交流火力は出力が揺れないため燃料費 −2%
+export const GOV_NUC_WHY = '日本の原子力発電所は、出力を一定に保つ負荷制限運転で使う';
+export function plantGov(p) {
+  if (!p || !PLANTS[p.type]?.ac) return { mode: 'free', droop: 0.05, fixed: false, dc: true };
+  if (p.type === 'nuclear') return { mode: 'limit', droop: 0.05, fixed: true };
+  const mode = p.gov?.mode === 'limit' ? 'limit' : 'free';
+  const d = Number(p.gov?.droop);
+  const droop = GOV_DROOPS.includes(d) ? d : 0.05;
+  return { mode, droop, fixed: false };
+}
+export function govFailK(p) {
+  if (!p || !PLANTS[p.type]?.ac) return 1;
+  const g = plantGov(p);
+  if (g.mode === 'limit') return 0.9;
+  if (g.droop <= 0.031) return 1.1;
+  if (g.droop <= 0.041) return 1.05;
+  return 1;
+}
+export function govFuelK(p) {
+  return p && PLANTS[p.type]?.ac && PLANTS[p.type]?.coal && p.type !== 'nuclear' && plantGov(p).mode === 'limit' ? GOV_LIMIT_FUEL_K : 1;
+}
 
 // ---- 送電・配電（設計 4章）。cap：1回線で送れる量 kW、r：Ω/km、cost：学習通貨/km ----
 export const LINES = {
@@ -127,12 +152,64 @@ export const optCostK = (o) => LINE_OPTS[o]?.costK ?? OPT_K;
 // 工期は線の建設と同じ式。工事の間も線は止めない（1回線ずつ・短い停止で済む工事とみなす）。効くのは工事が終わってから（l.optAt）
 export const OPT_K = 0.2;
 export const RETRO_K = 1.3;
-export const optOn = (l, o, t) => !!l.opts?.[o] && !(l.optAt?.[o] > t);
+export const optOn = (l, o, t) => !!l?.opts?.[o] && !(l?.optAt?.[o] > t);
 export const HAZARD = { thunder: { name: '雷の多い地域', k: 2 }, coast: { name: '海沿い（塩害）', k: 1.5 }, snow: { name: '雪の山（冬）', k: 2 }, anchor: { name: '錨・漁具', k: 1 } };
 export const SUB_SIZES = [0.1, 0.5, 1, 2, 5, 10, 30, 100, 300, 1000]; // MVA（1.11.0 で 300・1000 MVA は E5 から）
 export const subSizeEra = (mva) => (mva >= 300 ? 6 : TR.era);
 export const subCost = (mva) => Math.max(2000, Math.round(mva * 1000));
 export const TR = { iron: 0.005, copper: 0.015, era: 2, build: 24, gates: ['tr'], perf: 'tr' };
+// 1.23.0 変電所（変圧器）の保護リレー（建設のとき・後付け RETRO_K 倍）。時代・費用・効きはゲームの値
+export const SUB_INRUSH_RATE = 0.05;
+export const SUB_OPTS = {
+  diff: {
+    name: '比率差動リレー',
+    short: '比率差動',
+    kind: 'relay',
+    era: 2,
+    gates: ['prot'],
+    costK: 0.1,
+    durK: 0.7,
+    costMul: 0.7,
+    desc: '変圧器の一次側と二次側の電流の差から内部の故障を早く見つけて切る（停止時間 ×0.7・修理費 ×0.7）',
+  },
+  buchholz: {
+    name: 'ブッフホルツ継電器',
+    short: 'ブッフホルツ',
+    kind: 'relay',
+    era: 3,
+    gates: ['prot'],
+    costK: 0.05,
+    earlyRate: 0.3,
+    earlyHours: 6,
+    earlyCostK: 0.2,
+    desc: '油の分解ガスから初めの小さな異常を見つける。故障の 3 割は警報で計画停止になる（停止 6 時間・修理費 ×0.2）',
+  },
+  staticRelay: {
+    name: '静止形リレー',
+    short: '静止形',
+    kind: 'gen',
+    era: 6,
+    gates: ['prot'],
+    costK: 0.1,
+    diffDurK: 0.6,
+    diffCostMul: 0.6,
+    desc: '動きが速く正確になる。比率差動の効きが ×0.7 → ×0.6 になり、励磁突入電流の誤動作も防ぐ',
+  },
+};
+export function subRelayInfo(s, t = Infinity) {
+  const diff = optOn(s, 'diff', t);
+  const buchholz = optOn(s, 'buchholz', t);
+  const staticRelay = optOn(s, 'staticRelay', t);
+  const diffMul = diff ? (staticRelay ? SUB_OPTS.staticRelay.diffDurK : SUB_OPTS.diff.durK) : 1;
+  const diffCostMul = diff ? (staticRelay ? SUB_OPTS.staticRelay.diffCostMul : SUB_OPTS.diff.costMul) : 1;
+  const genName = staticRelay ? '静止形' : '電磁形';
+  const names = [diff ? SUB_OPTS.diff.short : '', buchholz ? SUB_OPTS.buchholz.short : ''].filter(Boolean);
+  const label = names.length ? `${names.join('・')}（${genName}）` : staticRelay ? '過電流リレーのみ（静止形）' : '過電流リレーのみ';
+  const pending = Object.entries(s?.optAt || {})
+    .filter(([k, at]) => s?.opts?.[k] && SUB_OPTS[k] && at > t)
+    .map(([k, at]) => ({ key: k, name: SUB_OPTS[k].short, until: at }));
+  return { diff, buchholz, staticRelay, diffMul, diffCostMul, genName, names, label, pending };
+}
 // 1.10.4 電鉄用の変換所（交流を直流 600 V に変える。町に 2 台まで。変圧器が必要。値はゲームの値）
 export const CONV_SIZES = [300, 1000, 3000]; // kW
 export const CONVS = {

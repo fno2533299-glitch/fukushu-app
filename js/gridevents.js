@@ -5,9 +5,9 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, HVDC, hvdcName,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, HVDC, hvdcName,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
-  nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, subSizeEra, townActive, YEAR_DAYS, yearOf,
+  nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, loadKw, nodeIdOf, P, plantReady, plantVNode, RESTRICT,
@@ -838,7 +838,25 @@ export function fmtKw(kw) {
 export function plantFailRate(G, p, t, lc) {
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
-  return 0.005 * (1 + 0.1 * age) * (G.maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf);
+  return 0.005 * (1 + 0.1 * age) * (G.maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p);
+}
+// 1.23.0 変電所（変圧器）の故障結果（保護リレーによる停止時間・修理費・ブッフホルツ早期発見）
+export function subFailOutcome(s, t, { rawHours, baseCost, protK = 1, ctrlK = 1, earlyRoll = 1 }) {
+  const info = subRelayInfo(s, t);
+  const baseDur = Math.round(rawHours * protK * ctrlK);
+  if (info.buchholz && earlyRoll < SUB_OPTS.buchholz.earlyRate) {
+    return {
+      early: true,
+      dur: SUB_OPTS.buchholz.earlyHours,
+      cost: baseCost * SUB_OPTS.buchholz.earlyCostK,
+      baseDur,
+      baseCost,
+      info,
+    };
+  }
+  const dur = Math.round(rawHours * info.diffMul * protK * ctrlK);
+  const cost = baseCost * info.diffCostMul;
+  return { early: false, dur, cost, baseDur, baseCost, info };
 }
 export function failures(G, lc, prev) {
   const t = G.t;
@@ -942,14 +960,48 @@ export function failures(G, lc, prev) {
     const rate = 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (G.maint === 'defer' ? 2.5 : 1);
     if (rnd(G) >= rate / 24) continue;
     if (shielded()) continue;
-    const dur = Math.round((24 + 48 * rnd(G)) * prot * ctrlDurK(G, 'sub', s));
-    const cost = repairCost(s);
+    const rawHours = 24 + 48 * rnd(G);
+    const earlyRoll = optOn(s, 'buchholz', t) ? rnd(G) : 1;
+    const ctrlK = ctrlDurK(G, 'sub', s);
+    const out = subFailOutcome(s, t, { rawHours, baseCost: repairCost(s), protK: prot, ctrlK, earlyRoll });
+    const { dur, cost, baseDur, info } = out;
     s.downUntil = t + dur;
+    s.reEnergize = true;
+    delete s.downWhy;
     recordRepair(G, cost);
     G.acc.fails++;
     const name = `${nodeOf(G, s.town).name}の変電所`;
-    addReport(G, { title: `${name}の変圧器が故障`, what: `${name}の変圧器（${s.mva} MVA）が止まった。修理に ${dur}時間。${util > 1.2 ? '定格の 120% を超えて使っていた。' : ''}`, why: util > 1.2 ? '過負荷' : '設備の故障', units: INCIDENTS.trLoss.units });
-    note(G, `${name}の変圧器が故障`);
+    const repUnits = [...new Set([...INCIDENTS.trLoss.units, ...GATES.prot])];
+    const overTxt = util > 1.2 ? '定格の 120% を超えて使っていた。' : '';
+    if (out.early) {
+      addReport(G, {
+        title: `${name}の変圧器を計画停止（ブッフホルツ警報）`,
+        what: `${name}の変圧器（${s.mva} MVA）でブッフホルツ継電器がガスを検知し、大きな故障になる前に計画的に止めた。修理 ${dur}時間（付けていなければ ${baseDur}時間）・修理費 2 割。${overTxt}`,
+        why: util > 1.2 ? '過負荷による異常の早期発見' : 'ブッフホルツ継電器による早期発見',
+        ok: true,
+        units: repUnits,
+      });
+      note(G, `${name}の変圧器をブッフホルツ警報で計画停止（${dur}時間）`);
+    } else if (info.diff) {
+      const relName = info.staticRelay ? '静止形の比率差動リレー' : '比率差動リレー';
+      const costPct = Math.round(info.diffCostMul * 10);
+      addReport(G, {
+        title: `${name}の変圧器が故障`,
+        what: `${name}の変圧器（${s.mva} MVA）が止まった。${relName}で早く切れたので、修理 ${dur}時間（付けていなければ ${baseDur}時間）・修理費 ${costPct} 割。${overTxt}`,
+        why: util > 1.2 ? '過負荷' : '設備の故障',
+        units: repUnits,
+      });
+      note(G, `${name}の変圧器が故障`);
+    } else {
+      const buchNote = info.buchholz ? 'ブッフホルツの警報より先に故障が進んだ。' : '';
+      addReport(G, {
+        title: `${name}の変圧器が故障`,
+        what: `${name}の変圧器（${s.mva} MVA）が止まった。修理に ${dur}時間。${buchNote}${overTxt}`,
+        why: util > 1.2 ? '過負荷' : '設備の故障',
+        units: repUnits,
+      });
+      note(G, `${name}の変圧器が故障`);
+    }
   }
   for (const c of G.convs || []) {
     if (c.readyAt > t || c.downUntil > t) continue;

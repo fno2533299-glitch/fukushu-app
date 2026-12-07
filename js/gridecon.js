@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
-import { DAM_HOURS, LOADS, nodeOf, POND_HOURS } from './griddata.js';
+import { DAM_HOURS, govFuelK, LOADS, nodeOf, POND_HOURS } from './griddata.js';
 import { capNow, commitNet, convAvgEff, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
 import { HZCONV } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -39,7 +39,7 @@ export const partFactor = (x) => (x <= 1e-12 ? 0 : PART.a + PART.b * x + PART.c 
 // 定格の燃料費単価（円/kWh。研究開発・経済の性能による econK 込み）
 export function ratedUnitCost(G, lc, p, t = G.t) {
   if (!P(p)?.coal) return 0;
-  return (fuelPrice(G, t, p.site, P(p).fuel || 'coal') / plantEff(p, lc, G)) * econKOf(G, lc);
+  return (fuelPrice(G, t, p.site, P(p).fuel || 'coal') / plantEff(p, lc, G)) * econKOf(G, lc) * govFuelK(p);
 }
 
 // 1 時間あたりの燃料費（円/h）。出力 0 で 0

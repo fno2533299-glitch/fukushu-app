@@ -3,7 +3,7 @@
 
 import {
   convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
-  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
+  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantGov, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -424,14 +424,25 @@ export function dispatch(units, need) {
   return { out, waste, short: Math.max(0, rest) };
 }
 
-// 周波数の計算（設計 7章）。ガバナ（調定率 5%）は各発電機の余裕までしか効かない。足りない分は負荷の自己制御（2%/Hz）で受ける
+// 周波数の計算（設計 7章）。ガバナ（調定率・初期値 5%）は各発電機の余裕までしか効かない。負荷制限の機は加わらない。足りない分は負荷の自己制御（2%/Hz）で受ける
 export const DROOP = 0.05;
 export const KL = 0.02;
+export function unitGov(u) {
+  if (u?.p) {
+    const g = plantGov(u.p);
+    return { free: g.mode !== 'limit', droop: g.droop };
+  }
+  return { free: !(u?.limit || u?.mode === 'limit'), droop: u?.droop > 0 ? u.droop : DROOP };
+}
 // dP（kW。不足が正）に対する周波数の下がり幅 x（Hz）と、各発電機の増加分
 export function freqDrop(units, dP, load, f0) {
   if (dP <= 0) return { x: 0, up: units.map(() => 0) };
   const kl = Math.max(KL * load, 1e-9);
-  const resp = (x) => units.reduce((a, u) => a + Math.min(u.head, (u.kw * x) / (DROOP * f0)), 0) + kl * x;
+  const unitResp = (u, x) => {
+    const g = unitGov(u);
+    return g.free && u.head > 0 ? Math.min(u.head, (u.kw * x) / (g.droop * f0)) : 0;
+  };
+  const resp = (x) => units.reduce((a, u) => a + unitResp(u, x), 0) + kl * x;
   let lo = 0, hi = 0.01;
   while (resp(hi) < dP && hi < 1000) hi *= 2;
   for (let i = 0; i < 40; i++) {
@@ -439,11 +450,14 @@ export function freqDrop(units, dP, load, f0) {
     if (resp(mid) < dP) lo = mid;
     else hi = mid;
   }
-  return { x: hi, up: units.map((u) => Math.min(u.head, (u.kw * hi) / (DROOP * f0))) };
+  return { x: hi, up: units.map((u) => unitResp(u, hi)) };
 }
-// 系統定数 K（kW/Hz）＝余裕のある発電機の K_G ＋ 負荷の K_L
+// 系統定数 K（kW/Hz）＝ガバナフリーで余裕のある発電機の K_G ＋ 負荷の K_L
 export function systemK(units, load, f0) {
-  return units.filter((u) => u.head > 0).reduce((a, u) => a + u.kw / (DROOP * f0), 0) + KL * load;
+  return units.reduce((a, u) => {
+    const g = unitGov(u);
+    return g.free && u.head > 0 ? a + u.kw / (g.droop * f0) : a;
+  }, 0) + KL * load;
 }
 export const FREQ = { ok: 0.2, quality: 0.5, shed1: 0.8, shed2: 1.2, black: 2.0, over: 1.0 };
 // 不足 dP のときの結果：負荷遮断の段（0・1・2）と全域停電
@@ -749,6 +763,14 @@ function runNet(G, lc, t, net, dem, fc, o) {
 
   // 実際：この時間に止まった発電機（o.trip）を外し、実際の需要との差をガバナが受ける
   const alive = units.filter((u) => !o.trip?.has(u.p.id));
+  const govFree = alive.filter((u) => unitGov(u).free).length;
+  const govLimit = alive.length - govFree;
+  res.govFree = govFree;
+  res.govLimit = govLimit;
+  const toAliveTuple = (u, head) => {
+    const g = unitGov(u);
+    return [u.kw, head, g.droop, g.free ? 0 : 1];
+  };
   res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
   res.trippedInfo = units.filter((u) => o.trip?.has(u.p.id)).map((u) => ({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.kw, out: plan.out.get(u.p.id) || 0 }));
   const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
@@ -790,7 +812,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
     res.K = systemK(alive, A, f0);
     res.dP = dP;
     res.freqLoad = freqLoad;
-    res.aliveUnits = alive.map((u) => [u.kw, u.head]);
+    res.aliveUnits = alive.map((u) => toAliveTuple(u, u.head));
+    res.govHead = alive.reduce((a, u) => a + (unitGov(u).free ? u.head : 0), 0);
+    res.govRespKw = fo.up.reduce((a, v) => a + v, 0);
     res.xAfterShed = -fo.x;
     if (fo.black) {
       res.black = true;
@@ -815,12 +839,17 @@ function runNet(G, lc, t, net, dem, fc, o) {
     // 余り：出力を下げる（優先順位の低い順。1.12.0 原子力はいちばん最後に下げる）。下げきれない分は蒸気を逃がす・水を流す
     let sur = -dP;
     const room = alive.reduce((s, u) => s + (out.get(u.p.id) - Math.min(u.min, u.cap)), 0);
-    const K = alive.reduce((a, u) => a + u.kw / (DROOP * f0), 0) + KL * A;
+    const K = alive.reduce((a, u) => {
+      const g = unitGov(u);
+      return g.free ? a + u.kw / (g.droop * f0) : a;
+    }, 0) + KL * A;
     res.x = Math.min(sur, room) / Math.max(K, 1e-9);
     res.K = K;
     res.dP = 0;
     res.freqLoad = Math.max(A, A_eff);
-    res.aliveUnits = alive.map((u) => [u.kw, Math.max(0, u.cap - (out.get(u.p.id) || 0))]);
+    res.aliveUnits = alive.map((u) => toAliveTuple(u, Math.max(0, u.cap - (out.get(u.p.id) || 0))));
+    res.govHead = alive.reduce((a, u) => a + (unitGov(u).free ? Math.max(0, u.cap - (out.get(u.p.id) || 0)) : 0), 0);
+    res.govRespKw = 0;
     res.xAfterShed = res.x;
     const downOrder = [...alive.filter((u) => u.p.type !== 'nuclear').reverse(), ...alive.filter((u) => u.p.type === 'nuclear').reverse()];
     const cut = new Map();
@@ -1214,7 +1243,10 @@ export function solve(G, lc, t, o = {}) {
       const fo = freqOutcome(alive, dP, ns.A, ns.hz || 50);
       if (!(fo.shed > 0 || fo.black)) return 0;
       const f0 = ns.hz || 50;
-      const maxOkDp = alive.reduce((a, u) => a + Math.min(u.head, (u.kw * FREQ.shed1) / (DROOP * f0)), 0) + KL * ns.A * FREQ.shed1;
+      const maxOkDp = alive.reduce((a, u) => {
+        const g = unitGov(u);
+        return g.free && u.head > 0 ? a + Math.min(u.head, (u.kw * FREQ.shed1) / (g.droop * f0)) : a;
+      }, 0) + KL * ns.A * FREQ.shed1;
       const needByFreq = Math.max(0, dP - maxOkDp * 0.95);
       const needByCap = Math.max(0, R - ns.onlineAliveCap);
       return Math.max(needByFreq, needByCap, 1e-3);
@@ -1501,7 +1533,7 @@ export function explainStep(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(!r.net.dc ? { K: r.K || 0, govFree: r.govFree || 0, govLimit: r.govLimit || 0 } : {}), ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
   if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });
@@ -1569,4 +1601,73 @@ export function plantWhyText(G, p, w) {
     case 'demand': return `つながった町の需要と損失の分だけ出している${to ? `（${to}）` : ''}`;
     default: return '';
   }
+}
+
+// 1.23.0 調速機（ガバナ）の設定を変えたときの網の系統定数 K と最大 1 台脱落時の周波数落ち込み見込み
+export function govPreview(G, lc, spec) {
+  const t = G.t;
+  const target = spec.plantId ? G.plants.find((x) => x.id === spec.plantId) : null;
+  const acNets = networks(G, t, false).filter((n) => !n.dc);
+  let net = null;
+  if (target) {
+    net = acNets.find((n) => n.plants.includes(target));
+  } else if (spec.site) {
+    const vk = isSplitSite(G, spec.site) && (spec.hz === 50 || spec.hz === 60) ? `${spec.site}@${spec.hz}` : spec.site;
+    net = acNets.find((n) => n.vnodes?.includes(vk) || n.nodes.includes(spec.site));
+  }
+  const f0 = net?.plants?.find((x) => x.hz)?.hz || target?.hz || spec.hz || G.hz || 50;
+  const basePlants = (net?.plants || []).filter((x) => P(x).ac && plantReady(x, t) && !x.idle && x.downUntil <= t && x.hold <= t);
+  const toUnit = (p, govOv = undefined) => {
+    const obj = govOv !== undefined ? { ...p, gov: govOv } : p;
+    const cap = p.readyAt <= t ? capNow(G, p, t, false, lc) : p.kw;
+    return { p: obj, kw: p.kw, cap, min: P(p).min * p.kw, head: cap };
+  };
+  let beforeUnits, afterUnits;
+  if (target) {
+    const hasT = basePlants.includes(target);
+    const list = hasT ? basePlants : [...basePlants, target];
+    beforeUnits = list.map((x) => toUnit(x));
+    afterUnits = list.map((x) => (x === target ? toUnit(x, spec.gov) : toUnit(x)));
+  } else {
+    const newP = { id: '__new__', type: spec.type, kw: spec.kw, site: spec.site, hz: f0, readyAt: t };
+    beforeUnits = [...basePlants.map((x) => toUnit(x)), toUnit(newP, { mode: 'free', droop: 0.05 })];
+    afterUnits = [...basePlants.map((x) => toUnit(x)), toUnit(newP, spec.gov)];
+  }
+  const netLast = net ? G.last?.nets?.find((x) => !x.dc && net.nodes.includes(x.main)) : null;
+  let load = netLast?.load || 0;
+  let assumedLoad = false;
+  if (!(load > 1)) {
+    const townSet = new Set(net?.nodes || (spec.site ? [spec.site] : []));
+    const acc = G.loads.filter((l) => townSet.has(l.town)).reduce((a, l) => a + l.kw, 0);
+    load = acc > 1 ? acc * 0.7 : afterUnits.reduce((a, u) => a + u.cap, 0) * 0.5;
+    assumedLoad = true;
+  }
+  const kOf = (us) => us.reduce((a, u) => {
+    const g = unitGov(u);
+    return g.free && u.cap > 0 ? a + u.kw / (g.droop * f0) : a;
+  }, 0) + KL * load;
+  const dropOf = (us) => {
+    if (!us.length) return { drop: 0, topKw: 0 };
+    const order = [...us.filter((u) => u.p.type === 'nuclear'), ...us.filter((u) => u.p.type !== 'nuclear')];
+    const pl = dispatch(order, load);
+    const running = order.filter((u) => (pl.out.get(u.p.id) || 0) > 0.05);
+    const cand = running.length ? running : order;
+    const top = [...cand].sort((a, b) => b.kw - a.kw)[0];
+    const rest = order.filter((u) => u !== top).map((u) => ({ ...u, head: Math.max(0, u.cap - (pl.out.get(u.p.id) || 0)) }));
+    const dP = Math.max(pl.out.get(top.p.id) || 0, Math.min(top.cap, load * 0.3));
+    const drop = freqDrop(rest, dP, Math.max(load, dP, 1), f0).x;
+    return { drop, topKw: top.kw };
+  };
+  const bD = dropOf(beforeUnits), aD = dropOf(afterUnits);
+  return {
+    f0,
+    load,
+    assumedLoad,
+    kBefore: kOf(beforeUnits),
+    kAfter: kOf(afterUnits),
+    dropBefore: bD.drop,
+    dropAfter: aD.drop,
+    topKwBefore: bD.topKw,
+    topKwAfter: aD.topKw,
+  };
 }

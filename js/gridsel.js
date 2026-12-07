@@ -305,6 +305,43 @@ export function hvdcOptDialog(id) {
     },
   );
 }
+// 1.23.0 既設の変電所（変圧器）に後から保護リレーを足す（費用は建設のときより RETRO_K 倍・工期は変圧器と同じ・工事中も止めない）
+export function subOptDialog(id) {
+  const g = G(), lc = learningNow();
+  const s = g.subs.find((x) => x.id === id);
+  if (!s) return;
+  const list = Gm.subOptChoices(g, lc, id);
+  const curInfo = Gm.subRelayInfo(s, g.t);
+  const curAvg = Gm.subAvgOutage(g, lc, s, { diff: curInfo.diff, buchholz: curInfo.buchholz, staticRelay: curInfo.staticRelay });
+  const rows = list
+    .map(({ key, name, q }) => {
+      const O = Gm.SUB_OPTS[key];
+      const nextAvg = Gm.subAvgOutage(g, lc, s, { diff: curInfo.diff || key === 'diff', buchholz: curInfo.buchholz || key === 'buchholz', staticRelay: curInfo.staticRelay || key === 'staticRelay' });
+      const avgTxt = `<small>故障 1 回あたりの止まる時間：平均 ${curAvg.avgHours.toFixed(1)} → ${nextAvg.avgHours.toFixed(1)} 時間</small>`;
+      return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${A.esc(O.desc)}</small>${avgTxt}</span>${q.ok ? `<button class="btn small" data-addsubopt="${key}">${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</button>` : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
+    })
+    .join('');
+  const hours = list.find((x) => x.q.ok)?.q.hours;
+  sheet(
+    `<h2>保護リレーを足す</h2>
+    <p class="small">${A.esc(Gm.nodeOf(g, s.town).name)}の変圧器（${s.mva} MVA）・いまの保護：${A.esc(curInfo.label)}</p>
+    ${rows || '<p class="small">足せる保護リレーはありません</p>'}
+    <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も変圧器は止めず、効くのは工事が終わってから。残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-addsubopt]', 'click', (e) => {
+        const o = e.currentTarget.dataset.addsubopt;
+        const g2 = G(), lc2 = learningNow();
+        const q = Gm.quoteSubOpt(g2, lc2, id, o);
+        if (!q.ok) return A.toast(q.why);
+        const what = `${Gm.SUB_OPTS[o].name}（後から）`;
+        const run = () => Gm.addSubOpt(G(), learningNow(), id, o);
+        if (q.yen > 0 && !Gm.canSpend(g2, q.yen).ok) return yenPaySheet(q, what, run, 'subOpt');
+        pay(q, what, run, null, 'subOpt');
+      });
+    },
+  );
+}
 // 詳細：共通の下シート（半分／ほぼ全体）に出す
 export let detailAt = 0;
 export function drawDetail(keep = false) {
@@ -427,14 +464,14 @@ export function goUnit(unitId) {
 // ---- 建設モード：地図の上で場所を選ぶ。建てられる地点は光らせ、建てられない地点は薄くする ----
 export function enterBuild(kind, key, preset = null, forcePreset = false) {
   const g = G(), lc = learningNow();
-  if (kind === 'plant') U.B = { kind, type: key, site: null, size: null };
+  if (kind === 'plant') U.B = { kind, type: key, site: null, size: null, gov: { mode: 'free', droop: 0.05 } };
   else if (kind === 'line') U.B = { kind, lk: key, from: null, to: null, route: 'direct', opts: {} };
   else if (kind === 'hvdc') U.B = { kind: 'hvdc', from: null, to: null, kw: Gm.HVDC_SIZES[0], opts: {} };
   else if (kind === 'conv') U.B = { kind: 'conv', type: key, town: null, kw: Gm.CONV_SIZES[0] };
   else if (kind === 'fc') U.B = { kind: 'fc', type: key, site: null, kw: Gm.FC_SIZES[0] };
   else if (kind === 'ctrl') U.B = { kind: 'ctrl', town: null }; // 1.15.0
   else if (kind === 'link') U.B = { kind: 'link', from: null, to: null };
-  else U.B = { kind: 'sub', town: null, mva: Gm.SUB_SIZES[0] };
+  else U.B = { kind: 'sub', town: null, mva: Gm.SUB_SIZES[0], opts: {} };
   U.buildFor = null;
   U.panel = null;
   U.sel = null;
@@ -663,6 +700,7 @@ export function renderBuildCardInto(sb) {
   if (U.B.kind === 'plant') {
     const D = Gm.PLANTS[U.B.type];
     const sizes = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
+    U.B.gov ||= { mode: 'free', droop: 0.05 };
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
     const eff = D.coal
       ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
@@ -687,10 +725,38 @@ export function renderBuildCardInto(sb) {
     const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(lc, Gm.DUAL_HZ.era) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
       ? '<p class="small">建てたあと、発電所の詳細から両サイクルにできる</p>'
       : '';
+    if (D.ac && lc.gate.freq && q.hz !== true) {
+      const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
+      const pv = Gm.govPreview(g, lc, { site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
+      const kCmp = `網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b>`;
+      const dCmp = `いちばん大きい 1 台が外れたときの周波数の落ち込み：${pv.dropBefore.toFixed(2)} Hz → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${pv.dropAfter.toFixed(2)} Hz</b>（負荷遮断の 1 段目は 0.8 Hz）`;
+      if (U.B.type === 'nuclear') {
+        optsHtml = `<details class="gopts ggov"${U.B._optOpen ? ' open' : ''}><summary>詳しく（調速機：負荷制限に固定）</summary><div class="in">
+          <p class="small">${A.esc(Gm.GOV_NUC_WHY)}（ガバナに加わらない・故障率 ×0.9）。</p>
+          <p class="small">${kCmp}<br>${dCmp}</p>
+          ${unitButtons(fUnits)}
+        </div></details>`;
+      } else {
+        const isLim = U.B.gov.mode === 'limit';
+        const govLabel = isLim ? '負荷制限' : `ガバナフリー・${Math.round(U.B.gov.droop * 100)}%`;
+        const effLine = isLim
+          ? `ガバナに加わらない。${D.coal ? '燃料費 −2% ・ ' : ''}故障率 ×0.9`
+          : `調定率が小さいほど同じ周波数のずれで多く出力を変える（故障率 3% ×1.1・4% ×1.05・5% ×1）`;
+        optsHtml = `<details class="gopts ggov"${U.B._optOpen ? ' open' : ''}><summary>詳しく（調速機：${govLabel}）</summary><div class="in">
+          <p class="small">運転（費用なし・建てたあとも詳細から変えられる）</p>
+          <div class="gseg">${[['free', 'ガバナフリー'], ['limit', '負荷制限']].map(([m, lb]) => `<button class="btn small ${U.B.gov.mode === m ? 'on' : ''}" data-bgovm="${m}">${lb}</button>`).join('')}</div>
+          <p class="small">速度調定率</p>
+          <div class="gseg">${Gm.GOV_DROOPS.map((d) => `<button class="btn small ${U.B.gov.droop === d ? 'on' : ''}" data-bgovd="${d}" ${isLim ? 'disabled' : ''}>${Math.round(d * 100)}%</button>`).join('')}</div>
+          <p class="small">${effLine}</p>
+          <p class="small ggovcmp">${kCmp}<br>${dCmp}</p>
+          ${unitButtons(fUnits)}
+        </div></details>`;
+      }
+    }
     notes = `${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
-    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
+    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov });
   } else if (U.B.kind === 'line') {
     const K = Gm.LINES[U.B.lk];
     if (U.B.lk === 'ac500' && U.B.run275 == null) U.B.run275 = !lc.blueprint?.line500 && !!lc.blueprint?.line275;
@@ -784,16 +850,52 @@ export function renderBuildCardInto(sb) {
     // 1.15.0 給電指令所・マイクロ波の回線（gridctrlui.js）
     ({ q, title, price, notes, perf, what, doBuild } = (U.B.kind === 'ctrl' ? Cu.ctrlBuildCard : Cu.linkBuildCard)(g, lc, { costRowHtml }));
   } else {
+    U.B.opts ||= {};
     const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no');
     if (!subSizes.includes(U.B.mva)) U.B.mva = subSizes[0];
-    q = Gm.quoteSub(g, lc, { town: U.B.town, mva: U.B.mva });
+    const availRelays = Object.entries(Gm.SUB_OPTS).filter(([, O]) => Gm.eraStatus(lc, O.era) === 'ok');
+    for (const [k] of Object.entries(U.B.opts)) {
+      if (U.B.opts[k] && (!Gm.SUB_OPTS[k] || Gm.eraStatus(lc, Gm.SUB_OPTS[k].era) !== 'ok' || !lc.gate.prot)) delete U.B.opts[k];
+    }
+    q = Gm.quoteSub(g, lc, { town: U.B.town, mva: U.B.mva, opts: U.B.opts });
     title = `${A.esc(Gm.nodeOf(g, U.B.town).name)}に<br>変圧器（変電所）`;
     ctrl = `<div class="gseg gsizes">${subSizes.map((m) => `<button class="btn small ${m === U.B.mva ? 'on' : ''}" data-bmva="${m}">${m} MVA</button>`).join('')}</div>`;
     price = q.ok ? costRowHtml(q) : whyHtml(q);
     notes = protoWarn(q);
+    if (availRelays.length) {
+      const protUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
+      const info = Gm.subRelayInfo({ opts: U.B.opts });
+      if (!lc.gate.prot) {
+        optsHtml = `<details class="gopts gsubopts"${U.B._optOpen ? ' open' : ''}><summary>詳しく（保護リレー：過電流リレーのみ）</summary><div class="in">
+          <p class="small">単元「保護継電方式」で 1 問正解すると、比率差動・ブッフホルツなどの保護リレーを選べます。</p>
+          ${unitButtons(protUnits)}
+        </div></details>`;
+      } else {
+        const relayChecks = availRelays
+          .filter(([, O]) => O.kind === 'relay')
+          .map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${A.esc(O.desc)}（費用 +${Math.round(O.costK * 100)}%）</small></span></label>`)
+          .join('');
+        const hasStatic = Gm.eraStatus(lc, Gm.SUB_OPTS.staticRelay.era) === 'ok';
+        const genHtml = hasStatic
+          ? `<p class="small">リレーの世代</p><div class="gseg">
+              <button class="btn small ${!U.B.opts.staticRelay ? 'on' : ''}" data-bsubgen="em">電磁形（初期値）</button>
+              <button class="btn small ${U.B.opts.staticRelay ? 'on' : ''}" data-bsubgen="static">静止形（+10%）</button>
+            </div><p class="small">${A.esc(Gm.SUB_OPTS.staticRelay.desc)}</p>`
+          : '';
+        const avg = Gm.subAvgOutage(g, lc, null, U.B.opts);
+        const inrushNote = U.B.opts.diff && !U.B.opts.staticRelay
+          ? '<p class="small">※ 電磁形の比率差動は、電圧をかけた時にまれ（5%）に励磁突入電流で誤って切れる（1時間・静止形で防げる）</p>'
+          : '';
+        optsHtml = `<details class="gopts gsubopts"${U.B._optOpen ? ' open' : ''}><summary>詳しく（保護：${A.esc(info.label)}）</summary><div class="in">
+          ${relayChecks}${genHtml}
+          <p class="small ggovcmp">故障 1 回あたりの止まる時間：平均 ${avg.baseHours.toFixed(1)} → <b>${avg.avgHours.toFixed(1)} 時間</b>（修理費 平均 ${Math.round(avg.avgCostMul * 100)}%）</p>
+          ${inrushNote}${unitButtons(protUnits)}
+        </div></details>`;
+      }
+    }
     perf = '<p class="small">鉄損は容量の 0.5%（いつも）、銅損は全負荷で 1.5%（負荷率の2乗）。効率がいちばん高いのは負荷率 58% のあたり。120% を超えると故障しやすい。</p>';
     what = `変圧器 ${U.B.mva} MVA`;
-    doBuild = () => Gm.buildSub(g, lc, { town: U.B.town, mva: U.B.mva });
+    doBuild = () => Gm.buildSub(g, lc, { town: U.B.town, mva: U.B.mva, opts: { ...U.B.opts } });
   }
   sb.innerHTML = `<div class="gshead"><h2>${title}</h2><button class="btn small" data-bquit>やめる</button></div>${ctrl}${price}${notes}${optsHtml}${perfSec(perf)}${q.ok ? yenPayHtml(q, g, lc, '建設する') : ''}`;
   const on = (s, ev, fn) => sb.querySelectorAll(s).forEach((x) => x.addEventListener(ev, fn));
@@ -807,9 +909,27 @@ export function renderBuildCardInto(sb) {
   on('[data-brun275]', 'click', (e) => ((U.B.run275 = e.currentTarget.dataset.brun275 === '1'), syncSheet(true)));
   on('[data-bopt]', 'change', (e) => {
     U.B.opts[e.target.dataset.bopt] = e.target.checked;
+    U.B._optOpen = true;
     syncSheet(true);
     sb.querySelector('.gopts')?.setAttribute('open', '');
   });
+  on('[data-bgovm]', 'click', (e) => {
+    U.B.gov = { ...(U.B.gov || { mode: 'free', droop: 0.05 }), mode: e.currentTarget.dataset.bgovm };
+    U.B._optOpen = true;
+    syncSheet(true);
+  });
+  on('[data-bgovd]', 'click', (e) => {
+    U.B.gov = { ...(U.B.gov || { mode: 'free', droop: 0.05 }), droop: Number(e.currentTarget.dataset.bgovd) };
+    U.B._optOpen = true;
+    syncSheet(true);
+  });
+  on('[data-bsubgen]', 'click', (e) => {
+    U.B.opts ||= {};
+    U.B.opts.staticRelay = e.currentTarget.dataset.bsubgen === 'static';
+    U.B._optOpen = true;
+    syncSheet(true);
+  });
+  sb.querySelector('.gopts')?.addEventListener('toggle', (e) => (U.B._optOpen = e.currentTarget.open));
   sb.querySelector('.gsperf')?.addEventListener('toggle', (e) => (buildPerfOpen = e.currentTarget.open));
   on('[data-hz]', 'click', () => hzDialog(drawBuildCard));
   on('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
@@ -851,6 +971,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');
   else if (kind === 'cap') act('cap', r.load);
   else if (kind === 'opt') act('lineOpt', r), mark(r.line.id, 'work');
+  else if (kind === 'subOpt') act('subOpt', r), mark(r.sub.town, 'work');
   else if (kind === 'hvdcOpt') act('hvdcOpt', r), mark(r.hvdc.id, 'work');
   else if (kind === 'up500') act('up500', r), mark(r.line.id, 'work');
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0

@@ -372,6 +372,12 @@ export function actText(g, kind, x = {}) {
       return `${Gm.lineName(g, x.line)}に${Gm.LINE_OPTS[x.opt].name}を付ける工事を始めた（効くのは工事が終わってから。あと${hoursText(x.readyAt - g.t)}）`;
     case 'doneOpt':
       return `${Gm.lineName(g, x.line)}の${Gm.LINE_OPTS[x.opt].name}の工事が終わった`;
+    case 'subOpt':
+      return `${nodeName(g, x.sub.town)}の変圧器に${Gm.SUB_OPTS[x.opt].name}を付ける工事を始めた（効くのは工事が終わってから。あと${hoursText(x.readyAt - g.t)}）`;
+    case 'doneSubOpt':
+      return `${nodeName(g, x.sub.town)}の変圧器の${Gm.SUB_OPTS[x.opt].name}の工事が終わった`;
+    case 'plantGov':
+      return `${nodeName(g, x.plant.site)}の${plantText(x.plant)}の調速機を「${x.gov.mode === 'limit' ? '負荷制限' : `ガバナフリー（調定率 ${Math.round(x.gov.droop * 100)}%）`}」にした（次の 1 時間から効く）`;
     case 'hvdcOpt':
       return `${Gm.hvdcName(g, x.hvdc)}に${Gm.LINE_OPTS[x.opt].name}を付ける工事を始めた（効くのは工事が終わってから。あと${hoursText(x.readyAt - g.t)}）`;
     case 'doneHvdcOpt':
@@ -426,6 +432,7 @@ export function underWork(g) {
     for (const [o, at] of Object.entries(l.optAt || {})) if (at > g.t) s.add(`${l.id}#${o}`); // 1.6.1 後付けの対策の工事
     for (const c of l.cAdd || []) if ((c.readyAt ?? c) > g.t) s.add(`circ:${l.id}:${c.id ?? c}`); // 1.10.2 回線の増設の工事
   }
+  for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (at > g.t) s.add(`sub:${x.id}#${o}`); // 1.23.0 変電所の後付け保護リレー
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (at > g.t) s.add(`${h.id}#${o}`);
   for (const a of g.apps) if (a.held) s.add(`app:${a.id}`); // 1.6.4 保留の申し込み（取り下げられたら帯で知らせる）
   for (const w of g.hzWork || []) s.add(`hz:${w.id}`); // 1.10.0 周波数をそろえる工事
@@ -451,6 +458,7 @@ export function finished(g, before) {
     const left = new Set((l.cAdd || []).map((c) => `circ:${l.id}:${c.id ?? c}`));
     for (const k of before) if (k.startsWith(`circ:${l.id}:`) && !left.has(k)) out.push({ kind: 'circ', x: l });
   }
+  for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (before.has(`sub:${x.id}#${o}`) && at <= g.t) out.push({ kind: 'subOpt', x: { sub: x, opt: o } });
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (before.has(`${h.id}#${o}`) && at <= g.t) out.push({ kind: 'hvdcOpt', x: { hvdc: h, opt: o } });
   for (const w of g.withdrawn || []) if (before.has(`app:${w.id}`) && !g.apps.some((a) => a.id === w.id)) out.push({ kind: 'withdraw', x: w }); // 1.6.4
   // 1.10.0 周波数をそろえる工事：終わった工事（hzWork から消えたもの）。中身は最後に終わった工事（g.hzConvLast）
@@ -461,13 +469,13 @@ export function finished(g, before) {
   for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {
-  freq: '性能に自動で効く（需要の読み違いと AFC の余裕）',
+  freq: '発電所の建設・詳細の「詳しく」で調速機の運転（ガバナフリー／負荷制限・調定率）を選べる ／ 性能に自動で効く（需要の読み違いと AFC の余裕）',
   econ: '運転のパネル → 優先順位の並べ替え ／ 指令所の詳細 → 段 4',
-  prot: '線の建設・線の詳細 →「対策を足す」（消弧リアクトル）／ 故障の停止時間にも効く',
+  prot: '変電所の建設・詳細で保護リレー（比率差動・ブッフホルツ・静止形）／ 線の対策（消弧リアクトル）／ 故障の停止時間にも効く',
   insul: '線の建設の「対策」・線の詳細 →「対策を足す」',
   pf: '工場のある町の詳細 → 需要の行「進相コンデンサ」（町のメニュー「建設」にも）',
   rel: '運転・需給のパネルに予備力の目安（最大の発電機1台分との比較）が出る',
@@ -687,7 +695,7 @@ export const TUTORIAL = [
   { id: 'inc2', target: '[data-inc]', need: 'incident', text: '「対処を選ぶ」を押します。', on: 'inc:open' },
   { id: 'inc3', target: '.choices', need: 'incident', text: '4つから対処を選びます。正しいと被害が小さく、誤ると大きくなります（練習なので回答記録には残りません）。', on: 'inc:answer' },
   { id: 'inc4', target: '[data-next]', need: 'incident', text: '解説を読んだら、系統に戻ります。', on: 'inc:back' },
-  { id: 'run', target: '[data-dockp="run"]', text: '運転：給電の優先順位・予備力の目標・点検・燃料の買い方を決めます。毎時の出力の配分は自動です。', next: true },
+  { id: 'run', target: '[data-dockp="run"]', text: '運転：給電の優先順位・予備力の目標・点検・燃料の買い方を決めます。発電所の詳細では調速機の運転（ガバナフリー／負荷制限）も選べます。毎時の出力の配分は自動です。', next: true },
   { id: 'supply', target: '[data-dockp="supply"]', text: '需給：需要と発電のグラフ、周波数、需要の上限（レベルと定着で広がる）。', next: true },
   { id: 'manage', target: '[data-dockp="manage"]', text: '経営：収益の推移、時代と学習、別の地方から始める。このチュートリアルも、ここからもう一度見られます。', next: true },
   { id: 'gate1', target: '[data-dockp="build"]', text: '最後に「建設」を押します。', on: 'panel:build' },

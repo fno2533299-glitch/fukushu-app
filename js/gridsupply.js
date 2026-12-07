@@ -218,6 +218,15 @@ function freqSectionBody(g, lc, hs, f0) {
   if (!f0) {
     return `<p class="note">直流のあいだは周波数がありません。足りないときは電圧が下がり、電灯が暗くなります。</p>${unitsToggle('sup-q-freq', fqUnits)}`;
   }
+  const acRun = g.plants.filter((p) => Gm.PLANTS[p.type].ac && Gm.plantReady(p, g.t) && !p.idle && p.downUntil <= g.t);
+  const acList = acRun.length ? acRun : g.plants.filter((p) => Gm.PLANTS[p.type].ac && p.readyAt <= g.t);
+  let govFree = 0, govLimit = 0;
+  for (const p of acList) {
+    if (Gm.plantGov(p).mode === 'limit') govLimit++;
+    else govFree++;
+  }
+  const kNet = g.last?.K || 0;
+  const govLine = acList.length ? `<p class="small">調速機：ガバナフリー <b>${govFree}台</b>／負荷制限 <b>${govLimit}台</b>${kNet > 0 ? ` ・ 系統定数 K <b>${kw(kNet)}/Hz</b>` : ''}</p>` : '';
   const W = 340, FH = 70, r = 2.2;
   const X = (i) => (i / Math.max(1, hs.length - 1)) * W;
   const FY = (x) => FH / 2 - (Math.max(-r, Math.min(r, x)) / r) * (FH / 2);
@@ -236,7 +245,7 @@ function freqSectionBody(g, lc, hs, f0) {
       : `その瞬間の動きを再現で見られる（最大 ${(-rec.x0).toFixed(2)} Hz）`;
     return `<div class="gtrip"><b>${A.esc(timeLabel({ t: rec.t }))}：${A.esc(fqLogTitle(g, rec))}</b><br>${sub}<p style="margin:6px 0 0"><button class="btn small" data-tripidx="${idx}">事故の瞬間を見る（再現）</button></p></div>`;
   }).join('');
-  return `${chart}${logs}${unitsToggle('sup-q-freq', fqUnits)}`;
+  return `${govLine}${chart}${logs}${unitsToggle('sup-q-freq', fqUnits)}`;
 }
 
 function sysSectionBody(g, lc, o, n1, f0) {
