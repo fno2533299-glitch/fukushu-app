@@ -24,6 +24,7 @@ const S = {
   gridMode: 'history', // 1.8.0：いま遊んでいるモード（'history' 史実／'free' 自由）
   view: null, // いま出している画面（'grid'＝系統。時間が進んだら描き直すため）
   sumRead: {}, // 1.9.0：単元のまとめを開いた記録（kv summaryRead。{ unitId: { at, revision, via, count } }）
+  quota: null, // 1.22.0：毎日の宝箱（kv quota。{ start, chests }）
   updateBand: null, // 1.10.5：新しい版を初めて開いたとき、ホームに出す帯の版（× か押すと null）
 };
 
@@ -145,6 +146,12 @@ function playReveal(rarity) {
   const notes = [[659.3, 0], [880, 0.09], [1108.7, 0.18], [1318.5, 0.27]];
   playNotes(notes.slice(0, rarity + 1));
 }
+// 宝箱が開いたとき（演出ありのみ）。大きな宝箱・今週の宝箱は音を多く
+function playChest(chest) {
+  if (chest.big) return playNotes([[523.3, 0], [659.3, 0.07], [784, 0.14], [1046.5, 0.21], [1318.5, 0.29]]);
+  if (chest.kind === 'week') return playNotes([[659.3, 0], [880, 0.08], [1108.7, 0.16], [1318.5, 0.24]]);
+  playNotes([[659.3, 0], [880, 0.08], [1318.5, 0.16]]);
+}
 function playNotes(notes) {
   const ac = primeAudio();
   if (!ac) return;
@@ -190,7 +197,7 @@ function ctx(extra = {}) {
 // ---- 通貨・レベル・称号・カード（1.4.0） ----
 
 const num = (n) => Number(n).toLocaleString('ja-JP');
-const walletNow = () => L.wallet(S.logs, S.data, S.gacha);
+const walletNow = () => L.wallet(S.logs, S.data, S.gacha, L.coinEvents(S.logs, S.data, S.quota));
 const RARITY_STARS = { 1: '★', 2: '★★', 3: '★★★' };
 
 // 称号とカードの覚醒を記録から判定し、新しく手に入ったものを保存する（一度入ったら消えない）
@@ -309,10 +316,159 @@ function streakHtml() {
   return `<span class="streak">${k.current ? `継続 <b>${k.current}</b>日` : '今日解くと 1日目'}${best}</span>`;
 }
 
+// ---- 毎日の宝箱（1.22.0） ----
+
+function syncQuotaSync() {
+  const res = L.syncQuota(S.quota, S.logs, today(), S.settings);
+  if (res.changed) {
+    S.quota = res.quota;
+    db.putKV('quota', S.quota);
+  }
+  return res.added;
+}
+
+async function syncQuotaNow() {
+  const res = L.syncQuota(S.quota, S.logs, today(), S.settings);
+  if (res.changed) {
+    S.quota = res.quota;
+    await db.putKV('quota', S.quota);
+  }
+  return res.added;
+}
+
+function chestLabel(c) {
+  return c.kind === 'week' ? '今週の宝箱' : c.big ? '大きな宝箱' : '毎日の宝箱';
+}
+
+// ダークファンタジー調の宝箱 SVG（閉／開、通常／大きな宝箱／週の宝箱）
+function chestSvg(c, opened = false) {
+  const p = c.big
+    ? { wood: '#5b1e28', dark: '#360f16', lid: '#762936', band: '#e6b84c', trim: '#ffd978', gem: '#ff6b6b' }
+    : c.kind === 'week'
+      ? { wood: '#233659', dark: '#152038', lid: '#2f4978', band: '#d6deec', trim: '#f2c14e', gem: '#6bb8ff' }
+      : { wood: '#5a3d28', dark: '#352214', lid: '#735035', band: '#c99b42', trim: '#e8c46a', gem: '#5cc98a' };
+  const coins = opened
+    ? `<ellipse cx="60" cy="48" rx="34" ry="9" fill="#3a2310"/>
+       <circle cx="44" cy="44" r="7" fill="#f2c14e" stroke="#b68018" stroke-width="1.5"/>
+       <circle cx="56" cy="41" r="8" fill="#ffd978" stroke="#b68018" stroke-width="1.5"/>
+       <circle cx="69" cy="43" r="7.5" fill="#f2c14e" stroke="#b68018" stroke-width="1.5"/>
+       <circle cx="78" cy="46" r="6" fill="#e6b84c" stroke="#b68018" stroke-width="1.5"/>
+       <circle cx="51" cy="47" r="6.5" fill="#ffe49e" stroke="#b68018" stroke-width="1.2"/>
+       <circle cx="64" cy="47" r="7" fill="#ffd978" stroke="#b68018" stroke-width="1.2"/>`
+    : '';
+  const lid = opened
+    ? `<g transform="translate(0 -16) rotate(-14 22 44)">
+         <path d="M18 44 Q18 22 30 22 H90 Q102 22 102 44 Z" fill="${p.lid}" stroke="${p.band}" stroke-width="3"/>
+         <rect x="33" y="22" width="8" height="22" fill="${p.band}"/>
+         <rect x="79" y="22" width="8" height="22" fill="${p.band}"/>
+         <path d="M18 44 H102" stroke="${p.trim}" stroke-width="3"/>
+       </g>`
+    : `<path d="M16 48 Q16 24 30 24 H90 Q104 24 104 48 Z" fill="${p.lid}" stroke="${p.band}" stroke-width="3"/>
+       <rect x="33" y="24" width="8" height="24" fill="${p.band}"/>
+       <rect x="79" y="24" width="8" height="24" fill="${p.band}"/>
+       <rect x="14" y="45" width="92" height="6" rx="2" fill="${p.band}"/>`;
+  const lock = opened
+    ? ''
+    : `<rect x="52" y="42" width="16" height="17" rx="4" fill="${p.trim}" stroke="${p.dark}" stroke-width="2"/>
+       <circle cx="60" cy="50" r="3.2" fill="${p.gem}"/>`;
+  const stars = c.big
+    ? `<path d="M60 10 L62 15 L67 17 L62 19 L60 24 L58 19 L53 17 L58 15 Z" fill="${p.trim}"/>`
+    : '';
+  return `<svg class="chestsvg" viewBox="0 0 120 100" aria-hidden="true">
+    ${stars}
+    ${coins}
+    <rect x="18" y="48" width="84" height="38" rx="6" fill="${p.wood}" stroke="${p.band}" stroke-width="3"/>
+    <rect x="20" y="54" width="80" height="30" rx="4" fill="${p.dark}" opacity="0.35"/>
+    <rect x="33" y="48" width="8" height="38" fill="${p.band}"/>
+    <rect x="79" y="48" width="8" height="38" fill="${p.band}"/>
+    ${lid}
+    ${lock}
+  </svg>`;
+}
+
+function quotaCardHtml() {
+  const st = L.quotaStatus(S.quota, S.logs, today(), S.settings);
+  const pct = Math.min(100, (st.todayCount / st.target) * 100);
+  const r = 8.5;
+  const C = 2 * Math.PI * r;
+  const dots = Array.from({ length: L.QUOTA_COIN.weekDays }, (_, i) => `<i class="qdot${i < st.weekDays ? ' on' : ''}"></i>`).join('');
+  const chests = st.unopened
+    .map((c) => {
+      const key = L.chestKey(c);
+      const sub = c.kind === 'week' ? '週5日達成' : c.date !== today() ? `${fmtDate(c.date)} の分` : '';
+      return `<div class="qchest${c.big ? ' big' : ''}${c.kind === 'week' ? ' week' : ''}">
+        <span class="qart">${chestSvg(c, false)}</span>
+        <span class="qmeta"><b>${esc(chestLabel(c))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+        <button class="btn primary small qopen" data-openchest="${esc(key)}">開ける</button>
+      </div>`;
+    })
+    .join('');
+  return `<section class="card qbox${st.todayDone ? ' done' : ''}">
+    <div class="qrow">
+      <span class="qtoday">
+        <svg class="qring" viewBox="0 0 22 22" aria-hidden="true">
+          <circle cx="11" cy="11" r="${r}" fill="none" stroke="var(--line)" stroke-width="2.6"/>
+          <circle cx="11" cy="11" r="${r}" fill="none" stroke="${st.todayDone ? 'var(--ok)' : 'var(--primary)'}" stroke-width="2.6" stroke-dasharray="${(C * pct) / 100} ${C}" stroke-linecap="round" transform="rotate(-90 11 11)"/>
+        </svg>
+        <span>今日 <b>${st.todayCount}</b>／${st.target}${st.todayDone ? ' <b class="qchk">✓</b>' : ''}</span>
+      </span>
+      <span class="qweek">
+        <span class="small">今週</span>
+        <span class="qdots${st.weekDone ? ' full' : ''}" aria-label="今週 ${Math.min(st.weekDays, L.QUOTA_COIN.weekDays)}/${L.QUOTA_COIN.weekDays}日">${dots}</span>
+      </span>
+    </div>
+    <span class="qbar"><i style="width:${pct}%"></i></span>
+    ${chests ? `<div class="qchests">${chests}</div>` : ''}
+  </section>`;
+}
+
+// 宝箱を開けて保存し、演出オーバーレイを出す
+async function openChest(key, onAfter) {
+  const res = L.openQuotaChest(S.quota, key);
+  if (!res.chest) return;
+  S.quota = res.quota;
+  await db.putKV('quota', S.quota);
+  onAfter?.(res.chest);
+  revealChest(res.chest);
+}
+
+function revealChest(chest) {
+  const tier = chest.big ? 'r3 big' : chest.kind === 'week' ? 'r2 week' : 'r1';
+  const ov = document.createElement('div');
+  ov.className = `gacha chest ${tier}`;
+  const coinsHtml = fx()
+    ? Array.from({ length: chest.big ? 10 : 6 }, (_, i) => `<i class="cpop" style="--i:${i}"></i>`).join('')
+    : '';
+  ov.innerHTML = `<div class="gstage cheststage">
+      <div class="cburst">${coinsHtml}</div>
+      <div class="cbox"><span class="cclosed">${chestSvg(chest, false)}</span><span class="copened">${chestSvg(chest, true)}</span></div>
+    </div>
+    <div class="gres">
+      <p class="rs">${esc(chestLabel(chest))}</p>
+      <p class="gname cgain">+${num(chest.coins)} コイン</p>
+      <p class="gnote">所持コイン ${num(walletNow().balance)}</p>
+      <div class="actions"><button class="btn primary" data-close>閉じる</button></div>
+    </div>`;
+  document.body.append(ov);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!fx() || still) {
+    ov.classList.add('open', 'done');
+  } else {
+    const wait = chest.big ? 850 : 650;
+    setTimeout(() => {
+      ov.classList.add('open');
+      playChest(chest);
+    }, wait);
+    setTimeout(() => ov.classList.add('done'), wait + 380);
+  }
+  ov.querySelector('[data-close]').onclick = () => ov.remove();
+}
+
 function home() {
   stopTimer();
   S.reading = null;
   if (!S.data || L.activeQuestions(S.data).length === 0) return dataScreen();
+  syncQuotaSync();
   const due = L.countDue(ctx());
   const total = L.activeQuestions(S.data).length;
   const todayLogs = S.logs.filter((l) => L.localDate(new Date(l.answeredAt)) === today());
@@ -322,6 +478,7 @@ function home() {
   show(
     `${a2hsBandHtml()}${updateBandHtml()}
     <header class="top"><h1>復習アプリ</h1>${streakHtml()}</header>
+    ${quotaCardHtml()}
     ${levelLineHtml()}
     ${quickCardHtml()}
     ${examCardHtml()}
@@ -372,6 +529,10 @@ function home() {
       };
       on('[data-qsum]', 'click', () => quickSummary('auto'));
       on('[data-qpeek]', 'click', () => quickSummary('peek'));
+      on('[data-openchest]', 'click', (e) => {
+        primeAudio();
+        openChest(e.currentTarget.dataset.openchest, () => home());
+      });
       on('[data-go]', 'click', (e) => {
         const g = e.currentTarget.dataset.go;
         if (g === 'select') selectScreen();
@@ -516,6 +677,7 @@ function targetScreen() {
     </section>
     <section class="card">
       <h2>セット</h2>
+      <label class="row"><span>毎日の問題数（ノルマ）</span><input type="number" min="${L.QUOTA_MIN}" max="${L.QUOTA_MAX}" inputmode="numeric" data-num="dailyQuota" value="${st.dailyQuota}"></label>
       <label class="row"><span>さっと出題・マップの単元から解くときの問題数</span><input type="number" min="1" max="20" inputmode="numeric" data-num="quickSize" value="${st.quickSize}"></label>
       <label class="row"><span>1セットの問題数（おまかせ・復習優先・指定）</span><input type="number" min="1" max="50" inputmode="numeric" data-num="questionsPerSet" value="${st.questionsPerSet}"></label>
       <p class="note" data-plan>${planLine()}</p>
@@ -557,10 +719,17 @@ function targetScreen() {
         targetScreen();
       });
       on('[data-num]', 'change', (e) => {
-        const v = Math.round(Number(e.target.value));
-        if (v >= 1) st[e.target.dataset.num] = v;
-        else e.target.value = st[e.target.dataset.num];
-        document.querySelector('[data-plan]').textContent = planLine();
+        const key = e.target.dataset.num;
+        const raw = Number(e.target.value);
+        if (key === 'dailyQuota') {
+          if (e.target.value !== '' && Number.isFinite(raw)) st.dailyQuota = L.clampQuota(raw);
+          e.target.value = st.dailyQuota;
+        } else {
+          const v = Math.round(raw);
+          if (v >= 1) st[key] = v;
+          else e.target.value = st[key];
+          document.querySelector('[data-plan]').textContent = planLine();
+        }
         save();
       });
       on('[data-intervals]', 'change', (e) => {
@@ -875,7 +1044,9 @@ function achievementsTab() {
 
 // ---- 称号（1.4.0）：持っている称号だけを出す。持っていない称号・隠し称号の条件は出さない ----
 
-const fmtDate = (d) => d.split('-').map(Number).join('/');
+function fmtDate(d) {
+  return d.split('-').map(Number).join('/');
+}
 const NO_CARD_DATA = '<p class="note">「カードと称号.json」を「データ管理」→「問題データを読み込む」で読み込むと、使えるようになります。</p>';
 
 function titleTab() {
@@ -1643,80 +1814,109 @@ async function endSession(message = '') {
   sum.newAchievements
     .filter((a) => !(sum.streakMilestone && a.id.startsWith('streak-')))
     .forEach((a) => goods.push(['k5', '★', `実績「${a.name}」を達成`]));
-  // 通貨・レベル・称号・覚醒（1.4.0）
+  // 通貨・レベル・称号・覚醒・毎日の宝箱（1.4.0・1.22.0）
   const got = await syncCollection();
-  const c = sum.coins;
-  if (c.total) {
-    const parts = [['correct', '正解'], ['mastered', '定着'], ['exam', '外部試験'], ['achievement', '実績']]
-      .filter(([k]) => c[k])
-      .map(([k, n]) => `${n} ${num(c[k])}`);
-    goods.push(['k7', '貨', `コイン +${num(c.total)}（${parts.join('・')}）`]);
-  }
-  if (sum.level.after > sum.level.before) {
-    goods.push(['k8', 'Lv', `レベルアップ！ Lv${sum.level.before} → Lv${sum.level.after}（ガチャ券 +${sum.level.after - sum.level.before}枚）`, 'milestone levelup']);
-  }
-  got.titles.forEach((t) => goods.push(['k9', '称', `称号「${t.name}」を手に入れた`]));
-  got.awakened.forEach((card) => goods.push(['k9', '覚', `カード「${card.name}」が覚醒した`, 'milestone']));
+  const addedChests = await syncQuotaNow();
+  ss.newChests = addedChests.map((c) => L.chestKey(c));
+  ss.openedChests = [];
   const changes = sum.changes.slice(0, 4);
   const short = isShort(ss.mode);
   const k = L.streakInfo(S.logs, today());
   const modeLabel = ss.mode === 'さっと' ? `さっと${ss.size}問` : ss.mode === '単元' ? `「${shortName(unitName(ss.scope.unitId))}」を${ss.size}問` : ss.mode;
 
-  show(
-    `<header class="top"><h1>セッション結果</h1></header>
-    ${message ? `<p class="note center">${esc(message)}</p>` : ''}
-    <section class="card stat">
-      <div><span class="big ok">${n('正解')}</span><span>正解</span></div>
-      <div><span class="big ng">${n('不正解')}</span><span>不正解</span></div>
-      <div><span class="big idk">${n('わからない')}</span><span>わからない</span></div>
-    </section>
-    <p class="note center">${esc(modeLabel)} ／ ${elapsed()}</p>
-    ${k.current ? `<p class="streakline${sum.streakMilestone ? ' hit' : ''}">継続 <b>${k.current}</b>日目${k.best > k.current ? ` ・ 最長 ${k.best}日` : ''}</p>` : ''}
-    ${
-      changes.length
-        ? `<section class="card"><h2>マップの変化</h2><div class="tiles">${changes
-            .map((c) => unitTile(c.unitId, c.before, { sub: subjectOf(unitSubjectId(c.unitId))?.name }))
-            .join('')}</div></section>`
-        : ''
+  const renderResult = (animate = true) => {
+    const chestCoins = ss.openedChests.reduce((a, x) => a + x.coins, 0);
+    const c = sum.coins;
+    const rows = [...goods];
+    const totalShown = c.total + chestCoins;
+    if (totalShown) {
+      const parts = [['correct', '正解'], ['mastered', '定着'], ['exam', '外部試験'], ['achievement', '実績']]
+        .filter(([key]) => c[key])
+        .map(([key, nm]) => `${nm} ${num(c[key])}`);
+      if (chestCoins) parts.push(`宝箱 +${num(chestCoins)}`);
+      rows.push(['k7', '貨', `コイン +${num(totalShown)}（${parts.join('・')}）`]);
     }
-    ${
-      goods.length
-        ? `<section class="card"><h2>今回のよかったこと</h2><ul class="good">${goods
-            .map(([k, mk, text, cls = '']) => `<li class="${cls}"><span class="mk ${k}">${esc(mk)}</span><span>${esc(text)}</span></li>`)
-            .join('')}</ul></section>`
-        : ''
+    if (sum.level.after > sum.level.before) {
+      rows.push(['k8', 'Lv', `レベルアップ！ Lv${sum.level.before} → Lv${sum.level.after}（ガチャ券 +${sum.level.after - sum.level.before}枚）`, 'milestone levelup']);
     }
-    <ul class="resultlist">
-      ${ss.results.map((x) => `<li><span class="dot ${{ 正解: 'ok', 不正解: 'ng', わからない: 'idk' }[x.result]}"></span><span class="lv lv-${x.q.level}">${x.q.level}</span>${esc(x.q.title)}${x.assist ? `<span class="tag">${L.ASSIST_LABEL[x.assist]}</span>` : ''}${x.peek ? '<span class="tag">まとめを見た</span>' : ''}</li>`).join('')}
-    </ul>
-    <div class="actions">
-      <button class="btn" data-home>${short ? '終わる' : 'ホームへ'}</button>
-      <button class="btn primary big" data-again>${short ? `もう${ss.size}問` : 'もう1セット'}</button>
-    </div>`,
-    () => {
-      // 単元の色を前の段階から後の段階へ変え、よかったことを1行ずつ出す
-      const tiles = app.querySelectorAll('.tiles .tile');
-      setTimeout(() => {
-        changes.forEach((c, i) => {
-          tiles[i].className = `tile u${L.shadeLevel(c.after)} glow`;
-          tiles[i].querySelector('.lb').textContent = tileLabel(c.after);
+    got.titles.forEach((t) => rows.push(['k9', '称', `称号「${t.name}」を手に入れた`]));
+    got.awakened.forEach((card) => rows.push(['k9', '覚', `カード「${card.name}」が覚醒した`, 'milestone']));
+    // このセットで届いた宝箱（まだ開けていないもの）は、その場で開けられるように出す
+    for (const key of ss.newChests) {
+      const ch = S.quota?.chests?.find((x) => L.chestKey(x) === key && !x.openedAt);
+      if (!ch) continue;
+      const msg = ch.kind === 'week' ? '今週の宝箱が届いた！' : ch.big ? '大きな宝箱が届いた！' : '今日の宝箱が届いた';
+      rows.push(['k7', '箱', msg, `chestrow${animate ? '' : ' go'}`, key]);
+    }
+
+    show(
+      `<header class="top"><h1>セッション結果</h1></header>
+      ${message ? `<p class="note center">${esc(message)}</p>` : ''}
+      <section class="card stat">
+        <div><span class="big ok">${n('正解')}</span><span>正解</span></div>
+        <div><span class="big ng">${n('不正解')}</span><span>不正解</span></div>
+        <div><span class="big idk">${n('わからない')}</span><span>わからない</span></div>
+      </section>
+      <p class="note center">${esc(modeLabel)} ／ ${elapsed()}</p>
+      ${k.current ? `<p class="streakline${sum.streakMilestone ? ' hit' : ''}">継続 <b>${k.current}</b>日目${k.best > k.current ? ` ・ 最長 ${k.best}日` : ''}</p>` : ''}
+      ${
+        changes.length
+          ? `<section class="card"><h2>マップの変化</h2><div class="tiles">${changes
+              .map((ch) => unitTile(ch.unitId, animate ? ch.before : ch.after, { sub: subjectOf(unitSubjectId(ch.unitId))?.name }))
+              .join('')}</div></section>`
+          : ''
+      }
+      ${
+        rows.length
+          ? `<section class="card"><h2>今回のよかったこと</h2><ul class="good">${rows
+              .map(
+                ([mkCls, mk, text, cls = '', ckey = '']) =>
+                  `<li class="${cls}${animate ? '' : ' go'}"><span class="mk ${mkCls}">${esc(mk)}</span><span class="gtxt">${esc(text)}</span>${ckey ? `<button class="btn primary small" data-reschest="${esc(ckey)}">開ける</button>` : ''}</li>`,
+              )
+              .join('')}</ul></section>`
+          : ''
+      }
+      <ul class="resultlist">
+        ${ss.results.map((x) => `<li><span class="dot ${{ 正解: 'ok', 不正解: 'ng', わからない: 'idk' }[x.result]}"></span><span class="lv lv-${x.q.level}">${x.q.level}</span>${esc(x.q.title)}${x.assist ? `<span class="tag">${L.ASSIST_LABEL[x.assist]}</span>` : ''}${x.peek ? '<span class="tag">まとめを見た</span>' : ''}</li>`).join('')}
+      </ul>
+      <div class="actions">
+        <button class="btn" data-home>${short ? '終わる' : 'ホームへ'}</button>
+        <button class="btn primary big" data-again>${short ? `もう${ss.size}問` : 'もう1セット'}</button>
+      </div>`,
+      () => {
+        if (animate) {
+          const tiles = app.querySelectorAll('.tiles .tile');
+          setTimeout(() => {
+            changes.forEach((ch, i) => {
+              tiles[i].className = `tile u${L.shadeLevel(ch.after)} glow`;
+              tiles[i].querySelector('.lb').textContent = tileLabel(ch.after);
+            });
+          }, 500);
+          app.querySelectorAll('.good li').forEach((li, i) => setTimeout(() => li.classList.add('go'), 700 + i * 300));
+        }
+        on('[data-reschest]', 'click', (e) => {
+          primeAudio();
+          openChest(e.currentTarget.dataset.reschest, (ch) => {
+            ss.openedChests.push(ch);
+            renderResult(false);
+          });
         });
-      }, 500);
-      app.querySelectorAll('.good li').forEach((li, i) => setTimeout(() => li.classList.add('go'), 700 + i * 300));
-      on('[data-home]', 'click', () => {
-        S.session = null;
-        banner.hidden = true;
-        if (ss.mode === '単元') subjectMapScreen(ss.scope.subjectId); // マップから始めたら、マップに戻る
-        else home();
-      });
-      on('[data-again]', 'click', () => {
-        if (ss.mode === '復習優先' && L.countDue(ctx()) === 0) return toast('期限の来た問題はありません');
-        if (ss.mode === 'さっと' && !L.pickNext('さっと', ctx())) return toast('いま出せる問題がありません');
-        if (ss.mode === '単元' && !L.pickNext('単元', ctx({ scope: ss.scope }))) return toast('この単元で出せる問題がありません');
-        startSession(ss.mode, ss.scope);
-      });
-    },
-  );
+        on('[data-home]', 'click', () => {
+          S.session = null;
+          banner.hidden = true;
+          if (ss.mode === '単元') subjectMapScreen(ss.scope.subjectId); // マップから始めたら、マップに戻る
+          else home();
+        });
+        on('[data-again]', 'click', () => {
+          if (ss.mode === '復習優先' && L.countDue(ctx()) === 0) return toast('期限の来た問題はありません');
+          if (ss.mode === 'さっと' && !L.pickNext('さっと', ctx())) return toast('いま出せる問題がありません');
+          if (ss.mode === '単元' && !L.pickNext('単元', ctx({ scope: ss.scope }))) return toast('この単元で出せる問題がありません');
+          startSession(ss.mode, ss.scope);
+        });
+      },
+    );
+  };
+  renderResult(true);
 }
 
 // 読み流しの「解き方の見本」：段階問題のある問題は、誘導ありの小問を正解つきで全部見せる（1.7.0）
@@ -2226,6 +2426,8 @@ async function exportBackup() {
     ...GU.backupGrids(),
     // 1.9.0：単元のまとめを開いた記録
     summaryRead: S.sumRead,
+    // 1.22.0：毎日の宝箱
+    quota: S.quota,
   };
   await saveFile(`復習アプリ_バックアップ_${stamp()}.json`, JSON.stringify(backup));
   S.lastBackup = backup.exportedAt;
@@ -2305,6 +2507,8 @@ async function load() {
   S.gridMode = md.mode;
   S.gridRec = all.gridRecord || null; // 1.8.2 系統の記録（gridui.js が整える）
   S.sumRead = all.summaryRead || {}; // 1.9.0 単元のまとめを開いた記録
+  S.quota = L.restoreQuota(all.quota, today()); // 1.22.0 毎日の宝箱（なければ今日から開始）
+  if (!all.quota?.start) await db.putKV('quota', S.quota);
   S.preview = null;
   await checkUpdated();
   applyTheme();
@@ -2339,6 +2543,7 @@ GU.init({
 try {
   await load();
   await syncCollection(); // これまでの記録で手に入る称号・覚醒（さかのぼって効く）
+  await syncQuotaNow(); // 1.22.0 今日のノルマに達していれば宝箱を届ける
   await GU.sync(); // 閉じていた分だけ系統を進める（1.5.0）
   if (GU.wantsDemo(location.search)) await GU.enterDemo(); // 1.5.3：URL に ?demo（Gemini のリモートブラウザでのレビュー用）
   else home();

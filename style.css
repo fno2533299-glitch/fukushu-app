@@ -1913,3 +1913,87 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .eqbar i.ng { background: var(--ng); }
 .eqrow .go { color: var(--muted); flex: none; }
 @media (prefers-reduced-motion: reduce) { .gapp.gflash { animation: none; outline: 2px solid var(--primary); } }
+
+/* 1.22.0：毎日の宝箱 */
+.qbox { padding: 10px 14px; margin: 6px 0 8px; }
+.qrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.88rem; }
+.qtoday { display: inline-flex; align-items: center; gap: 7px; }
+.qtoday b { font-variant-numeric: tabular-nums; }
+.qtoday .qchk { color: var(--ok); }
+.qring { width: 22px; height: 22px; flex: none; }
+.qweek { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.qdots { display: inline-flex; gap: 4px; }
+.qdot { width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid var(--line); }
+.qdot.on { background: var(--primary); border-color: var(--primary); }
+.qdots.full .qdot.on { background: var(--ok); border-color: var(--ok); }
+.qbar { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 7px; }
+.qbar i { display: block; height: 100%; background: var(--primary); transition: width .3s; }
+.qbox.done .qbar i { background: var(--ok); }
+.qchests { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.qchest { display: flex; align-items: center; gap: 10px; }
+.qchest .qart { width: 40px; height: 34px; flex: none; display: grid; place-items: center; }
+.qchest .chestsvg { width: 40px; height: 34px; display: block; }
+.qchest .qmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; font-size: 0.9rem; }
+.qchest .qmeta small { color: var(--muted); font-size: 0.76rem; }
+.qchest .qopen { min-height: 44px; padding: 6px 14px; flex: none; }
+
+.good li.chestrow { align-items: center; }
+.good li .gtxt { flex: 1; min-width: 0; }
+.good li.chestrow .btn { min-height: 44px; padding: 6px 14px; flex: none; }
+
+.cheststage { width: min(62vw, 240px); height: 180px; display: grid; place-items: center; }
+.cbox { position: relative; width: 150px; height: 125px; z-index: 2; }
+.cbox .chestsvg { width: 100%; height: 100%; display: block; }
+.cbox .copened { display: none; }
+.gacha.chest.open .cbox .cclosed { display: none; }
+.gacha.chest.open .cbox .copened { display: block; }
+.gacha.chest .gstage::before { display: none; }
+.gacha.chest .cgain { font-size: 1.55rem; color: #f2c14e; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.gacha.chest .gnote { color: #d6cebf; }
+.gacha.chest.big .cgain { font-size: 1.75rem; color: #ffd978; }
+.cburst { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.cpop { position: absolute; left: 50%; top: 52%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff2b0, #e6a817 70%); border: 1.5px solid #9e6b08; opacity: 0; }
+
+[data-theme=fx] .gacha.chest .gstage::before { display: block; }
+[data-theme=fx] .gacha.chest.big .cgain { text-shadow: 0 0 12px rgba(255, 210, 90, .6); }
+[data-theme=fx] .gacha.chest:not(.open) .cbox { animation: chestshake .42s ease-in-out infinite; }
+[data-theme=fx] .gacha.chest.big:not(.open) .cbox { animation: chestshake .32s ease-in-out infinite; }
+[data-theme=fx] .gacha.chest.open .cbox { animation: chestpop .42s cubic-bezier(.2, .85, .3, 1.2); }
+[data-theme=fx] .gacha.chest.open .cbox .chestsvg { filter: drop-shadow(0 0 18px var(--gg, rgba(255, 200, 70, .55))); }
+[data-theme=fx] .gacha.chest.big.open .cbox .chestsvg { filter: drop-shadow(0 0 28px rgba(255, 210, 90, .85)); }
+[data-theme=fx] .gacha.chest.week.open .gstage::after,
+[data-theme=fx] .gacha.chest.big.open .gstage::after {
+  content: ''; position: absolute; inset: -45%; border-radius: 50%; pointer-events: none; z-index: 1; animation: spin 10s linear infinite;
+}
+[data-theme=fx] .gacha.chest.week.open .gstage::after { background: repeating-conic-gradient(rgba(140, 180, 240, .24) 0 6deg, transparent 6deg 24deg); }
+[data-theme=fx] .gacha.chest.big.open .gstage::after { background: repeating-conic-gradient(rgba(255, 215, 90, .34) 0 8deg, transparent 8deg 22deg); }
+[data-theme=fx] .gacha.chest.open .cpop { animation: coinpop .75s ease-out forwards; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(odd) { --dx: -54px; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(even) { --dx: 54px; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(3n) { --dx: -26px; --dy: -78px; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(3n+1) { --dy: -64px; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(3n+2) { --dx: 28px; --dy: -82px; }
+[data-theme=fx] .gacha.chest.open .cpop:nth-child(4n) { --dx: 0px; --dy: -92px; }
+@keyframes chestshake {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  20% { transform: translateY(-2px) rotate(-4deg); }
+  40% { transform: translateY(-3px) rotate(4deg); }
+  60% { transform: translateY(-2px) rotate(-3deg); }
+  80% { transform: translateY(0) rotate(3deg); }
+}
+@keyframes chestpop {
+  0% { transform: scale(.92); }
+  45% { transform: scale(1.1) translateY(-6px); }
+  100% { transform: scale(1); }
+}
+@keyframes coinpop {
+  0% { opacity: 1; transform: translate(0, 0) scale(.7); }
+  70% { opacity: 1; transform: translate(var(--dx, 32px), var(--dy, -68px)) scale(1.05); }
+  100% { opacity: 0; transform: translate(calc(var(--dx, 32px) * 1.25), calc(var(--dy, -68px) + 18px)) scale(.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qbar i { transition: none; }
+  .gacha.chest *, .gacha.chest .gstage::after { animation: none !important; transition: none !important; }
+  .cburst { display: none; }
+}

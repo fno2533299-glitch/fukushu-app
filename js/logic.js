@@ -3,12 +3,20 @@
 
 export const LEVELS = ['基礎', '応用', '試験'];
 
+export const QUOTA_DEFAULT = 15;
+export const QUOTA_MIN = 5;
+export const QUOTA_MAX = 50;
+export const QUOTA_COIN = { day: 3000, big: 7500, week: 10000, bigRate: 0.1, weekDays: 5 };
+
+export const clampQuota = (n) => (Number.isFinite(Number(n)) ? Math.min(QUOTA_MAX, Math.max(QUOTA_MIN, Math.round(Number(n)))) : QUOTA_DEFAULT);
+
 export const DEFAULT_SETTINGS = {
   levelEnabled: { 基礎: true, 応用: true, 試験: true },
   unlockThreshold: null, // null は「半数（切り上げ、最低1問）」
   sessionMinutes: 7,
   questionsPerSet: 10,
   quickSize: 3, // ホームの「さっと出題」・マップの「この単元を3問」の問題数
+  dailyQuota: QUOTA_DEFAULT, // 毎日の問題数（ノルマ。1.22.0）
   theme: 'simple', // 'simple'（シンプル）／'fx'（演出あり：正解の光と効果音）
   titleId: null, // ホームに付けている称号（1.4.0）
   intervals: [1, 3, 7, 14, 30],
@@ -21,6 +29,7 @@ export function withDefaults(settings) {
   s.levelEnabled = { ...DEFAULT_SETTINGS.levelEnabled, ...(settings?.levelEnabled || {}) };
   s.subjectTarget = { ...(settings?.subjectTarget || {}) };
   s.unitTarget = { ...(settings?.unitTarget || {}) };
+  s.dailyQuota = clampQuota(settings?.dailyQuota);
   return s;
 }
 
@@ -915,11 +924,11 @@ export function sessionSummary(before, after, data, settings) {
   const sb = day ? streakInfo(before, day).current : 0;
   const streak = day ? streakInfo(after, day) : null;
   const streakMilestone = streak ? STREAK_MILESTONES.find((n) => sb < n && streak.current >= n) || null : null;
-  // 通貨（このセットでもらった分の内訳）とレベル（1.4.0）
+  // 通貨（このセットでもらった分の内訳）とレベル（1.4.0。宝箱は経験値に入れないため bonus を除いた xp で判定）
   const cb2 = coinTotals(coinEvents(before, data));
   const ca2 = coinTotals(coinEvents(after, data));
   const coins = Object.fromEntries(Object.keys(ca2).map((k) => [k, Math.max(0, ca2[k] - cb2[k])]));
-  const level = { before: levelInfo(cb2.total).level, after: levelInfo(ca2.total).level };
+  const level = { before: levelInfo(cb2.xp).level, after: levelInfo(ca2.xp).level };
   return { recovered: recovered.length, mastered, unlocks, changes, newAchievements, examGains, streak, streakMilestone, coins, level };
 }
 
@@ -1004,15 +1013,104 @@ export function examItemInfo(data, q) {
   return ex ? { ...e, examName: ex.name, key: paperKey(e) } : null;
 }
 
+// ---- 毎日の宝箱（解く問題数のノルマとボーナス。1.22.0） ----
+// 数えるのは ANSWER_LOG の回答（正解・不正解・わからない・誘導ありすべて 1）。読み流し（記録なし）と系統の事故（grid-incident-）は数えない
+
+export function weekStart(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const offset = (new Date(y, m - 1, d).getDay() + 6) % 7; // 月曜＝0 〜 日曜＝6
+  return addDays(dateStr, -offset);
+}
+
+export const chestKey = (c) => `${c.kind}:${c.date}`;
+
+export function normalizeQuota(quota, today) {
+  if (typeof quota?.start !== 'string' || !quota.start) return { start: today, chests: [] };
+  const chests = Array.isArray(quota.chests) ? quota.chests.map((c) => ({ ...c })) : [];
+  return { start: quota.start, chests };
+}
+
+export function restoreQuota(backupQuota, today) {
+  if (typeof backupQuota?.start === 'string' && backupQuota.start) return normalizeQuota(backupQuota, today);
+  return { start: today, chests: [] };
+}
+
+export const isQuotaLog = (log) => !!log && !NOT_IN_ACCURACY(String(log.questionId || ''));
+
+export function quotaDailyCounts(logs, start = null) {
+  const m = new Map();
+  for (const l of logs) {
+    if (!isQuotaLog(l)) continue;
+    const d = localDate(new Date(l.answeredAt));
+    if (start && d < start) continue;
+    m.set(d, (m.get(d) || 0) + 1);
+  }
+  return m;
+}
+
+// 今日のノルマと今週の達成状況を判定し、まだ届いていない宝箱を追加する（過去の日はさかのぼらない）
+export function syncQuota(quota, logs, today, settings, rng = Math.random) {
+  const next = normalizeQuota(quota, today);
+  let changed = !quota || typeof quota.start !== 'string' || !quota.start || !Array.isArray(quota.chests);
+  const added = [];
+  const target = clampQuota(settings?.dailyQuota);
+  const counts = quotaDailyCounts(logs, next.start);
+
+  if (today >= next.start && (counts.get(today) || 0) >= target && !next.chests.some((c) => c.kind === 'day' && c.date === today)) {
+    const big = rng() < QUOTA_COIN.bigRate;
+    const chest = { date: today, kind: 'day', big, coins: big ? QUOTA_COIN.big : QUOTA_COIN.day, openedAt: null };
+    next.chests.push(chest);
+    added.push(chest);
+    changed = true;
+  }
+
+  const ws = weekStart(today);
+  const we = addDays(ws, 6);
+  const weekDayCount = next.chests.filter((c) => c.kind === 'day' && c.date >= ws && c.date <= we).length;
+  const hasWeek = next.chests.some((c) => c.kind === 'week' && c.date >= ws && c.date <= we);
+  if (!hasWeek && weekDayCount >= QUOTA_COIN.weekDays) {
+    const chest = { date: today, kind: 'week', big: false, coins: QUOTA_COIN.week, openedAt: null };
+    next.chests.push(chest);
+    added.push(chest);
+    changed = true;
+  }
+
+  return { quota: next, added, changed };
+}
+
+export function openQuotaChest(quota, key, now = new Date()) {
+  if (!quota || !Array.isArray(quota.chests)) return { quota, chest: null };
+  const chests = quota.chests.map((c) => ({ ...c }));
+  const target = chests.find((c) => chestKey(c) === key && !c.openedAt);
+  if (!target) return { quota: { ...quota, chests }, chest: null };
+  target.openedAt = now.toISOString();
+  return { quota: { ...quota, chests }, chest: target };
+}
+
+export function quotaStatus(quota, logs, today, settings) {
+  const q = normalizeQuota(quota, today);
+  const target = clampQuota(settings?.dailyQuota);
+  const counts = quotaDailyCounts(logs, q.start);
+  const todayCount = today >= q.start ? counts.get(today) || 0 : 0;
+  const todayDone = q.chests.some((c) => c.kind === 'day' && c.date === today);
+  const ws = weekStart(today);
+  const we = addDays(ws, 6);
+  const weekDays = q.chests.filter((c) => c.kind === 'day' && c.date >= ws && c.date <= we).length;
+  const weekDone = q.chests.some((c) => c.kind === 'week' && c.date >= ws && c.date <= we);
+  const unopened = q.chests.filter((c) => !c.openedAt);
+  return { target, todayCount, todayDone, weekStart: ws, weekDays, weekDone, unopened };
+}
+
 // ---- 通貨・レベル・称号・カード（1.4.0：要件定義書 4.10、設計図 1.10） ----
 // もらった通貨は ANSWER_LOG と問題データから計算する（さかのぼって効く）。使った分はガチャの記録から
+// 1.22.0：開けた宝箱（quota）ももらった通貨に入るが、経験値（レベル）には入れない
 
 export const COIN = { correct: 100, mastered: 1000, examPerPoint: 100, gacha: 10000 };
 
 // 通貨をもらったできごと（日付の順）。kind：correct（問題ごとに1日1回）／mastered（定着になった回答ごと）／
-// exam（examItem のある問題に初めて正解。配点×100）／achievement（実績の coin）。不正解・わからないは0で、減ることもない
+// exam（examItem のある問題に初めて正解。配点×100）／achievement（実績の coin）／quota（毎日の宝箱）／quotaWeek（週の宝箱）
 // 誘導つきの回答（1.7.0）：元の問題に正解したら correct は同じようにもらえる。exam・mastered は誘導なしの回答だけ
-export function coinEvents(logs, data) {
+export function coinEvents(logs, data, quota = null) {
   const qById = new Map((data?.questions || []).map((q) => [q.questionId, q]));
   const ev = [];
   const correctDay = new Set();
@@ -1038,19 +1136,31 @@ export function coinEvents(logs, data) {
   for (const a of achievements(logs, data)) {
     if (a.achievedAt && a.coin) ev.push({ kind: 'achievement', amount: a.coin, date: a.achievedAt, achievementId: a.id });
   }
+  for (const c of quota?.chests || []) {
+    if (!c.openedAt) continue;
+    ev.push({
+      kind: c.kind === 'week' ? 'quotaWeek' : 'quota',
+      amount: c.coins,
+      date: localDate(new Date(c.openedAt)),
+      chestDate: c.date,
+      big: !!c.big,
+    });
+  }
   return ev.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export function coinTotals(events) {
-  const t = { correct: 0, mastered: 0, exam: 0, achievement: 0, total: 0 };
+  const t = { correct: 0, mastered: 0, exam: 0, achievement: 0, quota: 0, quotaWeek: 0, bonus: 0, total: 0, xp: 0 };
   for (const e of events) {
-    t[e.kind] += e.amount;
+    t[e.kind] = (t[e.kind] || 0) + e.amount;
+    if (e.kind === 'quota' || e.kind === 'quotaWeek') t.bonus += e.amount;
     t.total += e.amount;
   }
+  t.xp = t.total - t.bonus;
   return t;
 }
 
-// レベル：経験値＝もらった通貨の合計（使っても減らない）。Lv1→2 が 3,000、以後 2,000 ずつ増える
+// レベル：経験値＝もらった通貨（宝箱のボーナスを除く）の合計（使っても減らない）。Lv1→2 が 3,000、以後 2,000 ずつ増える
 // （Lv2→3 は 5,000、Lv3→4 は 7,000）。Lv L に達する合計は 1000×(L²−1)
 export const levelXp = (lv) => 1000 * (lv * lv - 1);
 export function levelInfo(xp) {
@@ -1066,9 +1176,10 @@ export function levelInfo(xp) {
 // gachaLog = [{ gachaId, at, cardId, paid: 'coin' | 'ticket', coins }]
 // 1.5.0 から、系統の建設・試作の支出も同じ台帳に入れる：{ gachaId, at, kind: 'grid', cardId: null, paid: 'coin', coins, what }
 export function wallet(logs, data, gachaLog = [], events = coinEvents(logs, data)) {
-  const earned = coinTotals(events).total;
+  const tot = coinTotals(events);
+  const earned = tot.total;
   const spent = gachaLog.reduce((a, g) => a + (g.coins || 0), 0);
-  const lv = levelInfo(earned);
+  const lv = levelInfo(tot.xp);
   const ticketsUsed = gachaLog.filter((g) => g.paid === 'ticket').length;
   return { earned, spent, balance: Math.max(0, earned - spent), ...lv, tickets: Math.max(0, lv.level - 1 - ticketsUsed) };
 }
