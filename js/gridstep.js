@@ -371,7 +371,7 @@ export function step(G, lc) {
   }
   if (sol.hvdcLoss > 0) loss += sol.hvdcLoss;
   recordEconStep(G, lc, t, sol, ec);
-  let rev = 0, demand = 0, served = 0;
+  let rev = 0, demand = 0, served = 0, lostRev = 0;
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
   for (const [n, d] of sol.dem) {
     const ratio = Math.min(1, sol.served.get(n) || 0);
@@ -399,6 +399,8 @@ export function step(G, lc) {
     for (const ld of loadsN) {
       const got = ld.type === 'tram' ? loadKw(G, ld, t) * kt * tr : loadKw(G, ld, t) * kg * gr;
       rev += got * LOADS[ld.type].rate * war * qn;
+      const full = ld.type === 'tram' ? loadKw(G, ld, t) * kt : loadKw(G, ld, t) * kg;
+      lostRev += Math.max(0, full - got) * LOADS[ld.type].rate * war * qn; // 1.26.0 届かなかった分の料金
     }
   }
   for (const n of Object.keys(G.rep)) G.rep[n] = Math.min(1, G.rep[n] + investK(G, n, INVEST_REP) / (24 * MONTH_DAYS)); // 1.8.2 町への投資で速く戻る
@@ -433,6 +435,9 @@ export function step(G, lc) {
   ec.rev += rev;
   ec.fuel += fuel;
   ec.loan += loan;
+  ec.unserved = (ec.unserved || 0) + Math.max(0, demand - served);
+  ec.lost = (ec.lost || 0) + lostRev;
+  if (anyShed) ec.shedH = (ec.shedH || 0) + 1;
   G.negHours = G.yen < 0 ? G.negHours + 1 : 0;
   if (G.negHours >= 72 && !G.rebuild) {
     G.rebuild = true; // 経営再建（設計 10章）

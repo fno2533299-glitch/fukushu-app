@@ -823,7 +823,7 @@ export function maxPerf(a = {}, b = {}) {
 export const newAcc = () => ({ hours: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, unserved: 0, shedH: 0, blackH: 0, badH: 0, fails: 0, apps: 0, notes: [] });
 export const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {}, machReplaced: 0, machByModel: {} });
 // 1.10.2 日ごとの電力・収支の記録（30日分）。5.1 の横棒・5.2 の発電所ごと・5.3 の赤字判定・5.4 の再建見込みに使う
-export const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, thMax: 0, thMax0: 0, startCost: 0, starts: 0, ucSave: 0, ucKept: 0, plants: {} });
+export const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, thMax: 0, thMax0: 0, startCost: 0, starts: 0, ucSave: 0, ucKept: 0, unserved: 0, shedH: 0, lost: 0, plants: {} }); // 1.26.0 unserved・shedH・lost（届かなかった kWh・負荷遮断の時間・売れなかった料金）
 // 修理費の増減を系統の残高・まとめ・年・日次収支にまとめて反映する（delta が負なら返金）
 export function recordRepair(G, delta) {
   if (!delta) return;

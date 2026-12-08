@@ -6,7 +6,7 @@ import {
   cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
 import {
-  capNow, commitNet, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
+  capNow, commitNet, roughPickIds, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
   P, plantEff, plantReady,
 } from './gridnet.js';
 import {
@@ -33,10 +33,14 @@ export function plantStartCost(G, lc, p, t = G.t) {
   return plantFuelCost(G, lc, p, p.kw, t) * D.start * START_K;
 }
 
-// 最小停止時間の残り（時間）：全火力（dcCoal 含む）で、通常停止 p.offAt から start 時間以内なら残りを返す
+// 1.26.0 最小停止 0 の火力：直流の石炭火力・石炭火力（汽力）だけ。止めてから起動時間 × 1 で動かせる（毎日止める運転〔DSS〕は 1970 年代後半からで、大型火力は連続運転だった）
+export const MIN_DOWN0_TYPES = ['dcCoal', 'acCoal'];
+export const minDownH = (p) => (MIN_DOWN0_TYPES.includes(p?.type) ? 0 : P(p)?.start || 0);
+
+// 最小停止時間の残り（時間）：火力で、通常停止 p.offAt から最小停止（＝起動時間。1.26.0 から dcCoal・acCoal は 0）以内なら残りを返す
 export function minDownLeft(p, t) {
   const D = P(p);
-  if (!D?.coal || !(D.start > 0) || p.offAt == null) return 0;
+  if (!D?.coal || !(D.start > 0) || p.offAt == null || !(minDownH(p) > 0)) return 0;
   return t < p.offAt + D.start ? p.offAt + D.start - t : 0;
 }
 
@@ -586,7 +590,38 @@ export function edSummary(G) {
 
 // ---- 1.15.3 起動停止計画の腕試し（2 時間刻み 12 列 × 指令所接続火力） ----
 export const ucTargetDay = (G) => Math.floor((G?.t || 0) / 24) + 1;
-export const ucUnlocked = (G, lc, t = G.t) => ctrlStage(G, t) >= 4 && !!lc?.gate?.uc;
+// 1.26.0 段 1（給電所）から開く。段 1〜4 の比べる相手は指令所の手順（大まかな自動）、段 5 は計算機（総合自動給電）
+export const ucUnlocked = (G, lc, t = G.t) => ctrlStage(G, t) >= 1 && !!lc?.gate?.uc;
+export const ucRival = (G, t = G.t) => (ctrlStage(G, t) >= 5 ? 'cdt' : 'rough');
+export const UC_RIVAL_NAME = { rough: '指令所の手順（ピークの台数＋1 台を 1 日通す）', cdt: '計算機（総合自動給電）' };
+
+// 1.26.0 見込みの外れ幅 W：時代（明治前期〜大正 15%・昭和前期〜戦後復興 10%・高度成長〜 6%）− 指令所の段 2・段 4 で各 2 ポイント（下限 2%）。ゲームの値
+export function ucErrW(G, t = G.t) {
+  const era = G?.era || 1;
+  let w = era <= 3 ? 0.15 : era <= 5 ? 0.1 : 0.06;
+  const st = ctrlStage(G, t);
+  if (st >= 2) w -= 0.02;
+  if (st >= 4) w -= 0.02;
+  return Math.max(0.02, Math.round(w * 100) / 100);
+}
+// e は −W〜＋W。セーブの種と日から作る（読み込み直しても同じ）
+export function ucErrE(G, day, w) {
+  let h = ((G?.seed ?? 1) ^ Math.imul(day + 1, 2654435761) ^ 0x2c1b3c6d) | 0;
+  h = (h + 0x6d2b79f5) | 0;
+  let x = Math.imul(h ^ (h >>> 15), 1 | h);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  return Math.round(w * (2 * u - 1) * 1000) / 1000;
+}
+// その日の予備力の選択肢（8% は前日の運転予備力の基準。OCCTO の整理）
+export const UC_RES_CHOICES = [0.05, 0.08, 0.1, 0.15];
+export const ucResDefault = (G) => UC_RES_CHOICES.reduce((b, v) => (Math.abs(v - (G?.reserve ?? 0.1)) < Math.abs(b - (G?.reserve ?? 0.1)) - 1e-9 ? v : b), UC_RES_CHOICES[0]);
+// 届かない電気の料金（円/kWh）：直近の日の売上 ÷ 届けた量（なければ住宅の料金）
+export function ucTariff(G) {
+  const ds = (G?.econDays || []).slice(-7);
+  const rev = ds.reduce((a, d) => a + (d.rev || 0), 0), sv = ds.reduce((a, d) => a + (d.served || 0), 0);
+  return sv > 1 ? rev / sv : LOADS.home.rate;
+}
 
 export function ucTargetPlants(G, lc, t = G.t) {
   const reach = ctrlReach(G, t);
@@ -668,11 +703,12 @@ export function ucForecast24(G, lc, day = ucTargetDay(G)) {
   return { day, bars: ctx.bars, hours: ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0)) };
 }
 
-// セルの「起動できない」判定（最小停止時間・起動時間が間に合わない）
-export function ucCellLocks(G, p, row, day = ucTargetDay(G)) {
+// セルの「起動できない」判定（最小停止時間・起動時間が間に合わない）。1.26.0 最小停止は minDownH（石炭火力・直流は 0）
+export function ucCellLockWhy(G, p, row, day = ucTargetDay(G)) {
   const t0 = day * 24;
   const start = P(p)?.start || 0;
-  const readyBy = p.on ? G.t : p.onAt != null ? p.onAt : Math.max(G.t, p.offAt != null ? p.offAt + start : G.t) + start;
+  const md = minDownH(p);
+  const readyBy = p.on ? G.t : p.onAt != null ? p.onAt : Math.max(G.t, p.offAt != null ? p.offAt + md : G.t) + start;
   const stops = [];
   if (p.on && row[0] === 0) stops.push(t0);
   for (let c = 1; c < 12; c++) {
@@ -680,9 +716,17 @@ export function ucCellLocks(G, p, row, day = ucTargetDay(G)) {
   }
   return Array.from({ length: 12 }, (_, c) => {
     const tCol = t0 + c * 2;
-    if (tCol < readyBy) return true;
-    return stops.some((ts) => tCol > ts && tCol < ts + 2 * start);
+    if (tCol < readyBy) return { k: 'ready', until: readyBy - t0, start, md };
+    const ts = stops.find((x) => tCol > x && tCol < x + md + start);
+    return ts != null ? { k: 'stop', at: ts - t0, until: Math.min(24, ts - t0 + md + start), start, md } : null;
   });
+}
+export const ucCellLocks = (G, p, row, day = ucTargetDay(G)) => ucCellLockWhy(G, p, row, day).map(Boolean);
+export function ucLockText(w) {
+  if (!w) return '';
+  const mdTxt = w.md > 0 ? `最小停止 ${w.md} 時間＋起動 ${w.start} 時間` : `起動 ${w.start} 時間`;
+  if (w.k === 'stop') return `${w.at}時に止めたので、${mdTxt}がたつ ${w.until}時までは動かせない`;
+  return `いまから${w.md > 0 ? '最小停止と' : ''}起動に時間がかかるので、${Math.min(24, w.until)}時までは動かせない（${mdTxt}）`;
 }
 
 export function ucNormalizeRow(G, p, row, day = ucTargetDay(G)) {
@@ -704,7 +748,7 @@ export function ucAutoPlan(G, lc, day = ucTargetDay(G), ctx = null) {
   const targets = ucTargetPlants(G, lc, G.t);
   const simPlants = G.plants.map((p) => ({ ...p }));
   const simMap = new Map(simPlants.map((p) => [p.id, p]));
-  const simG = { ...G, ucPlan: null, plants: simPlants };
+  const simG = { ...G, ucPlan: null, plants: simPlants, ucRough: JSON.parse(JSON.stringify(G.ucRough || {})) };
   const simNets = ctx.acNets.map((net) => ({ ...net, plants: net.plants.map((p) => simMap.get(p.id)).filter(Boolean) }));
   const onHours = new Map(targets.map((p) => [p.id, new Uint8Array(24)]));
   for (let tt = G.t; tt < ctx.t0 + 24; tt++) {
@@ -725,68 +769,154 @@ export function ucAutoPlan(G, lc, day = ucTargetDay(G), ctx = null) {
   return { day, rows, targets };
 }
 
-// 計画の見込み燃料費（起動費込み）と足りない時間帯を軽く計算する（runNet は回さず dispatch ＋ 1.15.1 の配分関数のみ）
-export function ucEvalPlan(G, lc, day, rows, ctx = null) {
+// 計画の見積もり（runNet は回さず dispatch ＋ 1.15.1 の配分関数のみ）。1.26.0：本番と同じく、需要＋予備力に届かない時間は
+// 計画で止めた火力（起動できるもの・動いている機を優先）を自動で足し、足しても届かない分は売れなかった料金（料金 × kWh）に数える。
+// 24 時に止めた火力が翌日の 0〜6 時にまた動く見込み（指令所の手順で翌日も選ばれる）なら、翌朝の起動費も足す
+export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
   ctx ||= ucForecastCtx(G, lc, day);
+  const R = res ?? G.reserve;
   const targets = ucTargetPlants(G, lc, G.t);
   const targetSet = new Set(targets.map((p) => p.id));
+  const tOrder = new Map(targets.map((p, i) => [p.id, i]));
   const simStore = new Map(G.plants.map((p) => [p.id, p.store || 0]));
+  const eff = {}, added = {};
+  for (const p of targets) (eff[p.id] = (rows[p.id] || Array(12).fill(0)).slice()), (added[p.id] = Array(12).fill(false));
   const shortCols = Array(12).fill(false);
-  let runFuel = 0;
-
-  for (let h = 0; h < 24; h++) {
-    const tk = ctx.t0 + h;
-    const col = Math.floor(h / 2);
+  const shortKw = Array(12).fill(0);
+  const unservedKw = Array(12).fill(0);
+  const capCols = Array(12).fill(0), outCols = Array(12).fill(0), demCols = Array(12).fill(0), reqCols = Array(12).fill(0), baseCols = Array(12).fill(0);
+  const outBy = Array.from({ length: 12 }, () => ({}));
+  let runFuel = 0, addFuel = 0, lostKwh = 0;
+  const capOf = (p, tk) => {
+    const sp = simStore.get(p.id) ?? 0;
+    return !P(p).coal && (p.type === 'pond' || p.type === 'dam')
+      ? Math.min(p.kw, sp + hydroInflow(G, p, tk)) * (p.convUntil > tk ? 0.8 : 1)
+      : capNow(G, { ...p, store: sp }, tk, false, lc);
+  };
+  for (let c = 0; c < 12; c++) {
+    // 列の始めに、足りなければ自動で足す（網ごと）
     for (let ni = 0; ni < ctx.acNets.length; ni++) {
       const net = ctx.acNets[ni];
-      const dem = ctx.hourDem[h][ni];
-      const needH = dem * (1 + G.lossRatio);
-      const needResH = needH * (1 + G.reserve);
-      const ready = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || (rows[p.id]?.[col] ?? 0) === 1));
-      const ordered = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
-      const units = ordered.map((p) => {
-        const sp = simStore.get(p.id) ?? 0;
-        const cap = !P(p).coal && (p.type === 'pond' || p.type === 'dam')
-          ? Math.min(p.kw, sp + hydroInflow(G, p, tk)) * (p.convUntil > tk ? 0.8 : 1)
-          : capNow(G, { ...p, store: sp }, tk, false, lc);
-        return { p, kw: p.kw, cap, min: P(p).min * p.kw };
-      });
-      const capSum = units.reduce((a, u) => a + u.cap, 0);
-      if (needResH > 1e-6 && capSum < needResH - 1e-6) shortCols[col] = true;
-      if (!units.length) continue;
-      const plan = dispatch(units, needH);
-      applyEconDispatch(G, lc, tk, net, units, plan, ctx.reach);
-      for (const u of units) {
-        const out = plan.out.get(u.p.id) || 0;
-        if (P(u.p).coal) runFuel += plantFuelCost(G, lc, u.p, out, tk);
-        else if (u.p.type === 'pond' || u.p.type === 'dam') {
-          const maxS = hydroMaxStore(u.p);
-          simStore.set(u.p.id, Math.max(0, Math.min(maxS, (simStore.get(u.p.id) ?? 0) + hydroInflow(G, u.p, tk) - out)));
+      for (const h of [2 * c, 2 * c + 1]) {
+        const tk = ctx.t0 + h;
+        const needResH = ctx.hourDem[h][ni] * (1 + G.lossRatio) * (1 + R);
+        const onP = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || eff[p.id][c] === 1));
+        let capSum = onP.reduce((a, p) => a + capOf(p, tk), 0);
+        if (!(needResH > 1e-6) || capSum >= needResH - 1e-6) continue;
+        shortCols[c] = true;
+        shortKw[c] = Math.max(shortKw[c], needResH - capSum);
+        const cands = net.plants.filter((p) => targetSet.has(p.id) && eff[p.id][c] !== 1 && plantReady(p, tk))
+          .sort((a, b) => Number(c > 0 && eff[b.id][c - 1] === 1) - Number(c > 0 && eff[a.id][c - 1] === 1) || tOrder.get(a.id) - tOrder.get(b.id));
+        for (const p of cands) {
+          if (capSum >= needResH - 1e-6) break;
+          if (ucCellLocks(G, p, eff[p.id], day)[c]) continue;
+          eff[p.id][c] = 1;
+          added[p.id][c] = true;
+          capSum += capOf(p, tk);
         }
       }
     }
-  }
-
-  let startCost = 0;
-  for (const p of targets) {
-    const row = rows[p.id];
-    if (!row) continue;
-    for (let c = 0; c < 12; c++) {
-      const prev = c === 0 ? (p.on || p.onAt != null) : row[c - 1] === 1;
-      if (!prev && row[c] === 1) startCost += plantStartCost(G, lc, p, ctx.t0 + c * 2);
+    for (const h of [2 * c, 2 * c + 1]) {
+      const tk = ctx.t0 + h;
+      let capH = 0, outH = 0, demH = 0, reqH = 0, baseH = 0;
+      for (let ni = 0; ni < ctx.acNets.length; ni++) {
+        const net = ctx.acNets[ni];
+        const dem = ctx.hourDem[h][ni];
+        const needH = dem * (1 + G.lossRatio);
+        demH += needH;
+        reqH += needH * (1 + R);
+        const ready = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || eff[p.id][c] === 1));
+        const ordered = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
+        const units = ordered.map((p) => ({ p, kw: p.kw, cap: capOf(p, tk), min: P(p).min * p.kw }));
+        const capSum = units.reduce((a, u) => a + u.cap, 0);
+        capH += capSum;
+        baseH += units.filter((u) => !targetSet.has(u.p.id)).reduce((a, u) => a + u.cap, 0);
+        if (needH > capSum + 1e-6) {
+          const miss = needH - capSum;
+          lostKwh += miss / (1 + G.lossRatio);
+          unservedKw[c] = Math.max(unservedKw[c], miss);
+        }
+        if (!units.length) continue;
+        const plan = dispatch(units, needH);
+        applyEconDispatch(G, lc, tk, net, units, plan, ctx.reach);
+        for (const u of units) {
+          const out = plan.out.get(u.p.id) || 0;
+          outH += out;
+          if (targetSet.has(u.p.id)) outBy[c][u.p.id] = Math.max(outBy[c][u.p.id] || 0, out);
+          if (P(u.p).coal) {
+            const f = plantFuelCost(G, lc, u.p, out, tk);
+            if (added[u.p.id]?.[c]) addFuel += f;
+            else runFuel += f;
+          } else if (u.p.type === 'pond' || u.p.type === 'dam') {
+            const maxS = hydroMaxStore(u.p);
+            simStore.set(u.p.id, Math.max(0, Math.min(maxS, (simStore.get(u.p.id) ?? 0) + hydroInflow(G, u.p, tk) - out)));
+          }
+        }
+      }
+      if (h === 2 * c || capH > capCols[c]) (capCols[c] = Math.max(capCols[c], capH)), (baseCols[c] = baseH);
+      outCols[c] = Math.max(outCols[c], outH);
+      demCols[c] = Math.max(demCols[c], demH);
+      reqCols[c] = Math.max(reqCols[c], reqH);
     }
   }
-  return { runFuel, startCost, totalFuel: runFuel + startCost, shortCols };
+
+  let startCost = 0, addStart = 0, nextStart = 0;
+  for (const p of targets) {
+    const row = eff[p.id];
+    for (let c = 0; c < 12; c++) {
+      const prev = c === 0 ? (p.on || p.onAt != null) : row[c - 1] === 1;
+      if (!prev && row[c] === 1) {
+        const sc = plantStartCost(G, lc, p, ctx.t0 + c * 2);
+        if (added[p.id][c]) addStart += sc;
+        else startCost += sc;
+      }
+    }
+  }
+  // 翌朝：指令所の手順で翌日も選ばれる火力を 24 時に止めていれば、翌朝の起動費を足す
+  const nextIds = ucNextDayPick(G, lc, day, ctx, R);
+  for (const p of targets) if (eff[p.id][11] !== 1 && nextIds.has(p.id)) nextStart += plantStartCost(G, lc, p, ctx.t0 + 24);
+  const tariff = ucTariff(G);
+  const lost = lostKwh * tariff;
+  const totalFuel = runFuel + startCost + addFuel + addStart;
+  return {
+    runFuel, startCost, addFuel, addStart, nextStart, lost, lostKwh, tariff, res: R,
+    totalFuel, total: totalFuel + nextStart + lost,
+    shortCols, shortKw, unservedKw, added, eff, capCols, outCols, demCols, reqCols, baseCols, outBy,
+  };
 }
 
-export function adoptUcPlan(G, lc, day, rows) {
+// 翌日の 0〜6 時に動いている見込みの火力：指令所の手順（ピークの台数＋1 台）で翌日に選ばれるもの
+function ucNextDayPick(G, lc, day, ctx, R) {
+  const ids = new Set();
+  const t1 = (day + 1) * 24;
+  for (let ni = 0; ni < ctx.acNets.length; ni++) {
+    const net = ctx.acNets[ni];
+    let peak = 0;
+    for (let h = 0; h < 24; h++) peak = Math.max(peak, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio) * (1 + R));
+    const ready = net.plants.filter((p) => plantReady(p, t1));
+    const rough = (p) => isEdThermal(p) && ctrlLinked(G, 'plant', p, ctx.reach);
+    const base = ready.filter((p) => !rough(p)).reduce((a, p) => a + capNow(G, p, t1, true, lc), 0);
+    for (const id of roughPickIds(G, lc, t1, ready.filter(rough), base, peak)) ids.add(id);
+  }
+  return ids;
+}
+
+export function adoptUcPlan(G, lc, day, rows, res = null) {
   const ctx = ucForecastCtx(G, lc, day);
+  const R = res != null && UC_RES_CHOICES.includes(res) ? res : ucResDefault(G);
   const auto = ucAutoPlan(G, lc, day, ctx);
   const cleanRows = {};
   for (const p of auto.targets) cleanRows[p.id] = ucNormalizeRow(G, p, rows[p.id] || auto.rows[p.id], day);
-  const autoEval = ucEvalPlan(G, lc, day, auto.rows, ctx);
-  const userEval = ucEvalPlan(G, lc, day, cleanRows, ctx);
-  G.ucPlan = { day, rows: cleanRows, autoFuel: autoEval.totalFuel, userFuelEst: userEval.totalFuel, autoAdded: 0 };
+  const autoEval = ucEvalPlan(G, lc, day, auto.rows, ctx, { res: R });
+  const userEval = ucEvalPlan(G, lc, day, cleanRows, ctx, { res: R });
+  const w = ucErrW(G);
+  const e = ucErrE(G, day, w);
+  const unlinked = G.plants.filter((p) => isEdThermal(p) && plantReady(p, G.t) && !ctrlLinked(G, 'plant', p, ctx.reach)).length;
+  G.ucPlan = {
+    day, rows: cleanRows, res: R, w, e, rival: ucRival(G), unlinked,
+    autoFuel: autoEval.totalFuel, userFuelEst: userEval.totalFuel, autoTotal: autoEval.total, userTotal: userEval.total,
+    peakFc: Math.max(0, ...ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0))), autoAdded: 0,
+  };
   return { ucPlan: G.ucPlan, autoEval, userEval };
 }
 

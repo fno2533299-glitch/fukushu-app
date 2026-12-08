@@ -1645,17 +1645,62 @@ details.imp-row > summary { cursor: pointer; }
 .gappmc { margin: 4px 0 2px; }
 .gappmwhy { margin: 0 0 4px; color: var(--muted); font-size: 0.78rem; }
 /* 1.15.3 起動停止計画の腕試し */
-.gucsvg { margin-bottom: 6px; }
-.gucbar { fill: var(--ok); opacity: .82; }
-.gucbar.short { fill: var(--ng); opacity: .9; }
-.gucrow { margin: 6px 0; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 75%, transparent); }
-.gucrow .spread { margin: 0 0 4px; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
-.gucgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
-.guccell { min-height: 36px; padding: 0; border-radius: 5px; border: 1px solid var(--line); font-size: 0.68rem; font-weight: 700; cursor: pointer; text-align: center; }
-.guccell.on { background: var(--ok); color: #fff; border-color: var(--ok); }
-.guccell.off { background: var(--bg); color: var(--muted); }
-.guccell.lock { background: repeating-linear-gradient(135deg, var(--bg), var(--bg) 3px, var(--line) 3px, var(--line) 6px); color: var(--muted); opacity: .7; cursor: not-allowed; }
-.guccell.short { box-shadow: 0 0 0 1.5px var(--ng) inset; }
+/* 1.26.0 起動停止計画の腕試し（試作 v3「余力を上にまとめる」）：図とマスは同じ列の並び（左の見出し 86px ＋ 12 列） */
+.gsheet { --gucbase: #c9d6e2; }
+@media (prefers-color-scheme: dark) { .gsheet { --gucbase: #3a4b5c; } }
+.gucgoal { background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 0.85rem; line-height: 1.6; }
+.gucgoal b { color: var(--primary); }
+.gucres .btn { min-height: 36px; }
+.gucchips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 4px; }
+.gucchip { border: 1px solid var(--line); border-radius: 10px; padding: 5px 4px; text-align: center; }
+.gucchip small { display: block; font-size: 0.66rem; color: var(--muted); }
+.gucchip b { font-size: 0.86rem; }
+.gucchip.ok { background: var(--ok-bg); border-color: transparent; } .gucchip.ok b { color: var(--ok); }
+.gucchip.ng { background: var(--ng-bg); border-color: transparent; } .gucchip.ng b { color: var(--ng); }
+.gucjudge { margin: 6px 0 2px; }
+.guccols { display: grid; grid-template-columns: 86px repeat(12, minmax(0, 1fr)); }
+.gucchart { position: relative; height: 170px; margin-top: 6px; }
+.gucyax { position: relative; }
+.gucyax span { position: absolute; right: 6px; font-size: 0.6rem; color: var(--muted); transform: translateY(50%); white-space: nowrap; }
+.gucyax .gucytitle { left: 0; right: auto; top: -2px; transform: none; }
+.gucplot { grid-column: 2 / span 12; position: relative; border-left: 1px solid var(--line); border-bottom: 1px solid var(--muted); }
+.gucgl { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); }
+.gucbars { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.gucb { position: relative; display: flex; flex-direction: column-reverse; padding: 0 1.5px; }
+.gucb.cur { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.gucseg { width: 100%; flex: none; }
+.gucseg.miss { background: var(--ng-bg); outline: 1px solid var(--ng); outline-offset: -1px; }
+.gucdem { position: absolute; left: 0; right: 0; border-top: 2.5px solid var(--text); }
+.gucreq { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ng); }
+.gucxax { margin: 2px 0 4px; }
+.gucxax span { font-size: 0.62rem; color: var(--muted); }
+.gucleg { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.68rem; color: var(--muted); margin: 2px 0 8px; }
+.gucleg i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin-right: 3px; }
+.gucleg i.sq { height: 10px; border-radius: 2px; }
+.gucrow2 { border-top: 1px solid var(--line); }
+.guclab { border: 0; background: none; color: var(--text); text-align: left; padding: 4px 4px 4px 0; font-size: 0.72rem; line-height: 1.3; min-height: 44px; }
+.guclab small { display: block; color: var(--muted); font-size: 0.62rem; }
+.guclab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; }
+.guccell2 { border: 0; margin: 6px 1.5px; border-radius: 4px; min-height: 32px; background: var(--gidle); padding: 0; cursor: pointer; }
+.guccell2.lock { background-image: repeating-linear-gradient(45deg, var(--muted) 0 1px, transparent 1px 5px); opacity: .55; }
+.guccell2.add { outline: 2px dashed var(--ng); outline-offset: -2px; }
+.guccell2.sel { box-shadow: 0 0 0 2px var(--primary); }
+.gucinfo { grid-column: 1 / span 13; font-size: 0.74rem; line-height: 1.6; background: var(--bg); border-radius: 8px; padding: 6px 10px; margin: 0 0 6px; }
+.gucchange { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 10px 0; }
+.gucchange h4 { margin: 0 0 4px; font-size: 0.84rem; }
+.gucdrow { display: flex; justify-content: space-between; font-size: 0.8rem; line-height: 1.7; }
+.gucdrow.sum { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 2px; font-weight: 700; }
+.gucchange .note, .gsheet .gfold .note { font-size: 0.76rem; color: var(--muted); line-height: 1.6; margin: 4px 0 0; }
+details.gfold { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; }
+details.gfold > summary { list-style: none; cursor: pointer; padding: 10px 12px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 0.88rem; }
+details.gfold > summary::-webkit-details-marker { display: none; }
+details.gfold > summary::after { content: '＋'; color: var(--muted); }
+details.gfold[open] > summary::after { content: '－'; }
+.gfbody { padding: 0 12px 10px; }
+.gucmo { display: grid; grid-template-columns: 110px 1fr 76px; gap: 4px 6px; align-items: center; font-size: 0.74rem; }
+.gucmo .b { height: 12px; border-radius: 3px; }
+dl.gucwords dt { font-weight: 700; font-size: 0.8rem; margin-top: 6px; }
+dl.gucwords dd { margin: 0; font-size: 0.78rem; line-height: 1.6; }
 .gucbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gucbtns .btn { flex: 1 1 auto; min-height: 44px; margin: 0; }
 

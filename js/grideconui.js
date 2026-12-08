@@ -141,6 +141,18 @@ function lamDayChartSvg(g, gamma) {
     <p class="small gedleg"><span><i style="background:var(--text)"></i>λ（直近 24 時間）</span><span><i style="background:var(--ghydro);opacity:.5"></i>水力を使った時間</span><span><i style="background:var(--primary)"></i>γ（水の値打ち）</span></p>`;
 }
 
+// 1.26.0 起動停止計画の腕試しの入口（段 1 から）
+export function ucBlockHtml(g, lc) {
+  if (Gm.ctrlStage(g) < 1) return '';
+  if (!lc.gate.uc) {
+    return `<div class="gedbox"><h4>起動停止計画の腕試し</h4><p class="small">電力系統工学「送電損失・起動停止計画・水火力協調・燃料制約」を 1 問正解すると、明日の運転計画を組めるようになります（計算機の前は、給電所の人が手で組んでいた）。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.uc)}</div>`;
+  }
+  const rival = Gm.ucRival(g) === 'cdt' ? '計算機' : '指令所の手順';
+  const planNote = g.ucPlan ? `<p class="small">明日（${g.ucPlan.day + 1}日目）の運転計画を採用中（予備力 ${Math.round((g.ucPlan.res ?? g.reserve) * 100)}%）。結果は翌日の報告で答え合わせ</p>` : '';
+  const bestNote = g.ucBest ? `<p class="small">最高記録：${rival}より <b>−${yen(g.ucBest.diff)}</b></p>` : '';
+  return `<div class="gedbox"><div class="spread grow"><h4>起動停止計画（腕試し・任意）</h4><button class="btn small primary" data-openuc>明日の運転計画を組む</button></div><p class="small">どの火力を何時に動かすかと、予備力をいくつ見るかを決める。比べる相手は${rival}。</p>${planNote}${bestNote}</div>`;
+}
+
 // 運転のパネル：「給電の優先順位」の上に出す経済負荷配分・水火力協調
 export function runDispatchHtml(g, lc, { noTitle = false } = {}) {
   if (Gm.ctrlStage(g) < 4) return '';
@@ -181,14 +193,7 @@ export function runDispatchHtml(g, lc, { noTitle = false } = {}) {
     }
     body = `<div class="gedbox">${chart}${unitButtons(Gm.ED_UNITS)}</div>${hydroBlock}`;
   }
-  let ucBlock = '';
-  if (!lc.gate.uc) {
-    ucBlock = `<div class="gedbox"><h4>起動停止計画の腕試し</h4><p class="small">電力系統工学「送電損失・起動停止計画・水火力協調・燃料制約」を 1 問正解すると、明日の運転計画を組めるようになります。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.uc)}</div>`;
-  } else {
-    const planNote = g.ucPlan ? `<p class="small">明日（${g.ucPlan.day + 1}日目）の運転計画を採用中</p>` : '';
-    const bestNote = g.ucBest ? `<p class="small">最高記録：自動より <b>−${yen(g.ucBest.diff)}</b></p>` : '';
-    ucBlock = `<div class="gedbox"><div class="spread grow"><h4>起動停止計画（腕試し・任意）</h4><button class="btn small primary" data-openuc>明日の運転計画を組む</button></div>${planNote}${bestNote}</div>`;
-  }
+  const ucBlock = ucBlockHtml(g, lc);
   return `${noTitle ? '' : '<h3>給電のしかた</h3>'}${seg}${!lc.gate.econ ? `<p class="small">「経済負荷配分」を使うには、電力系統工学「燃料費特性と等増分燃料費の法則」で 1 問正解が要る。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.econ)}` : ''}${body}${ucBlock}`;
 }
 

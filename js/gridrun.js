@@ -283,7 +283,7 @@ export function runPanel(g, lc) {
     ctrlBody = Eu.runDispatchHtml(g, lc, { noTitle: true });
   } else if (stage >= 1) {
     ctrlSum = `段${stage}（経済負荷配分は段4から）`;
-    ctrlBody = '<p class="small">指令所の段 4 に改造すると、優先順位／経済負荷配分の切り替えと水火力協調、起動停止計画の腕試しが使えるようになります。</p>';
+    ctrlBody = `${Eu.ucBlockHtml(g, lc)}<p class="small">指令所の段 4 に改造すると、優先順位／経済負荷配分の切り替えと水火力協調が使えるようになります。</p>`;
   } else if (g.ctrl) {
     ctrlSum = '工事中';
     ctrlBody = '<p class="small">給電指令所を建設中です。完成すると保安通信で故障停止の短縮などが使えます。</p>';

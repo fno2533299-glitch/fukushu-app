@@ -7,8 +7,8 @@ import {
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
-import { applyAfc, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
-import { applyEconDispatch, incCost, isEdThermal, minDownLeft, plantFuelCost, plantStartCost } from './gridecon.js';
+import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
+import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
 import { loadHasGoodPf } from './gridconsult.js';
 
 // ---- 設備の状態 ----
@@ -502,10 +502,33 @@ export function freqOutcome(units, dP, load, f0) {
 
 // 1つの網の1時間分。dem：node → { f（予測）, a（実際）, q（実際の無効電力） }。o.dry：状態を変えない（見込みの計算）
 // 1.13.0 FC 用オプション：fcReserveHelp（予備力目標の節減上限 kW）、fcPlanDelta（予測の送受 kW）、fcHelpOut（応援送出 kW）、fcIn/fcOut（実際の受電・送出 kW）、fcInj（vnode → p kW）、alreadyCommitted、onlineOverride
+// ---- 1.26.0 段 1〜4 の大まかな自動（指令所の手順）：前日の 0 時に、翌日の見込みのピーク（需要＋予備力）に届く台数を
+// 優先順位（段 4 で経済負荷配分なら定格燃料費の安い順）で選び、さらに次の 1 台を足す。選んだ火力は 1 日通して動かす ----
+export function roughOrder(G, lc, t, plants) {
+  if (edEnabled(G, t)) return [...plants].sort((a, b) => ratedUnitCost(G, lc, a, t) - ratedUnitCost(G, lc, b, t) || a.id.localeCompare(b.id));
+  const order = new Map((G.priority || []).map((id, i) => [id, i]));
+  return [...plants].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
+}
+// base：大まかな自動の対象でない発電所で出せる量（kW）。peak：ピークの需要＋予備力（損失込み・kW）
+export function roughPickIds(G, lc, t, cands, base, peak) {
+  const ids = [];
+  let acc = base;
+  const ord = roughOrder(G, lc, t, cands);
+  let i = 0;
+  for (; i < ord.length && acc < peak - 1e-9; i++) (acc += capNow(G, ord[i], t, true, lc)), ids.push(ord[i].id);
+  if (i < ord.length) ids.push(ord[i].id); // 余裕を多めに見る：次の 1 台
+  return ids;
+}
+export const roughNetKey = (net) => [...net.nodes].sort()[0] || '';
+export const isRoughStage = (G, t, reach) => !!reach && ctrlStage(G, t) >= 1 && ctrlStage(G, t) < 5;
+
 export function commitNet(G, lc, t, net, fc, o = {}) {
   const ready = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
   const orderedReady = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
-  const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
+  const ucPlanEarly = !net.dc && !o.assume && !o.noUcPlan && G.ucPlan?.rows ? G.ucPlan : null;
+  const ucResDay = !!ucPlanEarly && Math.floor(t / 24) === ucPlanEarly.day && ucPlanEarly.res != null;
+  const baseRes = ucResDay ? ucPlanEarly.res : G.reserve; // 1.26.0 採用した日は腕試しで選んだ予備力
+  const reserve = net.dc ? Math.min(baseRes, 0.1) : baseRes;
   const planDelta = o.fcPlanDelta || 0;
   const helpRes = o.fcReserveHelp || 0;
   const needBare = (k) => Math.max(0, fc(net, t + k) + planDelta) * (1 + G.lossRatio);
@@ -538,12 +561,54 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   const started = [];
   const ucSaved = [];
   const ucPlannedOff = [];
+  // 1.26.0 段 1〜4 の大まかな自動（指令所とつながった火力）
+  const roughOn = !net.dc && !o.assume && !stage5 && isRoughStage(G, t, o.ctrlReach);
+  const isRough = (p) => roughOn && isEdThermal(p) && ctrlLinked(G, 'plant', p, o.ctrlReach);
+  const roughOff = [];
+  const roughSets = new Map();
+  const roughSetOf = (day) => {
+    if (roughSets.has(day)) return roughSets.get(day);
+    const key = roughNetKey(net);
+    const cached = G.ucRough?.[day]?.[key];
+    let ids = cached;
+    if (!ids) {
+      const cands = ready.filter((p) => isRough(p));
+      const base = ready.filter((p) => !isRough(p)).reduce((a, p) => a + capNow(G, p, t, true, lc), 0);
+      let peak = 0;
+      for (let h = 0; h < 24; h++) peak = Math.max(peak, need(day * 24 + h - t));
+      ids = roughPickIds(G, lc, t, cands, base, peak);
+      if (!o.dry) {
+        G.ucRough ||= {};
+        for (const d of Object.keys(G.ucRough)) if (Number(d) < dayNow) delete G.ucRough[d];
+        (G.ucRough[day] ||= {})[key] = ids;
+      }
+    }
+    const set = new Set(ids);
+    roughSets.set(day, set);
+    return set;
+  };
+  // 1.26.0 採用した日：つながっていない火力は見込み（外れなし）でしか動かない
+  const errK = ucActiveDay && o.ucErrK > 0 ? o.ucErrK : 1;
   for (const p of orderedReady) {
     const D = P(p);
     const cap = capNow(G, p, t, true, lc);
-    let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false;
+    let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false, rough = false;
     const row = ucPlan && (ucActiveDay || ucPreDay) ? ucPlan.rows[p.id] : null;
-    if (row && ucActiveDay) {
+    if (!(row && ucActiveDay) && isRough(p)) {
+      rough = true;
+      const next0 = (dayNow + 1) * 24;
+      const selToday = roughSetOf(dayNow).has(p.id);
+      const useTomorrow = !(row && ucPreDay);
+      const selTomorrow = useTomorrow && roughSetOf(dayNow + 1).has(p.id) && t + D.start + minDownH(p) >= next0;
+      const busy = !!p.on || p.onAt != null;
+      if (selToday || (selTomorrow && (busy || t + D.start >= next0))) (want = true), (keep = true);
+      if (row && ucPreDay && D.start > 0) {
+        const tf = t + D.start;
+        if (Math.floor(tf / 24) === ucPlan.day && row[Math.floor((tf % 24) / 2)]) (want = true), (keep = true);
+        if (!p.on && p.onAt != null && Math.floor(p.onAt / 24) === ucPlan.day && row[Math.floor((p.onAt % 24) / 2)]) keep = true;
+      }
+      if (!keep) roughOff.push({ p, D, cap, wasOn: !!p.on, wasStarting: p.onAt != null, prevOnAt: p.onAt });
+    } else if (row && ucActiveDay) {
       const col = Math.floor((t % 24) / 2);
       const planOn = !!row[col];
       keep = planOn;
@@ -555,10 +620,11 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
       }
       if (!planOn) ucPlannedOff.push({ p, D, cap, wasOn: !!p.on, wasStarting: p.onAt != null, prevOnAt: p.onAt });
     } else {
+      const kU = errK !== 1 && !ctrlLinked(G, 'plant', p, o.ctrlReach) ? errK : 1; // つながっていない火力は見込みで決める
       for (let k = 0; k <= D.start + 4; k++) {
-        if (need(k) <= accAt(k) + 1e-9) continue;
+        if (need(k) / kU <= accAt(k) + 1e-9) continue;
         keep = true;
-        const bare = needBare(k) > accAt(k) + 1e-9;
+        const bare = needBare(k) / kU > accAt(k) + 1e-9;
         if (bare) keepShort = true;
         if (k >= D.start && k <= D.start + 1) {
           want = true;
@@ -605,7 +671,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     const wasOn = !!p.on, wasStarting = p.onAt != null;
     if (!ucKeep && !o.dry && p._ucKept) p._ucKept = false;
     const md = !wasOn && !wasStarting ? minDownLeft(p, t) : 0;
-    commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md, ucKeep });
+    commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md, ucKeep, ...(rough ? { rough: true } : {}) });
     let on = p.on, onAt = p.onAt, offAt = p.offAt ?? null;
     if (o.assume) on = true;
     else if (on && !keep) (on = false), (offAt = t);
@@ -625,10 +691,12 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     if (on) online.push(p);
   }
   // 腕試し採用日：実際の需要で足りなくなる時間は、計画で停止にしていた火力も今の決め方で足す（既に運転・起動中のものを優先して維持）
-  if (ucActiveDay && ucPlannedOff.length && !o.assume) {
+  // 1.26.0 段 1〜4 の大まかな自動で選ばなかった火力も、実際の需要で足りなくなる時間は同じ決め方で足す
+  const addList = [...(ucActiveDay ? ucPlannedOff.map((x) => ({ ...x, uc: true })) : []), ...roughOff];
+  if (addList.length && !o.assume) {
     let addedHere = false;
-    const offOrdered = [...ucPlannedOff].sort((a, b) => (Number(b.wasOn) - Number(a.wasOn)) || (Number(b.wasStarting) - Number(a.wasStarting)));
-    for (const { p, D, cap, wasOn, wasStarting, prevOnAt } of offOrdered) {
+    const offOrdered = [...addList].sort((a, b) => (Number(b.wasOn) - Number(a.wasOn)) || (Number(b.wasStarting) - Number(a.wasStarting)));
+    for (const { p, D, cap, wasOn, wasStarting, prevOnAt, uc } of offOrdered) {
       if (p.on || p.onAt != null) continue;
       let needMore = false, wantMore = false, bareMore = false, wantBare = false;
       for (let k = 0; k <= D.start + 4; k++) {
@@ -651,8 +719,12 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         commit.set(p.id, { want: wantMore, keep: true, wantShort: wantBare, keepShort: bareMore, minDown: 0, ucKeep: false });
         continue;
       }
+      if (!uc && !wantMore) continue; // 大まかな自動：起動は間に合う時刻に（今の自動と同じ決め方）
       const md = minDownLeft(p, t);
-      if (md > 0) continue;
+      if (md > 0) {
+        if (!uc) commit.set(p.id, { ...commit.get(p.id), want: true, wantShort: wantBare, minDown: md });
+        continue;
+      }
       const onNow = D.start === 0;
       const onAtNew = onNow ? null : t + D.start;
       if (!o.dry) (p.on = onNow), (p.onAt = onAtNew), (p.offAt = null);
@@ -661,7 +733,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
       addCommitted(p, cap, onNow ? t : onAtNew);
       if (onNow) online.push(p);
       commit.set(p.id, { want: wantMore, keep: true, wantShort: wantBare, keepShort: bareMore, minDown: 0, ucKeep: false });
-      addedHere = true;
+      if (uc) addedHere = true;
     }
     if (addedHere && !o.dry) ucPlan.autoAdded = (ucPlan.autoAdded || 0) + 1;
   }
@@ -964,15 +1036,24 @@ export function convAvgEff(G, town, t, lc) {
   const w = cs.reduce((a, c) => a + c.kw * convEff(c, lc, G), 0);
   return { cap, eff: cap > 0 ? w / cap : 0.9 };
 }
+// 1.26.0 腕試しを採用した日だけ、実際の需要＝見込み ×（1 ＋ e）。e は日の初めに 1 つ（採用したときに種から決めて計画に持つ）
+export function ucErrK(G, t) {
+  const u = G.ucPlan;
+  return u && u.e != null && Math.floor(t / 24) === u.day ? 1 + u.e : 1;
+}
 export function solve(G, lc, t, o = {}) {
   const reach = o.ctrlReach !== undefined ? o.ctrlReach : ctrlReach(G, t);
   if (o.ctrlReach === undefined) o = { ...o, ctrlReach: reach };
+  const errK = o.assume ? 1 : ucErrK(G, t);
+  if (errK !== 1) o = { ...o, ucErrK: errK };
+  const errDay = Math.floor(t / 24);
   const fcCache = new Map();
   const fcTownSplit = (tt) => {
     if (!fcCache.has(tt)) {
       const gen = new Map(), tram = new Map();
+      const k = errK !== 1 && Math.floor(tt / 24) === errDay ? errK : 1;
       for (const ld of G.loads) {
-        const v = loadKw(G, ld, tt);
+        const v = loadKw(G, ld, tt) * k;
         if (ld.type === 'tram') tram.set(ld.town, (tram.get(ld.town) || 0) + v);
         else gen.set(ld.town, (gen.get(ld.town) || 0) + v);
       }
@@ -1448,6 +1529,7 @@ function plantWhy(G, p, r, t) {
   if (out >= cap - 1e-6) return { k: 'water', cap };
   const min = Math.min(P(p).min * p.kw, cap);
   if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep' };
+  if (c?.rough && c.keep && !c.keepShort && out <= min + 1e-6) return { k: 'rough' };
   if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
   if (c && !c.keepShort && out <= min + 1e-6) return { k: 'reserve' };
   return { k: 'demand' };
@@ -1625,6 +1707,7 @@ export function plantWhyText(G, p, w) {
     case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
     case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';
     case 'reserve': return '予備力の目標のために、最低出力で運転中';
+    case 'rough': return '指令所の手順：その日のピークに要る台数＋1台は、1日通して動かす（夜も止めない）';
     case 'demand': return `つながった町の需要と損失の分だけ出している${to ? `（${to}）` : ''}`;
     default: return '';
   }
