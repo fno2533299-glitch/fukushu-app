@@ -89,8 +89,7 @@ export async function sync(now = Date.now()) {
   if (!S.data) return 0;
   let fresh = false;
   if (!S.grid) {
-    S.grid = Gm.newJapan((now % 2147483647) | 0, now); // 1.6.0：新しく始める人は日本列島の東京（日本橋）から
-    S.grid.era = learningReal().era; // 最初から、いまのレベルの時代で始まる（「時代が進んだ」は出さない）
+    S.grid = Gm.newJapan((now % 2147483647) | 0, now); // 1.6.0：新しく始める人は日本列島の東京（日本橋）から（1.25.0：明治から）
     fresh = true;
   }
   const era = S.grid.era;
@@ -984,7 +983,10 @@ function devSheet() {
       onAll('[data-devreset]', 'click', async (e) => {
         const [terrain, start] = e.currentTarget.dataset.devreset.split(':');
         const g2 = Dv.freshGrid(Date.now(), terrain, undefined, start || null);
-        g2.era = learningNow().era;
+        if (DEV.state.opts.era != null) {
+          g2.era = DEV.state.opts.era;
+          (g2.eraTechs ||= {})[g2.era] = Gm.techsOfEra(g2.era).map((t) => t.id);
+        }
         g2.mode = DEV.demo ? 'history' : Gm.modeOf(G()); // 1.8.0：開発者の系統はモードを引き継ぐ。デモは史実モード（ミッションなし）
         if (DEV.demo) g2.noMissions = true;
         store.setGrid(g2);

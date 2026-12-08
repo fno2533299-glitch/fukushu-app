@@ -649,7 +649,7 @@ export function managePanel(g, lc) {
       <h3>${Gm.isJapan(g) ? '始めた町' : '島'}</h3>
       <p class="small">島 ${g.islandNo}（${A.esc(Gm.placeName(g))}）${Gm.hzList(g).length ? ` ・ 周波数 ${Gm.hzList(g).join(' Hz と ')} Hz${Gm.hzList(g).length > 1 ? '（網ごと）' : ''}` : g.hz ? ` ・ 周波数 ${g.hz} Hz` : ' ・ 周波数はまだ決めていない'} ・ ${Math.floor(g.t / 24)}日目</p>
       ${(g.past || []).length ? `<p class="small">前の系統：${g.past.map((p) => `${p.islandNo}（${p.terrain === 'japan' ? `日本列島・${A.esc(J.startOf(p.start)?.label || '')}から` : Gm.TERRAINS[p.terrain]?.name || ''}）${Math.floor(p.hours / 24)}日・最高の年間利益 ${p.best ? yen(p.best.profit) : '—'}`).join(' ／ ')}</p>` : ''}
-      <p class="small">いつでも、日本列島の別の地方（始める町）から、明治の小さな発電所でやり直せます。時代（レベル）・設計図・性能の上乗せは引き継ぎ、今の記録は残ります。今の設備と収益はなくなり、使ったコインは戻りません。</p>
+      <p class="small">いつでも、日本列島の別の地方（始める町）から、明治前期の小さな発電所でやり直せます。時代も明治前期からになり、技術の研究・性能の上乗せ・研究所・指令所はリセットされます。学習のレベル・定着・設計図・コインの財布・今の記録は残ります。今の設備と収益はなくなり、使ったコインは戻りません。</p>
       <button class="btn" data-newisland>別の地方から始める</button>
       <h3>そのほか</h3>
       <label class="row"><input type="checkbox" data-minion ${miniOn() ? 'checked' : ''}><span>小さなグラフを出す<small>上の帯の下に、直近24時間の需要と電源の出力・予備力の残り（押すと需給）</small></span></label>
@@ -690,7 +690,7 @@ function modeHtml(g) {
   const other = DEV.on ? true : !!A.S.gridOther;
   return `<h3>モード</h3>
     <div class="gseg gmodeseg">${btn('history')}${btn('free')}</div>
-    <p class="small">${m === 'history' ? '史実モード：日本の電気の歴史をたどるミッションがある（一覧の「ミッション」）。' : '自由モード：ミッションはなく、開いた設備をどこに・どうつないでもよい。'}時代・学習で開く設備・コインの財布は両方で共通。${DEV.on ? '開発者の系統のモードを切り替える（系統はそのまま）。' : other ? '切り替えると、今の系統を保存してから、もう一方の系統を開く（開いていない側は進まない）。' : '自由モードは、まだ始めていない（史実モードの系統はそのまま残る）。'}</p>`;
+    <p class="small">${m === 'history' ? '史実モード：日本の電気の歴史をたどるミッションがある（一覧の「ミッション」）。' : '自由モード：ミッションはなく、開いた設備をどこに・どうつないでもよい。'}学習のレベル・定着・設計図・コインの財布は両方で共通。時代・技術の研究・性能の上乗せ・研究所・指令所は系統ごと。${DEV.on ? '開発者の系統のモードを切り替える（系統はそのまま）。' : other ? '切り替えると、今の系統を保存してから、もう一方の系統を開く（開いていない側は進まない）。' : '自由モードは、まだ始めていない（史実モードの系統はそのまま残る）。'}</p>`;
 }
 async function switchMode(mode) {
   const { S } = A;
@@ -727,7 +727,7 @@ function freeStartDialog() {
     `<h2>自由モードを始める</h2>
     ${pic('island', 'wide')}
     <p>自由モードを新しく始める。史実モードの系統はそのまま残る（いつでも経営のパネルから戻れる）。</p>
-    <p class="small">時代（レベル）・学習で開いた設備・設計図・性能の上乗せ・コインの財布は共通。ミッションはない。建てられるのは、今までどおり学習で開いたものだけ。始める町を選ぶ：</p>
+    <p class="small">学習のレベル・定着・設計図・コインの財布は共通。時代（明治前期から）・技術の研究・性能の上乗せ・研究所・指令所は系統ごと。ミッションはない。建てられるのは、今までどおり学習と研究で開いたものだけ。始める町を選ぶ：</p>
     ${startButtons('data-fstart')}`,
     ({ onAll, close }) =>
       onAll('[data-fstart]', 'click', async (e) => {
@@ -736,7 +736,6 @@ function freeStartDialog() {
         const start = e.currentTarget.dataset.fstart; // await の前に読む（await のあとは currentTarget が null）
         await save();
         Dv.swapMode(S, 'free', () => Gm.newJapan((now % 2147483647) | 0, now, start, { mode: 'free', perfMax: Gm.maxPerf(S.grid?.perfMax) }));
-        S.grid.era = learningReal().era; // 今のレベルの時代から（「時代が進んだ」は出さない）
         close();
         await openMode();
         band(`自由モードを始めた（日本列島の${J.startOf(start)?.label || ''}から）`);
@@ -753,7 +752,7 @@ function islandDialog() {
   sheet(
     `<h2>別の地方から始める</h2>
     ${pic('island', 'wide')}
-    <p class="small">日本列島の、始める町を選びます。明治の小さな発電所から、時代とともに建てられる範囲が広がります。時代（レベル）・設計図・性能の上乗せは引き継ぎます。</p>
+    <p class="small">日本列島の、始める町を選びます。明治前期の小さな発電所から、時代とともに建てられる範囲が広がります。時代も明治前期からになり、技術の研究・性能の上乗せ・研究所・指令所はリセットされます。学習のレベル・定着・設計図・コインの財布・記録は残ります。</p>
     <p class="warn small">いまの${Gm.isJapan(G()) ? '系統' : '島'}の設備と収益はなくなります（記録は残ります。使ったコインは戻りません）。</p>
     ${!DEV.on && A.S.gridOther ? `<p class="small">やり直すのは${Gm.MODES[Gm.modeOf(G())].name}の系統だけです（もう一方のモードの系統は変わりません）。</p>` : ''}
     ${startButtons('data-start')}`,
@@ -762,7 +761,6 @@ function islandDialog() {
         const now = Date.now();
         store.setGrid(Gm.newIsland(G(), 'japan', now, (now % 2147483647) | 0, e.currentTarget.dataset.start));
         U.lcCache = null;
-        G().era = learningNow().era;
         U.summary = null;
         U.B = null;
         U.sel = null;
@@ -771,7 +769,7 @@ function islandDialog() {
         close();
         screen(null);
         act('island', { terrain: 'japan', start: G().start });
-        overlay('island', '別の地方から始めた', `${Gm.placeName(G())}。明治の小さな発電所から、もう一度。時代・設計図・性能の上乗せは引き継いだ。`, [392, 523.3, 659.3]);
+        overlay('island', '別の地方から始めた', `${Gm.placeName(G())}。明治前期の小さな発電所から、もう一度。学習のレベル・定着・設計図・コインの財布は残した。`, [392, 523.3, 659.3]);
       }),
   );
 }
