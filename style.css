@@ -994,6 +994,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmap .gasset.k-sub { --gi: var(--gline); }
 .gmap .gasset.k-conv { --gi: #2f7a5f; }
 .gmap .gasset.k-fc { --gi: #7c52b8; }
+.gmap .gasset.k-lab { --gi: #0b7a8f; }
 .gmap .gasset.s-stop { --gi: var(--gidleplant); }
 .gmap .gasset.s-work { --gi: var(--muted); }
 .gmap .gasset.s-down { --gi: var(--ng); }
@@ -1590,6 +1591,7 @@ details.imp-row > summary { cursor: pointer; }
 .gmap .gfcflow.help text { fill: var(--gwarn); }
 @media (prefers-color-scheme: dark) {
   .gmap .gasset.k-fc { --gi: #b58ef0; }
+  .gmap .gasset.k-lab { --gi: #5ecad8; }
   .gmap .gfcbody, .gterfc .gfcbody, .gmap .gfcar, .gterfc .gfcar, .gmap .gdotc.f { stroke: #b58ef0; }
   .gmap .gdotc.f.has { fill: #b58ef0; }
   .gmap .gfcflow rect { stroke: #b58ef0; }

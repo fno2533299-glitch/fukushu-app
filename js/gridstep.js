@@ -18,7 +18,7 @@ import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_R
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { expireMachAsks } from './gridconsult.js';
-import { tryAdvanceEra } from './gridtech.js';
+import { labName, tryAdvanceEra } from './gridtech.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -79,6 +79,7 @@ export function step(G, lc) {
   for (const c of G.convs || []) if (!c.done && c.readyAt <= t) (c.done = true), note(G, `${nodeOf(G, c.town).name}の${CONVS[c.type].short}（${fmtKw(c.kw)}）が使えるようになった`);
   for (const f of G.fcs || []) if (!f.done && f.readyAt <= t) (f.done = true), note(G, `${nodeOf(G, f.site).name}の${FCS[f.type].short}（${fmtKw(f.kw)}）が使えるようになった`);
   for (const h of G.hvdcs || []) if (!h.done && h.readyAt <= t) (h.done = true), note(G, `${hvdcName(G, h)}（${fmtKw(h.kw)}）が開通した`);
+  for (const lb of G.labs || []) if (!lb.done && lb.readyAt <= t) (lb.done = true), note(G, `${nodeOf(G, lb.site).name}の${labName(G.era)}が完成した（研究の枠 +1）`);
   for (const l of G.lines) if (!l.done && l.readyAt <= t) (l.done = true), note(G, `${lineName(G, l)}が開通した`);
   finishCircuits(G, t);
   finishUpgradeLines(G, t);

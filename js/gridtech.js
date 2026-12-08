@@ -3,9 +3,9 @@
 // 注意：循環読み込みになるため、下の import の値はこのファイルのトップレベルでは読まず、関数の中だけで使う
 
 import * as J from './gridjapan.js';
-import { CONVS, ERAS, FCS, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, PLANTS, roundYen, SUB_OPTS, yearOf } from './griddata.js';
+import { buildPrice, closedWhy, CONVS, ERAS, FCS, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, nodeOf, nodeOpen, PLANTS, roundYen, SUB_OPTS, townActive, yearOf } from './griddata.js';
 import { addReport, newMissions, note } from './gridevents.js';
-import { canSpend, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
+import { canSpend, eraStatus, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
 import { CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
 import { openedAreas } from './gridstep.js';
 
@@ -302,8 +302,31 @@ export const techFor = (query) => {
   return TECHS.find((t) => t.opens.some((o) => matchOpen(o, query))) || null;
 };
 
-// ---- 研究の枠と研究所の定数（Step 4 で建設・地図アイコンを追加） ----
-export const LAB = { era: 2, max: 3, cost: 3000, build: 120, maint: 0.002 };
+// ---- 研究の枠と研究所（1.25.0：基本 1枠＋研究所 1つにつき +1、最大 4枠） ----
+// 名前・値段・工期はゲームの値（史実の年は未確認）
+export const LAB = { name: '研究所', era: 2, max: 3, cost: 10000, build: 120 };
+export const labName = (era) => ((era || 1) >= 5 ? '技術研究所' : '電気試験所');
+
+export function quoteLab(G, lc, { site }) {
+  const n = nodeOf(G, site);
+  if (!n?.town) return { ok: false, why: '研究所は町に建てる' };
+  if (!nodeOpen(G, site) || !townActive(G, n)) return { ok: false, why: closedWhy(G, n), closed: true };
+  const st = eraStatus(G, LAB.era, 0, lc);
+  if (st === 'no' || (G?.era || 1) < LAB.era) return { ok: false, era: true, why: 'まだ先の時代の設備（明治後期から）' };
+  if ((G?.labs || []).length >= LAB.max) return { ok: false, max: true, why: `研究所は系統に ${LAB.max} つまで` };
+  if ((G?.labs || []).some((l) => l.site === site)) return { ok: false, why: `${n.name}にはもう${labName(G?.era)}がある` };
+  const pr = buildPrice(LAB.cost, LAB.era, lc, null);
+  return { ok: true, ...pr, base: LAB.cost, hours: LAB.build, proto: false, site };
+}
+
+export function buildLab(G, lc, spec) {
+  const q = quoteLab(G, lc, spec);
+  if (!q.ok) return q;
+  const lab = { id: `LB${G.nextId++}`, site: spec.site, cost: q.base, builtAt: G.t, readyAt: G.t + q.hours, done: false };
+  (G.labs ||= []).push(lab);
+  if (G.yr) G.yr.built = (G.yr.built || 0) + 1;
+  return { ...q, lab };
+}
 
 export function rdDoingList(G) {
   const d = G?.rd?.doing;

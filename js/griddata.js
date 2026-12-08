@@ -303,7 +303,7 @@ export function buildPrice(base, equipEra, lc = null, discKey = null) {
 }
 export function dailyMaint(G, maint = G.maint) {
   // 1.15.0 指令所とマイクロ波の回線を足し、指令所の段 2 でつながった水力を −30%（ctrlMaintBase）
-  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].reduce((a, x) => a + (x.cost || 0), 0) + ctrlMaintBase(G);
+  const assets = [...G.plants, ...G.lines, ...G.subs, ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || []), ...(G.labs || [])].reduce((a, x) => a + (x.cost || 0), 0) + ctrlMaintBase(G);
   return yenValue(assets) * MAINT_RATE * (maint === 'defer' ? 0.5 : 1);
 }
 export const repairCost = (x) => yenValue(x?.cost || 0) * REPAIR_RATE;

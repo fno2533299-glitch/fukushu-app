@@ -40,8 +40,9 @@ const TYPE_ICON = {
   line: '<path d="M8 21l3-17h2l3 17M9.6 10h4.8M8.8 15h6.4M4 6.5c4 1.8 12 1.8 16 0"/>',
   cap: '<path d="M3 12h7M14 12h7M10 5v14M14 5v14"/>',
   micro: '<path d="M12 21V11M8 21h8M7 9a5 5 0 0 1 10 0M4.5 6.5a8.5 8.5 0 0 1 15 0"/><circle cx="12" cy="10" r="1.5"/>', // 1.15.0 マイクロ波
+  lab: '<rect x="5" y="10" width="14" height="10" rx="1"/><path d="M12 10V3M9 6l3-3 3 3M9 14h2M13 14h2"/>',
 };
-const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
+const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'lab' ? TYPE_ICON.lab : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
 // 地図の座標 → メニューの層（.gmid）の中の座標。地図は動かないので getScreenCTM を1回見るだけ
 function toBox(x, y) {
   const svg = document.querySelector('[data-top]');
@@ -190,7 +191,7 @@ function branchAct(b) {
 }
 // まだ建てられない種類：理由と「この単元を解く」
 function whySheet(kind, key, st) {
-  const name = kind === 'plant' ? Gm.PLANTS[key].name : kind === 'line' ? Gm.LINES[key].name : kind === 'conv' ? Gm.CONVS[key].name : kind === 'fc' ? Gm.FCS[key].name : kind === 'hvdc' ? Gm.HVDC.name : kind === 'ctrl' ? Gm.CTRL.name : kind === 'link' ? Gm.MICRO.name : '変圧器（変電所）';
+  const name = kind === 'plant' ? Gm.PLANTS[key].name : kind === 'line' ? Gm.LINES[key].name : kind === 'conv' ? Gm.CONVS[key].name : kind === 'fc' ? Gm.FCS[key].name : kind === 'hvdc' ? Gm.HVDC.name : kind === 'ctrl' ? Gm.CTRL.name : kind === 'link' ? Gm.MICRO.name : kind === 'lab' ? Gm.labName(G()?.era || 1) : '変圧器（変電所）';
   sheet(`<h2>${A.esc(name)}は、まだ建てられません</h2>${whyHtml(st)}`, ({ onAll }) => onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo)));
 }
 // 回線の増設：費用を見せてから（押してすぐコインを使わない）
@@ -414,8 +415,10 @@ export function buildPanel(g, lc) {
   // 1.15.0 給電指令所と保安通信（マイクロ波）。電力線搬送は線の対策（線の「対策を足す」）
   const ctrlPr = Gm.buildPrice(Gm.CTRL.cost, Gm.CTRL.era, lc, null);
   const microPr = Gm.buildPrice(Gm.MICRO.term, Gm.MICRO.era, lc, 'micro');
+  const labPr = Gm.buildPrice(Gm.LAB.cost, Gm.LAB.era, lc, null);
   const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('sub', 'mini'))
     + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('sub', 'mini'));
+  const labsHtml = item('lab', 'lab', Gm.labName(g.era), `同時に研究できる枠 +1（いま ${(g.labs || []).length}／${Gm.LAB.max}つ・最大4枠） ・ ${priceStr(labPr)}`, pic('sub', 'mini'));
   const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
   return {
     title: '建設',
@@ -424,7 +427,8 @@ export function buildPanel(g, lc) {
       ${U.buildFor?.site ? '' : `<h3>線（電圧の階級）</h3>${lines}`}
       ${U.buildFor || from ? '' : `<h3>変圧器</h3>${subs}<h3>電鉄用の変換所</h3>${convs}`}
       ${U.buildFor?.from ? '' : `<h3>周波数変換所（FC）</h3>${fcs}`}
-      ${U.buildFor ? '' : `<h3>給電指令所と保安通信</h3>${ctrls}<p class="small">電力線搬送は、66 kV 以上の交流の線の「対策を足す」で付ける。</p>`}`,
+      ${U.buildFor ? '' : `<h3>給電指令所と保安通信</h3>${ctrls}<p class="small">電力線搬送は、66 kV 以上の交流の線の「対策を足す」で付ける。</p>`}
+      ${U.buildFor?.from ? '' : `<h3>研究所</h3>${labsHtml}`}`,
     bind: ({ onAll }) =>
       onAll('[data-bitem]', 'click', (e) => {
         const [kind, key] = e.currentTarget.dataset.bitem.split(':');
@@ -480,6 +484,7 @@ export function enterBuild(kind, key, preset = null, forcePreset = false) {
   else if (kind === 'conv') U.B = { kind: 'conv', type: key, town: null, kw: Gm.CONV_SIZES[0] };
   else if (kind === 'fc') U.B = { kind: 'fc', type: key, site: null, kw: Gm.FC_SIZES[0] };
   else if (kind === 'ctrl') U.B = { kind: 'ctrl', town: null }; // 1.15.0
+  else if (kind === 'lab') U.B = { kind: 'lab', site: null }; // 1.25.0 研究所
   else if (kind === 'link') U.B = { kind: 'link', from: null, to: null };
   else U.B = { kind: 'sub', town: null, mva: Gm.SUB_SIZES[0], opts: {} };
   U.buildFor = null;
@@ -558,6 +563,9 @@ export function candidates(g, lc) {
   } else if (U.B.kind === 'ctrl') {
     for (const n of nodes) if (n.town && Gm.quoteCtrl(g, lc, { town: n.id }).ok) m.set(n.id, 'can');
     if (U.B.town) m.set(U.B.town, 'sel');
+  } else if (U.B.kind === 'lab') {
+    for (const n of nodes) if (n.town && Gm.quoteLab(g, lc, { site: n.id }).ok) m.set(n.id, 'can');
+    if (U.B.site) m.set(U.B.site, 'sel');
   } else if (U.B.kind === 'link') {
     // 始点：開いている地点ならどこでも（相手は 300 km 以内のどこか）。終点：見積もりが通る地点
     if (!U.B.from) {
@@ -585,7 +593,7 @@ export function pick(id) {
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
     if (!U.B.from) U.B.from = id;
     else U.B.to = id;
-  } else if (U.B.kind === 'fc') U.B.site = id;
+  } else if (U.B.kind === 'fc' || U.B.kind === 'lab') U.B.site = id;
   else U.B.town = id;
 }
 export function buildTap(id) {
@@ -613,9 +621,9 @@ function refreshBuild() {
 function buildBarHtml(g) {
   if (!U.B) return '';
   const lc = learningNow();
-  const name = U.B.kind === 'plant' ? Gm.PLANTS[U.B.type].name : U.B.kind === 'line' ? Gm.LINES[U.B.lk].name : U.B.kind === 'hvdc' ? Gm.HVDC.name : U.B.kind === 'conv' ? Gm.CONVS[U.B.type].name : U.B.kind === 'fc' ? Gm.FCS[U.B.type].name : U.B.kind === 'ctrl' ? Gm.CTRL.name : U.B.kind === 'link' ? Gm.MICRO.name : '変圧器';
+  const name = U.B.kind === 'plant' ? Gm.PLANTS[U.B.type].name : U.B.kind === 'line' ? Gm.LINES[U.B.lk].name : U.B.kind === 'hvdc' ? Gm.HVDC.name : U.B.kind === 'conv' ? Gm.CONVS[U.B.type].name : U.B.kind === 'fc' ? Gm.FCS[U.B.type].name : U.B.kind === 'ctrl' ? Gm.CTRL.name : U.B.kind === 'lab' ? Gm.labName(g.era) : U.B.kind === 'link' ? Gm.MICRO.name : '変圧器';
   const linePair = U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link';
-  const what = U.B.kind === 'plant' ? `${name}：建てる場所を押す` : U.B.kind === 'sub' ? '変圧器：置く町を押す' : U.B.kind === 'ctrl' ? `${name}：建てる町を押す（動いている変圧器のある町）` : U.B.kind === 'conv' ? `${name}：置く町を押す（変圧器がある町）` : U.B.kind === 'fc' ? `${name}：建てる場所を押す${Gm.modeOf(g) === 'history' ? '（佐久間・新信濃）' : ''}` : !U.B.from ? `${name}：始点を押す${U.B.kind === 'hvdc' && Gm.modeOf(g) === 'history' ? '（函館・上北）' : ''}` : `${name}：終点を押す（始点 ${Gm.nodeOf(g, U.B.from).name}）`;
+  const what = U.B.kind === 'plant' ? `${name}：建てる場所を押す` : U.B.kind === 'sub' ? '変圧器：置く町を押す' : U.B.kind === 'ctrl' ? `${name}：建てる町を押す（動いている変圧器のある町）` : U.B.kind === 'lab' ? `${name}：建てる町を押す（同時研究の枠 +1）` : U.B.kind === 'conv' ? `${name}：置く町を押す（変圧器がある町）` : U.B.kind === 'fc' ? `${name}：建てる場所を押す${Gm.modeOf(g) === 'history' ? '（佐久間・新信濃）' : ''}` : !U.B.from ? `${name}：始点を押す${U.B.kind === 'hvdc' && Gm.modeOf(g) === 'history' ? '（函館・上北）' : ''}` : `${name}：終点を押す（始点 ${Gm.nodeOf(g, U.B.from).name}）`;
   // 1.6.0：候補の数と、画面の外にある数（拡大していると見えない候補があるので）
   const cand = [...candidates(g, lc)].filter(([, v]) => v === 'can').map(([id]) => Gm.nodeOf(g, id));
   const off = cand.filter((n) => {
@@ -859,6 +867,13 @@ export function renderBuildCardInto(sb) {
   } else if (U.B.kind === 'ctrl' || U.B.kind === 'link') {
     // 1.15.0 給電指令所・マイクロ波の回線（gridctrlui.js）
     ({ q, title, price, notes, perf, what, doBuild } = (U.B.kind === 'ctrl' ? Cu.ctrlBuildCard : Cu.linkBuildCard)(g, lc, { costRowHtml }));
+  } else if (U.B.kind === 'lab') {
+    q = Gm.quoteLab(g, lc, { site: U.B.site });
+    title = `${A.esc(Gm.nodeOf(g, U.B.site).name)}に<br>${Gm.labName(g.era)}`;
+    price = q.ok ? costRowHtml(q) : whyHtml(q);
+    perf = `<p class="small">同時に研究できる枠が 1 つ増える（いまの研究枠：${Gm.researchSlots(g)}枠・研究所 ${(g.labs || []).length}／${Gm.LAB.max}）。完成すると技術の研究・性能の上乗せ・指令所の段を並行して進められる。</p>`;
+    what = `${Gm.labName(g.era)}（${Gm.nodeOf(g, U.B.site).name}）`;
+    doBuild = () => Gm.buildLab(g, lc, { site: U.B.site });
   } else {
     U.B.opts ||= {};
     const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(g, Gm.subSizeEra(m), 0, lc) !== 'no');
@@ -976,6 +991,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'fc') act('buildFc', r.fc), mark(r.fc.site, 'work');
   else if (kind === 'hvdc') act('buildHvdc', r.hvdc), mark(r.hvdc.id, 'work');
   else if (kind === 'ctrl') act('buildCtrl', r.ctrl), mark(r.ctrl.site, 'work'); // 1.15.0
+  else if (kind === 'lab') act('buildLab', r.lab), mark(r.lab.site, 'work'); // 1.25.0 研究所
   else if (kind === 'link') act('buildLink', r.link), mark(r.link.a, 'work');
   else if (kind === 'dualHz') act('dualHz', r), mark(r.plant.site, 'work');
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');

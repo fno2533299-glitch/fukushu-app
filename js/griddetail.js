@@ -209,6 +209,7 @@ export function nodePanel(g, lc, id) {
   const convs = (g.convs || []).filter((x) => x.town === id);
   const fcs = (g.fcs || []).filter((x) => x.site === id);
   const hvdcs = (g.hvdcs || []).filter((h) => h.a === id || h.b === id);
+  const labs = (g.labs || []).filter((l) => l.site === id);
   const loads = g.loads.filter((l) => l.town === id);
   const st = g.last?.towns[id];
   const why = g.last?.why?.[id];
@@ -362,8 +363,9 @@ export function nodePanel(g, lc, id) {
     : '';
   const splitRows = Gm.isSplitSite(g, id) ? splitLinesHtml(g, id) : '';
   const hzRows = hzConvHtml(g, lc, id);
-  const facilSum = [plants.length ? `発電所 ${plants.length}` : '', subs.length ? `変電所 ${subs.length}` : '', convs.length ? `変換所 ${convs.length}` : '', fcs.length ? `FC ${fcs.length}` : '', hvdcs.length ? `直流 ${hvdcs.length}` : ''].filter(Boolean).join('・') || 'なし';
-  h += dSec('facil', '設備', facilSum, `<h3>発電所</h3>${plantRows}${subRows}${fcRows}${hvdcRows}${Cu.nodeCtrlRows(g, id)}${splitRows}${hzRows}`);
+  const labRows = labs.length ? `<h3>研究所</h3>${labs.map((l) => `<p class="small"><b>${Gm.labName(g.era)}</b>（${l.readyAt > t ? `工事中・あと ${Mn.hoursText(l.readyAt - t)}` : '稼働中・研究の枠 +1'}）</p>`).join('')}` : '';
+  const facilSum = [plants.length ? `発電所 ${plants.length}` : '', subs.length ? `変電所 ${subs.length}` : '', convs.length ? `変換所 ${convs.length}` : '', fcs.length ? `FC ${fcs.length}` : '', hvdcs.length ? `直流 ${hvdcs.length}` : '', labs.length ? `研究所 ${labs.length}` : ''].filter(Boolean).join('・') || 'なし';
+  h += dSec('facil', '設備', facilSum, `<h3>発電所</h3>${plantRows}${subRows}${fcRows}${hvdcRows}${labRows}${Cu.nodeCtrlRows(g, id)}${splitRows}${hzRows}`);
 
   // 畳める見出し：需要・投資・記念の建物（町のみ）
   if (n.town) {

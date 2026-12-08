@@ -831,7 +831,7 @@ export function removeAsset(G, kind, id) {
     G.yen += back;
     return back;
   }
-  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [], hvdc: G.hvdcs || [], link: G.links || [] }[kind];
+  const list = { plant: G.plants, line: G.lines, sub: G.subs, conv: G.convs || [], fc: G.fcs || [], hvdc: G.hvdcs || [], link: G.links || [], lab: G.labs || [] }[kind];
   const i = list.findIndex((x) => x.id === id);
   if (i < 0) return 0;
   const [x] = list.splice(i, 1);

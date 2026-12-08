@@ -22,6 +22,11 @@ export function typeStatus(lc, kind, key, g = null) {
     if (kind === 'ctrl' && g?.ctrl) return { ok: false, why: `指令所は系統に 1 か所（もう${Gm.ctrlName(g)}がある）`, one: true };
     return { ok: true, proto: false };
   }
+  if (kind === 'lab') {
+    if ((g?.era ?? lc.era) < Gm.LAB.era) return { ok: false, era: true, why: `まだ先の時代の設備（${eraName(Gm.LAB.era)}から）` };
+    if ((g?.labs || []).length >= Gm.LAB.max) return { ok: false, max: true, why: `研究所は系統に ${Gm.LAB.max} つまで` };
+    return { ok: true, proto: false };
+  }
   const D = kind === 'plant' ? Gm.PLANTS[key] : kind === 'line' ? Gm.LINES[key] : kind === 'conv' ? Gm.CONVS[key] : kind === 'fc' ? Gm.FCS[key] : kind === 'hvdc' ? Gm.HVDC : Gm.TR;
   const level = kind === 'line' ? D.level || 0 : 0;
   const st = Gm.eraStatus(g || lc, D.era, level, lc);
@@ -41,7 +46,7 @@ export function typeStatus(lc, kind, key, g = null) {
 
 // ---- 地点のメニューの項目 ----
 // メニューに出す短い名前（丸いボタンの横の文字）
-export const SHORT = { dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
+export const SHORT = { dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
 // その地点で建てられる種類（時代が先すぎるものは出さない。学習の条件を満たさないものは灰色 ok: false）
 export function buildChoices(g, lc, id) {
   const n = Gm.nodeOf(g, id);
@@ -75,6 +80,9 @@ export function buildChoices(g, lc, id) {
     // 1.15.0 給電指令所（系統に 1 か所。動いている変圧器のある町）
     const kst = typeStatus(lc, 'ctrl', 'ctrl', g);
     if (!kst.era && !g.ctrl) out.push({ kind: 'ctrl', key: 'ctrl', name: '給電指令所', st: kst.ok ? (Gm.quoteCtrl(g, lc, { town: id }).ok ? kst : { ok: false, why: Gm.quoteCtrl(g, lc, { town: id }).why }) : kst });
+    // 1.25.0 研究所（系統に 3 つまで。明治後期から）
+    const lst = typeStatus(lc, 'lab', 'lab', g);
+    if (!lst.era) out.push({ kind: 'lab', key: 'lab', name: Gm.labName(g?.era || 1), st: lst.ok ? (Gm.quoteLab(g, lc, { site: id }).ok ? lst : { ok: false, why: Gm.quoteLab(g, lc, { site: id }).why }) : lst });
   }
   return out;
 }
@@ -106,6 +114,7 @@ export function removables(g, id) {
     ...(g.fcs || []).filter((f) => f.site === id).map((f) => ({ kind: 'fc', id: f.id, name: `${Gm.FCS[f.type].short} ${Gm.fmtKw(f.kw)}` })),
     ...(g.hvdcs || []).filter((h) => h.a === id || h.b === id).map((h) => ({ kind: 'hvdc', id: h.id, name: `${Gm.hvdcName(g, h)} ${Gm.fmtKw(h.kw)}` })),
     ...(g.ctrl?.site === id ? [{ kind: 'ctrl', id: g.ctrl.id, name: '給電指令所' }] : []),
+    ...(g.labs || []).filter((l) => l.site === id).map((l) => ({ kind: 'lab', id: l.id, name: Gm.labName(g?.era || 1) })),
     ...(g.links || []).filter((k) => k.a === id || k.b === id).map((k) => ({ kind: 'link', id: k.id, name: `${Gm.linkName(g, k)}` })),
   ];
 }
@@ -332,12 +341,16 @@ export function actText(g, kind, x = {}) {
       return `${nodeName(g, x.plant.site)}の${plantText(x.plant)}で両サイクルの追加工事を始めた（完成まであと${hoursText(x.hours)}）`;
     case 'buildCtrl': // 1.15.0 給電指令所・マイクロ波・段の改造
       return `${nodeName(g, x.site)}に給電指令所の建設を始めた（完成まであと${hoursText(x.readyAt - g.t)}）`;
+    case 'buildLab':
+      return `${nodeName(g, x.site)}に${Gm.labName(g.era)}の建設を始めた（完成まであと${hoursText(x.readyAt - g.t)}）`;
     case 'buildLink':
       return `${Gm.linkName(g, x)}（${Math.round(x.km)} km・無人中継所 ${x.relays}か所）の建設を始めた（開通まであと${hoursText(x.readyAt - g.t)}）`;
     case 'ctrlStage':
       return `指令所を段 ${x.stage}「${Gm.CTRL_STAGES[x.stage].name}」に改造し始めた（${x.days}日・${yenText(x.cost)}）`;
     case 'doneCtrl':
       return `${nodeName(g, x.site)}の給電指令所が完成した`;
+    case 'doneLab':
+      return `${nodeName(g, x.site)}の${Gm.labName(g.era)}が完成した（研究の枠 +1）`;
     case 'doneLink':
       return `${Gm.linkName(g, x)}が開通した`;
     case 'doneCtrlStage':
@@ -436,7 +449,7 @@ export function actText(g, kind, x = {}) {
 // 工事中の設備の id の集まり
 export function underWork(g) {
   const s = new Set();
-  for (const x of [...g.plants, ...g.lines, ...g.subs, ...(g.convs || []), ...(g.fcs || []), ...(g.hvdcs || [])]) if (x.readyAt > g.t) s.add(x.id);
+  for (const x of [...g.plants, ...g.lines, ...g.subs, ...(g.convs || []), ...(g.fcs || []), ...(g.hvdcs || []), ...(g.labs || [])]) if (x.readyAt > g.t) s.add(x.id);
   for (const p of g.plants) if (p.dualHzAt > g.t) s.add(`dual:${p.id}`);
   for (const l of g.lines) {
     for (const [o, at] of Object.entries(l.optAt || {})) if (at > g.t) s.add(`${l.id}#${o}`); // 1.6.1 後付けの対策の工事
@@ -475,13 +488,14 @@ export function finished(g, before) {
   // 1.10.0 周波数をそろえる工事：終わった工事（hzWork から消えたもの）。中身は最後に終わった工事（g.hzConvLast）
   for (const k of before) if (k.startsWith('hz:') && !(g.hzWork || []).some((w) => `hz:${w.id}` === k) && g.hzConvLast) out.push({ kind: 'hz', x: g.hzConvLast });
   add('link', g.links || []); // 1.15.0
+  add('lab', g.labs || []); // 1.25.0
   if (g.ctrl && before.has(g.ctrl.id) && g.ctrl.readyAt <= g.t) out.push({ kind: 'ctrl', x: g.ctrl });
   for (const k of before) if (k.startsWith('ctrlst:') && g.ctrl && (g.ctrl.stage || 0) >= Number(k.slice(7))) out.push({ kind: 'ctrlStage', x: { stage: Number(k.slice(7)) } });
   for (const k of before) if (k.startsWith('tech:') && g.tech?.[k.slice(5)]) { const t = Gm.techOf(k.slice(5)); if (t) out.push({ kind: 'doneTech', x: t }); }
   for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', doneTech: 'doneTech' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', lab: 'doneLab', doneTech: 'doneTech' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {
@@ -532,6 +546,7 @@ export function buildWhyNot(g, lc, B, id) {
     return Gm.quoteFc(g, lc, { type: B.type, kw: Gm.FC_SIZES[0], site: id }).why || 'ここには建てられません';
   }
   if (B.kind === 'ctrl') return Gm.quoteCtrl(g, lc, { town: id }).why || 'ここには建てられません';
+  if (B.kind === 'lab') return Gm.quoteLab(g, lc, { site: id }).why || 'ここには建てられません';
   if (B.kind === 'link') {
     if (!B.from) return typeStatus(lc, 'link', 'micro', g).why || `${n.name}から結べる相手がありません`;
     return Gm.quoteLink(g, lc, { a: B.from, b: id }).why || 'こことは結べません';
@@ -546,7 +561,7 @@ export function buildBarInfo(g, lc, B, candCount, visibleIds = []) {
   const fit = (n) => {
     if (!n) return false;
     if (B.kind === 'plant') return Gm.siteAllows(g, B.type, n.id);
-    if (B.kind === 'sub' || B.kind === 'conv' || B.kind === 'ctrl') return !!n.town;
+    if (B.kind === 'sub' || B.kind === 'conv' || B.kind === 'ctrl' || B.kind === 'lab') return !!n.town;
     if (B.kind === 'fc' || B.kind === 'hvdc') return !!(n.town || n.fc);
     if (B.kind === 'line') return Gm.LINES[B.lk]?.dc ? !!n.town : true;
     return true;

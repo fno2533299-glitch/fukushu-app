@@ -793,6 +793,7 @@ export function rebuildDialog() {
     ...(g.convs || []).map((x) => ['conv', x.id, `${Gm.nodeOf(g, x.town).name}の${Gm.CONVS[x.type].short} ${kw(x.kw)}`, Gm.removeBack(x), '']),
     ...(g.fcs || []).map((x) => ['fc', x.id, `${Gm.nodeOf(g, x.site).name}の${Gm.FCS[x.type].short} ${kw(x.kw)}`, Gm.removeBack(x), '']),
     ...(g.hvdcs || []).map((x) => ['hvdc', x.id, `${Gm.hvdcName(g, x)} ${kw(x.kw)}`, Gm.removeBack(x), '']),
+    ...(g.labs || []).map((x) => ['lab', x.id, `${Gm.nodeOf(g, x.site).name}の${Gm.labName(g.era)}`, Gm.removeBack(x), '']),
   ];
   const forecastHtml =
     fc.summary.rev > 0 || fc.summary.expense > 0
