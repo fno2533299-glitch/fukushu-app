@@ -227,10 +227,10 @@ export function managePanel(g, lc) {
   const ep = Gm.eraProgress(g, lc);
   const nextChipVal = ep.isLast
     ? '最後の時代'
-    : ep.lvOk && ep.techOk
+    : ep.canAdvance
       ? '次の時代へ進める'
-      : `Lv ${ep.lv}／${ep.nextLv}・技術 ${ep.done}／${ep.total}`;
-  const nextChipCls = !ep.isLast && ep.lvOk && ep.techOk ? 'ok' : '';
+      : `Lv ${ep.level}／${ep.needLevel}・技術 ${ep.doneIds.length}／${ep.reqIds.length}`;
+  const nextChipCls = ep.canAdvance ? 'ok' : '';
 
   const chips = `<div class="gschips">
     ${chip('残高', g.yen < 0 ? `−${yenShort(-g.yen)}` : yenShort(g.yen), g.yen < 0 ? 'ng' : '')}
@@ -404,7 +404,7 @@ export function managePanel(g, lc) {
   const eras = Gm.ERAS.map((e) => `<span class="era ${e.n < g.era ? 'past' : e.n === g.era ? 'now' : ''}">${e.name} Lv${e.level}${e.n > Gm.MAX_ERA ? '（これから）' : ''}</span>`).join('');
   const nextCondHtml = ep.isLast
     ? '<p class="small">いまは最後の時代です。</p>'
-    : `<p class="small"><b>次の時代（${eraName(ep.nextEra)}）までの条件</b>：レベル <b>Lv ${ep.lv}／${ep.nextLv}</b>${ep.lvOk ? '（達成）' : ''} ・ この時代の技術 <b>${ep.done}／${ep.total}</b>${ep.techOk ? '（達成）' : ''}</p>${ep.rem.length ? `<p class="small muted">残りの技術：${ep.rem.map((id) => A.esc(Gm.techOf(id)?.name || id)).join(' ／ ')}</p>` : ''}`;
+    : `<p class="small"><b>次の時代（${eraName(ep.nextEra)}）までの条件</b>：レベル <b>Lv ${ep.level}／${ep.needLevel}</b>${ep.levelOk ? '（達成）' : ''} ・ この時代の技術 <b>${ep.doneIds.length}／${ep.reqIds.length}</b>${ep.techOk ? '（達成）' : ''}</p>${ep.remainIds.length ? `<p class="small muted">残りの技術：${ep.remainIds.map((id) => A.esc(Gm.techOf(id)?.name || id)).join(' ／ ')}</p>` : ''}`;
   const gateKeys = Object.keys(Gm.GATES);
   const gateCells = gateKeys
     .map((k) => {
