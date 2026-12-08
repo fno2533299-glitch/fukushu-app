@@ -34,6 +34,7 @@ export function defaultOpts() {
     coins: 'unlimited', // unlimited：建てても減らない／limited：開発者モードだけの残高（devCoins）から引く
     devCoins: 0,
     ignoreGates: true, // 学習の条件（gate・設計図）をすべて開く
+    ignoreTechs: true, // 1.25.0 技術の研究を無視（すべて研究済みとして扱う）
     perf: null, // 性能の単元の定着の割合（0〜1）。null＝本番の記録のまま
     level: null, // レベル（null＝本番の記録のまま）
     era: null, // 時代 1〜6（null＝レベルから。1.11.0 で高度成長 6 まで）
@@ -71,6 +72,7 @@ export function devLearning(real, opts) {
     gateM: opts.ignoreGates ? all(Gm.GATES, true) : { ...(real.gateM || all(Gm.GATES, false)) },
     blueprint: opts.ignoreGates ? all(Gm.BLUEPRINTS, true) : { ...real.blueprint },
     perf: opts.perf != null ? all(Gm.PERF, Math.min(1, Math.max(0, opts.perf))) : { ...real.perf },
+    allTechs: opts.ignoreTechs ?? true,
     incidentQs: real.incidentQs,
     ...(real.tables ? { tables: real.tables } : {}),
   });

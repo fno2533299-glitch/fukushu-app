@@ -19,4 +19,6 @@ export const U = {
   inGrid: false, // 系統の画面（事故の問題の画面を含む）を開いている
   yenFx: Mn.yenFxState(), // 1.5.3 / 1.10.1 収益が増えたときの演出の間引き
   liveCv: null, // いま出している canvas（画面を作り直したら、古いほうのメモリを手放す）
+  openSec: { 'mng-money': true, 'mng-rd': true }, // 1.25.0 経営パネルの畳める見出しの開閉
+  focusTech: null,
 };

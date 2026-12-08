@@ -8,7 +8,7 @@ import * as J from './gridjapan.js';
 import { U } from './gridstate.js';
 import {
   A, balance, bindDock, coinText, detailOpen, DEV, dockHtml, drawPanel, G, headPic, kw, learningNow, linePic, live, onGrid, pct, pic, picSrc,
-  picViewer, save, screen, seen, sheetMode, spend, syncSheet, tutOn, yenShort,
+  picViewer, save, screen, seen, setPanel, sheetMode, spend, syncSheet, tutOn, yenShort,
 } from './gridui.js';
 import { act, band, coinFloat, drainAlerts, leaveGrid, mark } from './gridfx.js';
 import { afterMove, at, bboxOf, drawMap, fitView, hazIcon, linePath, openTownView, optIcon, VIEW } from './gridmap.js';
@@ -443,7 +443,17 @@ export function buildPanel(g, lc) {
 export function whyHtml(q) {
   const T = learningNow().tables || Gm.gridTables(null); // 1.7.4：問題データの単元の対応も含めた表
   const units = (q.gates || []).flatMap((k) => T.gate[k]).concat(q.blueprint ? T.blueprint[q.blueprint] : []);
-  return `<p class="warn small">${A.esc(q.why)}</p>${unitButtons(units)}`;
+  const rdBtn = q.tech ? `<p class="gunits"><button class="btn small primary" data-gord="${A.esc(q.tech)}">経営のパネル（研究開発）を開く</button></p>` : '';
+  return `<p class="warn small">${A.esc(q.why)}</p>${rdBtn}${unitButtons(units)}`;
+}
+export function goRd(techId = null) {
+  document.querySelector('.modal.gsheet')?.remove();
+  U.B = null;
+  U.sel = null;
+  U.summary = null;
+  U.openSec['mng-rd'] = true;
+  if (techId) U.focusTech = techId;
+  setPanel('manage');
 }
 export function unitButtons(units) {
   if (DEV.demo) return ''; // デモには問題データがないので「この単元を解く」は出さない
@@ -1003,6 +1013,7 @@ export function sheet(html, bind) {
   const q = (sel) => dlg.querySelector(sel);
   const onAll = (sel, ev, fn) => dlg.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, fn));
   bind?.({ dlg, q, onAll, close });
+  onAll('[data-gord]', 'click', (e) => goRd(e.currentTarget.dataset.gord));
   return dlg;
 }
 export const stateOf = (x, t) => (x.readyAt > t ? `工事中（あと ${Mn.hoursText(x.readyAt - t)}）` : x.downUntil > t ? `修理中（あと ${Mn.hoursText(x.downUntil - t)}）` : null);

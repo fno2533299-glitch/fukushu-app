@@ -15,6 +15,10 @@ export function typeStatus(lc, kind, key, g = null) {
     if ((g?.era ?? lc.era) < D.era) return { ok: false, era: true, why: `まだ先の時代の設備（${eraName(D.era)}から）` };
     const gc = Gm.gateCheck(lc, D.gates);
     if (gc) return gc;
+    if (kind === 'link') {
+      const tc = Gm.techCheck(g, lc, { micro: true }, false);
+      if (tc) return tc;
+    }
     if (kind === 'ctrl' && g?.ctrl) return { ok: false, why: `指令所は系統に 1 か所（もう${Gm.ctrlName(g)}がある）`, one: true };
     return { ok: true, proto: false };
   }
@@ -24,6 +28,10 @@ export function typeStatus(lc, kind, key, g = null) {
   if (st === 'no') return { ok: false, era: true, why: `まだ先の時代の設備（${eraName(D.era)}${level ? `・Lv${level}` : ''}から）` };
   const gc = Gm.gateCheck(lc, D.gates || [], !!D.masteredGate);
   if (gc) return gc;
+  const proto = st === 'proto';
+  const query = kind === 'plant' ? { plant: key } : kind === 'line' ? { line: key } : kind === 'conv' ? { conv: key } : kind === 'fc' ? { fc: key } : null;
+  const tc = query ? Gm.techCheck(g, lc, query, proto) : null;
+  if (tc) return tc;
   if (D.blueprint && !lc.blueprint[D.blueprint]) {
     if (kind === 'line' && key === 'ac500' && lc.blueprint?.line275) return { ok: true, proto: st === 'proto', run275Only: true };
     return { ok: false, why: `設計図「${Gm.BLUEPRINTS[D.blueprint].name}」がない（試験レベルに正解するか、関係する外部試験で満点の3割以上）`, blueprint: D.blueprint };
@@ -40,23 +48,23 @@ export function buildChoices(g, lc, id) {
   const out = [];
   for (const [k, D] of Object.entries(Gm.PLANTS)) {
     if (!Gm.siteAllows(g, k, id)) continue;
-    const st = typeStatus(lc, 'plant', k);
+    const st = typeStatus(lc, 'plant', k, g);
     if (st.era) continue;
     out.push({ kind: 'plant', key: k, name: SHORT[k] || D.short, st });
   }
   if (Gm.fcSiteAllows(g, id)) {
     for (const [k, D] of Object.entries(Gm.FCS)) {
-      const fst = typeStatus(lc, 'fc', k);
+      const fst = typeStatus(lc, 'fc', k, g);
       if (fst.era) continue;
       out.push({ kind: 'fc', key: k, name: SHORT[k] || D.short, st: fst });
     }
   }
   if (n.town) {
-    const st = typeStatus(lc, 'sub', 'tr');
+    const st = typeStatus(lc, 'sub', 'tr', g);
     if (!st.era) out.push({ kind: 'sub', key: 'tr', name: SHORT.tr, st });
     // 1.10.4 電鉄用の変換所（回転変流機・水銀整流器）：変圧器がある町で、時代が先すぎないもの
     for (const [k, D] of Object.entries(Gm.CONVS)) {
-      const cst = typeStatus(lc, 'conv', k);
+      const cst = typeStatus(lc, 'conv', k, g);
       if (cst.era) continue;
       out.push({ kind: 'conv', key: k, name: SHORT[k] || D.short, st: cst });
     }
@@ -78,11 +86,11 @@ export function lineChoices(g, lc, id) {
   const out = [];
   for (const [k, K] of Object.entries(Gm.LINES)) {
     if (K.dc && !n.town) continue;
-    const st = typeStatus(lc, 'line', k);
+    const st = typeStatus(lc, 'line', k, g);
     if (st.era) continue;
     out.push({ kind: 'line', key: k, name: K.short, st });
   }
-  const hst = typeStatus(lc, 'hvdc', 'hvdc');
+  const hst = typeStatus(lc, 'hvdc', 'hvdc', g);
   if (!hst.era) out.push({ kind: 'hvdc', key: 'hvdc', name: Gm.HVDC.short, st: hst });
   // 1.15.0 マイクロ波の回線（送電線と別。どの 2 地点でも）
   const kst = typeStatus(lc, 'link', 'micro', g);
@@ -334,6 +342,8 @@ export function actText(g, kind, x = {}) {
       return `${Gm.linkName(g, x)}が開通した`;
     case 'doneCtrlStage':
       return `指令所が段 ${x.stage}「${Gm.CTRL_STAGES[x.stage].name}」になった`;
+    case 'doneTech':
+      return `「${x.name}」の研究が終わった（${x.opensText}が使えるようになった）`;
     case 'donePlant':
       return `${nodeName(g, x.site)}の${plantText(x)}が完成した`;
     case 'doneLine':
@@ -439,6 +449,7 @@ export function underWork(g) {
   for (const k of g.links || []) if (k.readyAt > g.t) s.add(k.id); // 1.15.0 マイクロ波の回線
   if (g.ctrl?.readyAt > g.t) s.add(g.ctrl.id); // 1.15.0 給電指令所の建物
   if (g.ctrl?.doing) s.add(`ctrlst:${g.ctrl.doing.stage}`); // 1.15.0 指令所の段の改造
+  for (const d of Gm.rdDoingList(g)) if (d.kind === 'tech') s.add(`tech:${d.id}`); // 1.25.0 技術の研究
   for (const a of g.mach?.asks || []) s.add(`ask:${a.id}`); // 1.18.0 工場の相談（期限切れで帯に出す）
   return s;
 }
@@ -466,10 +477,11 @@ export function finished(g, before) {
   add('link', g.links || []); // 1.15.0
   if (g.ctrl && before.has(g.ctrl.id) && g.ctrl.readyAt <= g.t) out.push({ kind: 'ctrl', x: g.ctrl });
   for (const k of before) if (k.startsWith('ctrlst:') && g.ctrl && (g.ctrl.stage || 0) >= Number(k.slice(7))) out.push({ kind: 'ctrlStage', x: { stage: Number(k.slice(7)) } });
+  for (const k of before) if (k.startsWith('tech:') && g.tech?.[k.slice(5)]) { const t = Gm.techOf(k.slice(5)); if (t) out.push({ kind: 'doneTech', x: t }); }
   for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', doneTech: 'doneTech' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {

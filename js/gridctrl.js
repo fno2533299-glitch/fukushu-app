@@ -6,6 +6,7 @@ import { buildPrice, closedWhy, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeO
 import { evOn, lineCircuits } from './gridnet.js';
 import { addReport, fmtKw, INCIDENTS, note, raise } from './gridevents.js';
 import { canSpend, gateCheck, perfNow, spend, spendBase } from './gridbuild.js';
+import { finishTechRecord, researchSlotsFree, slotFullWhy, syncCtrlTechStage, techCheck, techOf } from './gridtech.js';
 
 // ---- 給電指令所（G.ctrl）。系統に 1 か所、稼働している変圧器のある町に建てる。費用はコイン（ゲームの値：表の値 20,000 → 40,000 コイン）、工期 240 h ----
 export const CTRL = { name: '給電指令所', short: '指令所', era: 3, cost: 20000, build: 240, gates: ['ctrl'] };
@@ -78,6 +79,7 @@ export function quoteCtrlStage(G, lc) {
   if ((G.era || 1) < S.era) return { ok: false, why: `まだ先の時代の段（${S.era === 5 ? '戦後復興' : S.era === 6 ? '高度成長' : '大正'}から）`, era: true, stage: n };
   const gc = gateCheck(lc, S.gates, !!S.master);
   if (gc) return { ...gc, stage: n };
+  if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G), full: true, stage: n };
   const cost = ctrlStageCost(G, n);
   const cs = canSpend(G, cost);
   return cs.ok ? { ok: true, cost, days: S.days, stage: n } : { ...cs, cost, days: S.days, stage: n };
@@ -92,19 +94,24 @@ export function startCtrlStage(G, lc) {
   return q;
 }
 // 建物の完成と段の完成（step の初め。研究開発と同じ所）
-export function ctrlFinish(G, t) {
+export function ctrlFinish(G, t, lc = null) {
   const c = G.ctrl;
   if (!c) return;
   if (!c.done && c.readyAt <= t) {
     c.done = true;
     note(G, `${ctrlName(G)}が完成した`);
     addReport(G, { title: `${ctrlName(G)}が完成した`, what: '段 0（建物だけ）。収益（円）で段 1「給電所」に改造すると、電力線搬送・マイクロ波でつながった設備に効き始める。指令所には非常用の電源があるので、町が停電しても止まらない。', units: CTRL_UNITS, ok: true });
+    syncCtrlTechStage(G);
   }
   const d = c.doing;
   if (!d || t < d.until) return;
   c.stage = Math.max(c.stage || 0, d.stage);
   c.doing = null;
   if (c.stage >= 5 && c.gammaAuto === undefined) c.gammaAuto = true;
+  const tid = `ctrl${c.stage}`;
+  const tObj = techOf(tid);
+  if (tObj) finishTechRecord(G, tObj, { report: false });
+  syncCtrlTechStage(G);
   const S = CTRL_STAGES[c.stage];
   note(G, `指令所が「${S.name}」になった（段 ${c.stage}）`);
   addReport(G, {
@@ -217,6 +224,8 @@ export function quoteLink(G, lc, { a, b }) {
   for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
   const gc = gateCheck(lc, MICRO.gates);
   if (gc) return gc;
+  const tc = techCheck(G, lc, { micro: true }, false);
+  if (tc) return tc;
   if ((G.links || []).some((k) => (k.a === a && k.b === b) || (k.a === b && k.b === a))) return { ok: false, why: 'この 2 地点は、もうマイクロ波で結んである' };
   const km = distKm(G, a, b);
   if (km > MICRO.maxKm) return { ok: false, why: `${Math.round(km)} km。マイクロ波の回線は ${MICRO.maxKm} km まで（中継所をつないで延ばすなら、途中の地点で 2 本に分ける）`, km };

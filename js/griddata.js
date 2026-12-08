@@ -7,6 +7,7 @@ import * as J from './gridjapan.js';
 import { addReport, migrateApps121 } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
 import { ctrlMaintBase } from './gridctrl.js';
+import { migrateTech125 } from './gridtech.js';
 
 // ---- 時間 ----
 export const HOUR_MS = 150000; // ゲームの1時間＝現実の2.5分（1日＝1時間）
@@ -649,6 +650,8 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     plants: [{ id: 'P1', type: 'dcCoal', kw: 25, site: home, cost: 3000, proto: false, builtAt: 0, readyAt: 0, on: false, onAt: null, offAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: true }],
     lines: [], subs: [], convs: [], fcs: [], fcCtrl: {}, townSide: {}, hvdcs: [], hvdcCtrl: {}, // 1.10.4 電鉄用の変換所、1.13.0 FC・分割地点の町の側、1.14.0 直流送電
     ctrl: null, links: [], // 1.15.0 給電指令所・マイクロ波の回線
+    tech: {}, eraTechs: { 1: [] }, labs: [], techRule125: true, // 1.25.0 技術の研究・研究所
+    rd: { lv: {}, doing: [], done: 0, last: {}, lastTech: {} }, // 1.25.0 研究開発（配列）
     lamHist: [], edDays: 0, // 1.15.2 直近24時間の λ 履歴・M32 判定用
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
     mach: { asks: [], models: [], done: 0, byTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
@@ -797,6 +800,7 @@ export function upgrade(G, lc = null) {
   if (!Array.isArray(G.failLog)) G.failLog = [];
   if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
   migrateApps121(G, lc);
+  migrateTech125(G);
   return G;
 }
 // ---- 1.8.0 史実モードと自由モード ----

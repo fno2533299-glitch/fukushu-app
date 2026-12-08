@@ -1,5 +1,11 @@
 // 動く系統の計算（1.25.0）：時代の技術（TECHS）・研究で手に入れる・時代の進み方・研究所（LAB）
 // 表に 1 行足すだけで技術を増やせる。史実の年は 試作/Gemini関係/Claude確認_技術の初出と研究所.md の出典で確かめたものだけ conf: true
+// 注意：循環読み込みになるため、下の import の値はこのファイルのトップレベルでは読まず、関数の中だけで使う
+
+import { CONVS, FCS, GATE_NAMES, HVDC, LINES, PLANTS, roundYen, SUB_OPTS } from './griddata.js';
+import { addReport, note } from './gridevents.js';
+import { canSpend, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
+import { CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
 
 export const TECHS = [
   // ---- 明治後期（era: 2） ----
@@ -293,3 +299,166 @@ export const techFor = (query) => {
   if (!query) return null;
   return TECHS.find((t) => t.opens.some((o) => matchOpen(o, query))) || null;
 };
+
+// ---- 研究の枠と研究所の定数（Step 4 で建設・地図アイコンを追加） ----
+export const LAB = { era: 2, max: 3, cost: 3000, build: 120, maint: 0.002 };
+
+export function rdDoingList(G) {
+  const d = G?.rd?.doing;
+  if (Array.isArray(d)) return d;
+  if (d && typeof d === 'object' && d.key) return [{ kind: 'perf', key: d.key, until: d.until, cost: d.cost }];
+  return [];
+}
+
+export const readyLabs = (G) => (G?.labs || []).filter((l) => (G?.t || 0) >= (l.readyAt || 0));
+export const researchSlots = (G) => 1 + Math.min(LAB.max, readyLabs(G).length);
+export const researchUsed = (G) => rdDoingList(G).length + (G?.ctrl?.doing ? 1 : 0);
+export const researchSlotsFree = (G) => Math.max(0, researchSlots(G) - researchUsed(G));
+
+export function slotFullWhy(G) {
+  const names = rdDoingList(G).map((d) => (d.kind === 'tech' ? techOf(d.id)?.name : GATE_NAMES[d.key])).filter(Boolean);
+  if (G?.ctrl?.doing) names.push(`指令所「${CTRL_STAGES[G.ctrl.doing.stage]?.name || ''}」`);
+  const list = names.length ? `：${names.join('・')}` : '';
+  return `研究の枠がいっぱい（${researchUsed(G)}／${researchSlots(G)}枠を研究中${list}）`;
+}
+
+// ---- 技術の研究済み・建設判定・見積もり・開始 ----
+export function techDone(G, id, lc = null) {
+  if (lc?.allTechs) return true;
+  const v = G?.tech?.[id];
+  if (v === false) return false;
+  if (v) return true;
+  const t = techOf(id);
+  const era = G ? G.era || 1 : lc?.era || 1;
+  if (t && t.era < era) return true; // 過ぎた時代に足された技術は研究済みとして扱う
+  return false;
+}
+
+export function isTechDoing(G, id) {
+  if (rdDoingList(G).some((d) => d.kind === 'tech' && d.id === id)) return true;
+  const t = techOf(id);
+  return !!(t?.ctrlStage && G?.ctrl?.doing?.stage === t.ctrlStage);
+}
+
+export function techCheck(G, lc, query, proto = false) {
+  if (proto) return null; // 次の時代の試作は研究済みでなくてよい（研究済みに数えない）
+  const t = techFor(query);
+  if (!t || techDone(G, t.id, lc)) return null;
+  return { ok: false, tech: t.id, techName: t.name, gates: t.gates, master: !!t.master, why: `「${t.name}」を経営のパネルで研究すると建てられる` };
+}
+
+export function techCost(G, lc, t) {
+  if (t.ctrlStage) return ctrlStageCost(G, t.ctrlStage);
+  return roundYen(Math.max(100, stdProfit(G, lc)) * t.k);
+}
+
+export function quoteTech(G, lc, id) {
+  const t = techOf(id);
+  if (!t) return { ok: false, why: '技術が見つからない' };
+  if (t.era > (G?.era || 1)) return { ok: false, why: 'まだ先の時代の技術', era: true };
+  if (techDone(G, id, lc)) return { ok: false, why: '研究済み', done: true };
+  if (isTechDoing(G, id)) return { ok: false, why: 'いま研究している', doing: true };
+  if (t.ctrlStage > 1) {
+    const prevId = `ctrl${t.ctrlStage - 1}`;
+    if (!techDone(G, prevId, lc) && (G?.ctrl?.stage || 0) < t.ctrlStage - 1) {
+      return { ok: false, why: `先に「${techOf(prevId)?.name || `段 ${t.ctrlStage - 1}`}」を研究する`, tech: prevId };
+    }
+  }
+  const gc = gateCheck(lc, t.gates, !!t.master);
+  if (gc) return gc;
+  if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G), full: true };
+  const cost = techCost(G, lc, t);
+  const cs = canSpend(G, cost);
+  return cs.ok ? { ok: true, cost, days: t.days, tech: t } : { ...cs, cost, days: t.days, tech: t };
+}
+
+export function syncCtrlTechStage(G) {
+  const c = G?.ctrl;
+  if (!c || (c.readyAt || 0) > (G?.t || 0)) return false;
+  let changed = false;
+  while ((c.stage || 0) < 5 && G?.tech?.[`ctrl${(c.stage || 0) + 1}`]) {
+    c.stage = (c.stage || 0) + 1;
+    changed = true;
+    if (c.stage >= 5 && c.gammaAuto === undefined) c.gammaAuto = true;
+  }
+  return changed;
+}
+
+export function startTech(G, lc, id) {
+  const q = quoteTech(G, lc, id);
+  if (!q.ok) return q;
+  const t = q.tech;
+  // 指令所があり、工事が終わっていて次の段にちょうど当たる場合は指令所の段の改造として始める（二重に払わせない）
+  if (t.ctrlStage && G.ctrl && (G.ctrl.readyAt || 0) <= G.t && (G.ctrl.stage || 0) === t.ctrlStage - 1 && !G.ctrl.doing) {
+    return startCtrlStage(G, lc);
+  }
+  spend(G, q.cost, `技術の研究：${t.name}`);
+  const cur = rdDoingList(G);
+  G.rd = { lv: { ...(G.rd?.lv || {}) }, done: G.rd?.done || 0, last: { ...(G.rd?.last || {}) }, lastTech: { ...(G.rd?.lastTech || {}) }, doing: [...cur, { kind: 'tech', id: t.id, until: G.t + 24 * t.days, cost: q.cost }] };
+  note(G, `「${t.name}」の研究を始めた（${t.days}日。${q.cost.toLocaleString('ja-JP')} 円）`);
+  return q;
+}
+
+export function finishTechRecord(G, t, { report = true } = {}) {
+  (G.tech ||= {})[t.id] = { t: G.t };
+  ((G.rd ||= {}).lastTech ||= {})[t.id] = { t: G.t, name: t.name, opensText: t.opensText, year: t.year, conf: t.conf };
+  syncCtrlTechStage(G);
+  if (report) {
+    const yr = t.conf && t.year ? `史実 ${t.year}年` : '年未確認';
+    note(G, `「${t.name}」の研究が終わった（${t.opensText}が使える）`);
+    addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が建てられるようになった（${yr}）。`, units: [], ok: true });
+  }
+}
+
+// ---- 古いバックアップからの移行 ----
+export function hasBuiltTech(G, t) {
+  if (!G || !t) return false;
+  return t.opens.some((o) => {
+    if (o.plant) return (G.plants || []).some((p) => p.type === o.plant);
+    if (o.size) return (G.plants || []).some((p) => p.type === o.size[0] && p.kw === o.size[1]);
+    if (o.line) return (G.lines || []).some((l) => l.kind === o.line);
+    if (o.lineOpt) return (G.lines || []).some((l) => l.opts?.[o.lineOpt]) || (G.hvdcs || []).some((h) => h.opts?.[o.lineOpt]);
+    if (o.conv) return (G.convs || []).some((c) => c.type === o.conv);
+    if (o.fc) return (G.fcs || []).some((f) => f.type === o.fc);
+    if (o.subSize) return (G.subs || []).some((s) => s.mva === o.subSize);
+    if (o.subOpt) return (G.subs || []).some((s) => s.opts?.[o.subOpt]);
+    if (o.ctrl) return (G.ctrl?.stage || 0) >= o.ctrl;
+    if (o.micro) return (G.links || []).length > 0;
+    if (o.strait) return (G.lines || []).some((l) => !LINES[l.kind]?.dc && !l.hop && !(l.cableKm > 0) && ((l.seaKm || 0) > 0 || (G.terrain === 'japan' && ((l.a === 'shimonoseki' && l.b === 'kokura') || (l.a === 'kokura' && l.b === 'shimonoseki')))));
+    if (o.hop) return (G.lines || []).some((l) => l.hop || (!LINES[l.kind]?.dc && ((l.a === 'hiroshima' && l.b === 'matsuyama') || (l.a === 'matsuyama' && l.b === 'hiroshima'))));
+    if (o.cable) return (G.lines || []).some((l) => (l.cableKm || 0) > 0);
+    return false;
+  });
+}
+
+export function migrateTech125(G) {
+  if (!G) return G;
+  if (!G.rd || typeof G.rd !== 'object') G.rd = { lv: {}, doing: [], done: 0, last: {}, lastTech: {} };
+  G.rd.doing = rdDoingList(G);
+  if (!G.rd.lv || typeof G.rd.lv !== 'object') G.rd.lv = {};
+  if (!G.rd.last || typeof G.rd.last !== 'object') G.rd.last = {};
+  if (!G.rd.lastTech || typeof G.rd.lastTech !== 'object') G.rd.lastTech = {};
+  if (!Array.isArray(G.labs)) G.labs = [];
+  if (!G.tech || typeof G.tech !== 'object') G.tech = {};
+  if (!G.eraTechs || typeof G.eraTechs !== 'object') G.eraTechs = {};
+  if (G.techRule125) return G;
+
+  const era = G.era || 1;
+  let count = 0;
+  for (const t of TECHS) {
+    if (t.era < era || (t.era === era && hasBuiltTech(G, t))) {
+      G.tech[t.id] = { t: G.t || 0, migrated: true };
+      count++;
+    }
+  }
+  if (!Array.isArray(G.eraTechs[era])) G.eraTechs[era] = techsOfEra(era).map((t) => t.id);
+  G.techRule125 = true;
+  if ((G.t || 0) > 6 || era > 1 || count > 0) {
+    addReport(G, {
+      title: '技術の研究のルールを引き継いだ',
+      what: '1.25.0 から、時代ごとの技術を経営のパネルで研究して手に入れるようになった。今の時代より前の技術と、すでに建てた今の時代の技術は研究済みにした。',
+      units: [],
+    });
+  }
+  return G;
+}

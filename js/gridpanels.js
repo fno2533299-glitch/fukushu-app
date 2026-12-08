@@ -480,7 +480,7 @@ function spendRow(name, sub, q, data, label) {
   return `<div class="gspend"><p class="spread grow"><span><b>${name}</b><small>${sub}</small></span><button class="btn small${q.ok ? ' primary' : ''}" ${data} ${q.ok ? '' : 'disabled'}>${label}${q.cost != null ? `<small>${yenQ(q)}</small>` : ''}</button></p>${q.ok || q.cost == null ? '' : `<p class="small gwhy">${A.esc(q.why)}</p>`}</div>`;
 }
 function rdHtml(g, lc) {
-  const d = g.rd?.doing;
+  const ds = Gm.rdDoingList(g).filter((d) => !d.kind || d.kind === 'perf');
   const rows = Gm.rdKeys(g)
     .map((k) => {
       const lv = Gm.rdLevel(g, k);
@@ -489,11 +489,12 @@ function rdHtml(g, lc) {
       const zero = !(lc.perf[k] > 0);
       const sub = `${A.esc(Gm.RD_KEYS[k].what)} ・ ${lv}／${Gm.RD_MAX}段 ・ 性能 ${pct(lc.perf[k] || 0)}${lv ? ` → ${pct(Gm.perfNow(g, lc, k))}` : ''}${zero ? '<br><span class="gneg">学習の定着が 0 なので、研究しても上がらない</span>' : ''}`;
       const btn = lv >= Gm.RD_MAX ? { ok: false, why: `最高の段（${Gm.RD_MAX}）` } : q;
-      return `${spendRow(Gm.GATE_NAMES[k], sub, btn, `data-rd="${k}"`, d?.key === k ? '研究中' : `${lv + 1}段目を研究`)}<details class="gunitsd"><summary>この項目の単元を解く</summary>${unitButtons(units)}</details>`;
+      const busy = ds.some((d) => d.key === k);
+      return `${spendRow(Gm.GATE_NAMES[k], sub, btn, `data-rd="${k}"`, busy ? '研究中' : `${lv + 1}段目を研究`)}<details class="gunitsd"><summary>この項目の単元を解く</summary>${unitButtons(units)}</details>`;
     })
     .join('');
-  return `<p class="small">実際の性能＝学習で決まる性能 ×（1 ＋ 0.04 × 段）（1 を超えない）。<b>定着した単元が多いほど、研究が効く</b>（上限は学習で決まる）。1段にゲームの ${Gm.RD_DAYS} 日、同時に1つ。次の段は前の段の2倍の費用。</p>
-    ${d ? `<p class="small gdoing">研究中：${Gm.GATE_NAMES[d.key]}（あと ${Math.max(1, Math.ceil((d.until - g.t) / 24))}日）</p>` : ''}${rows}`;
+  return `<p class="small">実際の性能＝学習で決まる性能 ×（1 ＋ 0.04 × 段）（1 を超えない）。<b>定着した単元が多いほど、研究が効く</b>（上限は学習で決まる）。1段にゲームの ${Gm.RD_DAYS} 日。次の段は前の段の2倍の費用。</p>
+    ${ds.map((d) => `<p class="small gdoing">研究中：${Gm.GATE_NAMES[d.key]}（あと ${Math.max(1, Math.ceil((d.until - g.t) / 24))}日）</p>`).join('')}${rows}`;
 }
 // 投資できる町：線か需要のある町（大きい順）と、投資した町
 const spendTowns = (g) =>

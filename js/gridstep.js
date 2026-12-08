@@ -24,8 +24,8 @@ export function step(G, lc) {
   const t = G.t;
   if (t % 24 === 0) daily(G, lc);
   expireMachAsks(G); // 1.18.0 14日過ぎた工場の相談を終了する
-  researchHour(G); // 1.8.2 研究開発の完成
-  ctrlFinish(G, t); // 1.15.0 給電指令所の建物と段の完成
+  researchHour(G, lc); // 1.8.2 研究開発の完成・1.25.0 技術の研究の完成
+  ctrlFinish(G, t, lc); // 1.15.0 給電指令所の建物と段の完成
   hzConvHour(G); // 1.10.0 周波数をそろえる工事の完成（hzCheck より前に）
   // 運転開始（建設が終わった）：交流の発電機は並列投入、変圧器の2台目は並行運転
   for (const p of G.plants) {

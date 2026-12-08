@@ -18,6 +18,7 @@ import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetO
 import { ctrlDurK } from './gridctrl.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
+import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
@@ -151,11 +152,15 @@ function straitCheck(G, lc, a, b, K) {
   const sk = isJapan(G) ? straitSea(a, b) : null;
   if (sk != null) {
     if (hist && !isKanmon(a, b)) return { ok: false, why: STRAIT_HISTORY, sea: true, strait: true };
+    const tc = techCheck(G, lc, { strait: true }, false);
+    if (tc) return tc;
     return { ok: true, seaKm: sk };
   }
   const hop = isJapan(G) ? hopOf(a, b) : null;
   if (hop) {
     if (lc.era < HOP_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : '島づたいの長い径間（中四幹線）は高度成長（E5）から', sea: true, strait: true };
+    const tc = techCheck(G, lc, { hop: true }, false);
+    if (tc) return tc;
     return { ok: true, seaKm: hop.seaKm, hop };
   }
   if (lc.era < CABLE_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : STRAIT_WIDE, sea: true, strait: true };
@@ -164,6 +169,8 @@ function straitCheck(G, lc, a, b, K) {
   if (ck == null) return { ok: false, why: CABLE_TOO_LONG, sea: true, cable: true };
   const gc = gateCheck(lc, ['cable'], true);
   if (gc) return { ...gc, sea: true, cable: true };
+  const tc = techCheck(G, lc, { cable: true }, false);
+  if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
 export function quotePlant(G, lc, { type, kw, site, hz = null }) {
@@ -176,6 +183,9 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { plant: type }, proto) || techCheck(G, lc, { size: [type, kw] }, proto);
+  if (tc) return tc;
   const bp = D.blueprint || size[2]?.blueprint;
   if (bp && !lc.blueprint[bp]) return { ok: false, why: `設計図「${BLUEPRINTS[bp].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: bp };
   const node = nodeOf(G, site);
@@ -192,7 +202,6 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   const split = D.ac && isSplitSite(G, site);
   const netF = D.ac ? (split && (hz === 50 || hz === 60) ? netHz(G, site, hz) || hz : netHz(G, site)) : null;
   if (D.ac && !netF && hz !== 50 && hz !== 60) return { ok: false, why: '先に周波数（50 Hz／60 Hz）を決める', hz: true };
-  const proto = st === 'proto';
   let cost = size[1] * (proto ? 3 : 1);
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
@@ -291,13 +300,16 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   }
   const gc = gateCheck(lc, K.gates, !!K.masteredGate);
   if (gc) return gc;
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { line: kind }, proto);
+  if (tc) return tc;
   for (const o of Object.keys(opts)) {
     if (!opts[o]) continue;
     if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: `${LINE_OPTS[o].name}は海底ケーブルのある交流の線だけ` };
     if (LINE_OPTS[o].minKv && (K.dc || (as275 ? 275 : K.kv) < LINE_OPTS[o].minKv)) return { ok: false, why: `${LINE_OPTS[o].name}は ${LINE_OPTS[o].minKv} kV 以上の交流の線だけ` };
     const og = gateCheck(lc, LINE_OPTS[o].gates, !!LINE_OPTS[o].masteredGate);
     if (og) return og;
-    const no = optBlocked(lc, o);
+    const no = optBlocked(G, lc, o);
     if (no) return no;
   }
   const bp = as275 ? 'line275' : K.blueprint;
@@ -306,7 +318,6 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
-  const proto = st === 'proto';
   // 1.15.0 対策の費用は対策ごと（ふつうは線の費用の 20%、電力線搬送は 5%。optCostK）
   const optK = Object.keys(opts).filter((o) => opts[o]).reduce((a, o) => a + optCostK(o), 0);
   // 1.10.0 海峡・1.14.0 海底ケーブル：海の上の部分は 1 km あたり陸の 10 倍
@@ -413,6 +424,8 @@ export function quoteUpgradeLine(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || l.kind !== 'ac500' || l.runKv !== 275) return { ok: false, why: '500 kV に上げられる線ではない' };
   if (l.up500At > G.t) return { ok: false, why: '500 kV に上げる工事の最中' };
+  const tc = techCheck(G, lc, { line: 'ac500' }, false);
+  if (tc) return tc;
   if (!lc.blueprint?.line500) return { ok: false, why: `設計図「${BLUEPRINTS.line500.name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: 'line500' };
   const base = Math.max(50, Math.round(l.cost * UP500_COST_K));
   const K = LINES.ac500;
@@ -463,10 +476,12 @@ export function addCircuit(G, lc, id) {
   q.line.cost += q.base;
   return { ...q, readyAt, work: item };
 }
-// 対策の時代・設計図（学習の単元は gates で見る）
-function optBlocked(lc, o) {
+// 対策の時代・設計図・技術（学習の単元は gates で見る）
+function optBlocked(G, lc, o) {
   const O = LINE_OPTS[o];
   if (O.era && eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+  const tc = techCheck(G, lc, { lineOpt: o }, false);
+  if (tc) return tc;
   if (O.blueprint && !lc.blueprint[O.blueprint]) return { ok: false, why: `設計図「${BLUEPRINTS[O.blueprint].name}」がない`, blueprint: O.blueprint };
   return null;
 }
@@ -489,7 +504,7 @@ export function quoteLineOpt(G, lc, id, o) {
   if (l.opts[o]) return { ok: false, why: l.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
-  const no = optBlocked(lc, o);
+  const no = optBlocked(G, lc, o);
   if (no) return no;
   const proto = eraStatus(lc, K.era, K.level) === 'proto';
   const ok = optCostK(o);
@@ -517,6 +532,9 @@ export function quoteSub(G, lc, { town, mva, opts = {} }) {
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   const gc = gateCheck(lc, TR.gates, !!TR.masteredGate);
   if (gc) return gc;
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { subSize: mva }, proto);
+  if (tc) return tc;
   if (G.subs.filter((s) => s.town === town).length >= 2) return { ok: false, why: '変圧器は1つの変電所に2台まで' };
   let optK = 0;
   for (const [o, on] of Object.entries(opts || {})) {
@@ -526,9 +544,10 @@ export function quoteSub(G, lc, { town, mva, opts = {} }) {
     if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
     const og = gateCheck(lc, O.gates, !!O.masteredGate);
     if (og) return og;
+    const otc = techCheck(G, lc, { subOpt: o }, false);
+    if (otc) return otc;
     optK += O.costK;
   }
-  const proto = st === 'proto';
   const base = Math.round(subCost(mva) * (1 + optK) * (proto ? 3 : 1));
   const pr = buildPrice(base, subSizeEra(mva), lc, TR.perf);
   return { ok: true, ...pr, base, hours: buildHours(TR.build, lc, TR.perf, G), proto };
@@ -558,6 +577,8 @@ export function quoteSubOpt(G, lc, id, o) {
   if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
+  const otc = techCheck(G, lc, { subOpt: o }, false);
+  if (otc) return otc;
   const proto = eraStatus(lc, subSizeEra(s.mva)) === 'proto';
   const one = subCost(s.mva) * O.costK * (proto ? 3 : 1);
   const base = Math.max(50, Math.round(one * RETRO_K));
@@ -601,9 +622,11 @@ export function quoteConv(G, lc, { type, kw, town }) {
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { conv: type }, proto);
+  if (tc) return tc;
   if (!G.subs.some((s) => s.town === town)) return { ok: false, why: '交流の変圧器がある町に建てられる（先に変圧器を置く）', needSub: true };
   if ((G.convs || []).filter((c) => c.town === town).length >= 2) return { ok: false, why: '電鉄用の変換所は1つの町に2台まで' };
-  const proto = st === 'proto';
   const base = convCost(type, kw) * (proto ? 3 : 1);
   const pr = buildPrice(base, D.era, lc, D.perf);
   return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto };
@@ -674,7 +697,7 @@ export function quoteHvdc(G, lc, { a, b, kw, opts = {} }) {
     if (O.cableOnly && !(cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある線だけ` };
     const og = gateCheck(lc, O.gates, !!O.masteredGate);
     if (og) return og;
-    const no = optBlocked(lc, o);
+    const no = optBlocked(G, lc, o);
     if (no) return no;
   }
   const proto = st === 'proto';
@@ -711,7 +734,7 @@ export function quoteHvdcOpt(G, lc, id, o = 'bury') {
   if (h.opts?.[o]) return { ok: false, why: h.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
-  const no = optBlocked(lc, o);
+  const no = optBlocked(G, lc, o);
   if (no) return no;
   const proto = eraStatus(lc, HVDC.era) === 'proto';
   const one = HVDC.lineCost * h.km * OPT_K * (proto ? 3 : 1);
@@ -751,8 +774,10 @@ export function quoteFc(G, lc, { type, kw, site }) {
   }
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
-  if ((G.fcs || []).filter((f) => f.site === site).length >= FC_MAX) return { ok: false, why: `FC は1つの地点に${FC_MAX}台まで` };
   const proto = st === 'proto';
+  const tc = techCheck(G, lc, { fc: type }, proto);
+  if (tc) return tc;
+  if ((G.fcs || []).filter((f) => f.site === site).length >= FC_MAX) return { ok: false, why: `FC は1つの地点に${FC_MAX}台まで` };
   const base = fcCost(type, kw) * (proto ? 3 : 1);
   const sides = netHzSides(G, site);
   const needBothLines = !(sides[50] && sides[60] && sides[50] !== sides[60]);
@@ -1310,9 +1335,13 @@ export function perfNow(G, lc, k) {
 export const rdKeys = (G) => Object.keys(RD_KEYS).filter((k) => RD_KEYS[k].era <= G.era);
 export const rdCost = (G, k) => roundYen(spendBase(G) * 14 * 2 ** rdLevel(G, k));
 export function quoteResearch(G, k) {
-  if (!RD_KEYS[k] || RD_KEYS[k].era > G.era) return { ok: false, why: 'まだ研究できない' };
+  if (!RD_KEYS[k] || RD_KEYS[k].era > (G?.era || 1)) return { ok: false, why: 'まだ研究できない' };
   if (rdLevel(G, k) >= RD_MAX) return { ok: false, why: `最高の段（${RD_MAX}）` };
-  if (G.rd?.doing) return { ok: false, why: `${GATE_NAMES[G.rd.doing.key]}の研究中（同時に1つ）` };
+  const doing = rdDoingList(G);
+  if (doing.some((d) => (!d.kind || d.kind === 'perf') && d.key === k)) {
+    return { ok: false, why: `${GATE_NAMES[k]}を研究中` };
+  }
+  if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G) };
   const cost = rdCost(G, k);
   const c = canSpend(G, cost);
   return c.ok ? { ok: true, cost, days: RD_DAYS } : { ...c, cost };
@@ -1321,18 +1350,46 @@ export function startResearch(G, k) {
   const q = quoteResearch(G, k);
   if (!q.ok) return q;
   spend(G, q.cost, `研究開発：${GATE_NAMES[k]}`);
-  G.rd = { lv: { ...(G.rd?.lv || {}) }, doing: { key: k, until: G.t + 24 * RD_DAYS, cost: q.cost } };
+  const cur = rdDoingList(G);
+  G.rd = {
+    lv: { ...(G.rd?.lv || {}) },
+    done: G.rd?.done || 0,
+    last: { ...(G.rd?.last || {}) },
+    lastTech: { ...(G.rd?.lastTech || {}) },
+    doing: [...cur, { kind: 'perf', key: k, until: G.t + 24 * RD_DAYS, cost: q.cost }],
+  };
   note(G, `${GATE_NAMES[k]}の研究開発を始めた（${RD_DAYS}日。${q.cost.toLocaleString('ja-JP')} 円）`);
   return q;
 }
-export function researchHour(G) {
-  const d = G.rd?.doing;
-  if (!d || G.t < d.until) return;
-  G.rd.lv[d.key] = Math.min(RD_MAX, (G.rd.lv[d.key] || 0) + 1);
-  G.rd.doing = null;
-  G.rd.done = (G.rd.done || 0) + 1;
-  note(G, `${GATE_NAMES[d.key]}の研究開発が終わった（${G.rd.lv[d.key]}段）`);
-  addReport(G, { title: `研究開発：${GATE_NAMES[d.key]} ${G.rd.lv[d.key]}段`, what: `${RD_KEYS[d.key].what}に効く。実際の性能は、学習で決まる性能の ${(1 + RD_STEP * G.rd.lv[d.key]).toFixed(2)} 倍（1 を超えない。定着した単元が多いほど効く）。`, ok: true });
+export function researchHour(G, lc = null) {
+  const list = rdDoingList(G);
+  if (!list.length) return;
+  const keep = [];
+  let changed = false;
+  for (const d of list) {
+    if (G.t < d.until) { keep.push(d); continue; }
+    changed = true;
+    if (d.kind === 'tech') {
+      const t = techOf(d.id);
+      if (t) finishTechRecord(G, t);
+    } else {
+      const k = d.key;
+      const before = lc ? perfNow(G, lc, k) : null;
+      (G.rd.lv ||= {})[k] = Math.min(RD_MAX, (G.rd.lv?.[k] || 0) + 1);
+      G.rd.done = (G.rd.done || 0) + 1;
+      const after = lc ? perfNow(G, lc, k) : null;
+      (G.rd.last ||= {})[k] = {
+        t: G.t,
+        lv: G.rd.lv[k],
+        beforePct: before != null ? Math.round(before * 100) : null,
+        afterPct: after != null ? Math.round(after * 100) : null,
+        cost: d.cost || 0,
+      };
+      note(G, `${GATE_NAMES[k]}の研究開発が終わった（${G.rd.lv[k]}段）`);
+      addReport(G, { title: `研究開発：${GATE_NAMES[k]} ${G.rd.lv[k]}段`, what: `${RD_KEYS[k].what}に効く。実際の性能は、学習で決まる性能の ${(1 + RD_STEP * G.rd.lv[k]).toFixed(2)} 倍（1 を超えない。定着した単元が多いほど効く）。`, ok: true });
+    }
+  }
+  if (changed) G.rd.doing = keep;
 }
 // 町への投資：町ごとに段 0〜3。1段ごとに、その町の申し込みの届きやすさ ×1.3、停電で下がった町の信用が戻る速さ ×1.5。需要の上限（D_max）は変わらない
 export const INVEST_MAX = 3, INVEST_APP = 1.3, INVEST_REP = 1.5;

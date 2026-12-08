@@ -17,7 +17,7 @@ import {
 } from './gridfx.js';
 import { bindMap, drawMap, mapHtml, panIfHidden, panTimer, renderTownView, showTownViewDom, syncMidBox } from './gridmap.js';
 import {
-  buildPanel, closeSel, detailAt, drawDetail, drawMenu, exitBuild, goUnit, renderBuildBarInto, renderBuildCardInto, renderDetailInto, sheet,
+  buildPanel, closeSel, detailAt, drawDetail, drawMenu, exitBuild, goRd, goUnit, renderBuildBarInto, renderBuildCardInto, renderDetailInto, sheet,
 } from './gridsel.js';
 import { bindOutlook, hvdcPanel, linePanel, nodePanel, sourcesSheet } from './griddetail.js';
 import { drainMissions, listPanel, managePanel, rebuildDialog, summaryPanel } from './gridpanels.js';
@@ -551,6 +551,7 @@ export function syncSheet(keep = false, immediate = false) {
   else if (mode === 'bcard') renderBuildCardInto(sb);
   else if (mode === 'bbar') renderBuildBarInto(sb);
   else renderPanelInto(sb);
+  sb.querySelectorAll('[data-gord]').forEach((el) => el.addEventListener('click', (e) => goRd(e.currentTarget.dataset.gord)));
   syncSheetSize();
   if (isNewOpen && !immediate && !still()) void sh.offsetWidth;
   sh.classList.add('open');
