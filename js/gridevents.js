@@ -379,20 +379,38 @@ export function daily(G, lc) {
     checkDeficit(G, lc);
   } else G.econCur ||= newEconDay();
   // 1.15.3 起動停止計画（腕試し）：採用した翌日が終わったら結果の報告と最高記録（コインは付けない）
+  // 1.26.0 翌日の答え合わせ：見込みと実際（外れ）・選んだ予備力・燃料費（比べる相手の見込みとの差）・自動で足した回数と足せなかった量・負荷遮断と売れなかった料金
   if (G.ucPlan && day > G.ucPlan.day) {
-    const actual = G.econDays?.length ? G.econDays[G.econDays.length - 1].fuel || 0 : 0;
-    const auto = G.ucPlan.autoFuel || 0;
-    const added = G.ucPlan.autoAdded || 0;
+    const u = G.ucPlan;
+    const ed = G.econDays?.length ? G.econDays[G.econDays.length - 1] : {};
+    const actual = ed.fuel || 0;
+    const auto = u.autoFuel || 0;
+    const added = u.autoAdded || 0;
     const diff = auto - actual;
     const best = diff > 0.5 && (!G.ucBest || diff > G.ucBest.diff);
-    if (best) G.ucBest = { day: G.ucPlan.day, diff: Math.round(diff), actual: Math.round(actual), auto: Math.round(auto), t };
+    if (best) G.ucBest = { day: u.day, diff: Math.round(diff), actual: Math.round(actual), auto: Math.round(auto), t };
+    const yenS = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const e = u.e || 0, res = u.res ?? G.reserve;
+    const unserved = ed.unserved || 0, shedH = ed.shedH || 0, lost = ed.lost || 0;
+    const rival = u.rival === 'cdt' ? '計算機（総合自動給電）' : '指令所の手順';
+    const lines = [];
+    if (u.e != null) lines.push(`見込みと実際：実際の需要は見込みより ${pct(Math.abs(e))} ${e >= 0 ? '多かった' : '少なかった'}（この日の外れ幅は ±${pct(u.w || 0)}）・選んだ予備力 ${pct(res)}`);
+    lines.push(`燃料費 ${yenS(actual)}（${rival}なら ${yenS(auto)} の見込み・${diff > 0.5 ? `${yenS(diff)} 安い${best ? '・最高記録' : ''}` : diff < -0.5 ? `${yenS(-diff)} 高い` : '同じ'}）`);
+    lines.push(`自動で足した ${added} 回${unserved > 0.5 ? `・足しても届かなかった ${Math.round(unserved).toLocaleString('ja-JP')} kWh` : ''}${shedH > 0 ? `・負荷遮断 ${shedH} 時間` : ''}${lost > 0.5 ? `・売れなかった料金 ${yenS(lost)}` : ''}`);
+    let why = '';
+    if (u.e != null && e > res + 1e-9) why = `実際は見込みより ${pct(e)} 多く、予備力 ${pct(res)} では足りなかった。${u.unlinked > 0 ? 'つながっていない火力は当日に足せない。' : '指令所とつながった火力を当日に足して立て直した。'}`;
+    else if (u.e != null && e > 0) why = `実際は見込みより ${pct(e)} 多かったが、予備力 ${pct(res)} の中に収まった。`;
+    else if (u.e != null && e < -0.005) why = `実際は見込みより ${pct(-e)} 少なく、動かした火力の余り（予備力）が多めになった。`;
+    if (shedH > 0 || unserved > 0.5) why += ' 届かなかった電気は売れず、停電した町は申し込みが減る。';
     addReport(G, {
-      title: '運転計画（腕試し）の結果',
-      what: `計画どおりの燃料費 ${Math.round(actual).toLocaleString('ja-JP')} 円（自動の計画なら ${Math.round(auto).toLocaleString('ja-JP')} 円の見込み）・自動で足した ${added}回。${diff > 0.5 ? `自動より ${Math.round(diff).toLocaleString('ja-JP')} 円安かった${best ? '（最高記録）' : ''}。` : '（実際の需要で足りなくなる時間は自動で足す）'}`,
+      title: '運転計画（腕試し）の答え合わせ',
+      what: lines.join('。') + '。',
+      ...(why ? { why: why.trim() } : {}),
       units: ['power-system-U06'],
-      ok: diff > 0.5,
+      ok: diff > 0.5 && !(shedH > 0),
     });
-    note(G, `運転計画の結果：燃料費 ${Math.round(actual).toLocaleString('ja-JP')} 円`);
+    note(G, `運転計画の答え合わせ：燃料費 ${yenS(actual)}`);
     G.ucPlan = null;
   }
   updateAutoGamma(G, lc, t); // 1.15.3 段 5：今日入る水を使い切る γ を自動更新

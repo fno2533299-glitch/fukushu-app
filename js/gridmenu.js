@@ -428,7 +428,7 @@ export function actText(g, kind, x = {}) {
     case 'gammaAuto':
       return x.value ? `γ の自動を入れた（${Number(x.gamma ?? 0).toFixed(1)} 円/kWh）` : `γ の自動を切った（${Number(x.gamma ?? 0).toFixed(1)} 円/kWh）`;
     case 'ucAdopt':
-      return `明日（${(x.day ?? 0) + 1}日目）の運転計画を採用した`;
+      return `明日（${(x.day ?? 0) + 1}日目）の運転計画を採用した${x.res != null ? `（予備力 ${Math.round(x.res * 100)}%）` : ''}`;
     case 'idle':
       return `${nodeName(g, x.site)}の${plantText(x)}を${x.idle ? '休止した' : '動かせるようにした'}`;
     case 'hz':
