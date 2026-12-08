@@ -2057,3 +2057,51 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .grun-mat { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; font-size: 0.82rem; margin: 6px 0; }
 .grun-mat b { font-size: 0.8rem; }
 .grun-mat .hd { color: var(--muted); }
+
+/* 1.25.0 経営パネルの作り直し（見本 v1） */
+.mat { display: grid; grid-template-columns: 7.2em minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; font-size: 0.82rem; margin: 6px 0; }
+.mat b { font-size: 0.8rem; }
+.mat .hd { color: var(--muted); }
+.mat span { min-width: 0; overflow-wrap: anywhere; }
+.mng-slots { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 4px 0 8px; }
+.mng-slots p { margin: 2px 0; }
+.rdrow { border-top: 1px solid var(--line); padding: 8px 0; }
+.rdrow p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.rdrow .spread { align-items: flex-start; gap: 6px; }
+.rdrow .spread > b { min-width: 0; overflow-wrap: anywhere; }
+.rdrow.is-done { background: color-mix(in srgb, var(--ok-bg) 42%, transparent); border-radius: 8px; padding-left: 6px; padding-right: 6px; }
+.rdrow.gflash { animation: gflash 1.6s ease-out; }
+.mtags { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex: none; }
+.mtag { font-size: 0.7rem; font-weight: 700; border-radius: 6px; padding: 1px 6px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); white-space: nowrap; }
+.mtag.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.mtag.warn { background: var(--idk-bg); color: var(--idk); border-color: transparent; }
+.mtag.pri { background: color-mix(in srgb, var(--primary) 14%, var(--card)); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 35%, transparent); }
+.mtag.mut { font-weight: 500; }
+.dots { display: inline-flex; gap: 3px; flex: none; padding-top: 3px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--primary); display: inline-block; }
+.dots i.on { background: var(--primary); }
+.rdrow .mrow { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) 3.6em; gap: 6px; align-items: center; font-size: 0.76rem; margin: 4px 0; }
+.rdrow .mrow > span:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pbar { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; display: flex; }
+.pbar i { display: block; height: 100%; background: var(--primary); }
+.pbar i.rd { background: var(--primary); opacity: .45; }
+.rdbtns { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; }
+.rdbtns .btn { flex: 1 1 auto; margin: 0; min-height: 44px; }
+.rdbtns .btn small { display: block; font-size: 0.7rem; opacity: .85; }
+.res { border-left: 3px solid var(--line); padding: 2px 0 2px 8px; margin: 6px 0; }
+.res.ok { border-color: var(--ok); }
+.res.ng { border-color: var(--ng); }
+.res p { margin: 0 !important; }
+.mng-nexttech { border-top: 1px dashed var(--line); padding: 6px 0; margin: 4px 0; }
+.eras { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+.era { font-size: 0.74rem; border-radius: 6px; padding: 3px 7px; border: 1px solid var(--line); color: var(--muted); }
+.era.past { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.era.now { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 700; }
+.gates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 4px 0; }
+.gc { border-radius: 8px; padding: 4px 6px; font-size: 0.76rem; background: var(--bg); border: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.gc small { display: block; font-size: 0.68rem; color: var(--muted); }
+.gc.m { background: var(--ok-bg); border-color: transparent; }
+.gc.m span { color: var(--ok); font-weight: 700; }
+.gc.\31 { background: var(--idk-bg); border-color: transparent; }
+.gc.\31 span { color: var(--idk); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .rdrow.gflash { animation: none; outline: 2px solid var(--primary); } }

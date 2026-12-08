@@ -455,6 +455,8 @@ export function goRd(techId = null) {
   U.B = null;
   U.sel = null;
   U.summary = null;
+  detailOpen.add('mng-init');
+  detailOpen.add('mng-rd');
   U.openSec['mng-rd'] = true;
   if (techId) U.focusTech = techId;
   setPanel('manage');

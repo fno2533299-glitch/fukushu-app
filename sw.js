@@ -26,6 +26,7 @@ const FILES = [
   './js/gridsel.js',
   './js/griddetail.js',
   './js/gridpanels.js',
+  './js/gridmanage.js',
   './js/gridrun.js',
   './js/gridsupply.js',
   './js/gridfreqfx.js',

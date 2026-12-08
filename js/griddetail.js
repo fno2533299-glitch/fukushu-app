@@ -16,7 +16,8 @@ import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
   plantState, plantWhy, sheet, stateOf, subOptDialog, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
-import { bindSpend, decorRowHtml, goApp, investRow, kwh, perfUnitsOf } from './gridpanels.js';
+import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
+import { bindSpend, decorRowHtml, investRow } from './gridmanage.js';
 import { T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';

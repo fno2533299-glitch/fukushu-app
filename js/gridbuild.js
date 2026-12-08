@@ -11,7 +11,7 @@ import {
   TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
-  assignSplitSides, capNow, evOn, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantReady, plantVNode, sideOfVNode,
+  assignSplitSides, capNow, evOn, fuelPrice, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantEff, plantReady, plantVNode, sideOfVNode,
   solve, townForecast, townVNode, townWhy, whyText,
 } from './gridnet.js';
 import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetOf } from './gridevents.js';
@@ -1325,7 +1325,7 @@ export const RD_KEYS = {
   conv: { era: 2, what: '電鉄用変換所の効率・故障・建設の時間' },
   fc: { era: 6, what: '周波数変換所の故障・建設の時間' },
   cable: { era: 6, what: '海底ケーブルの事故・建設の時間' },
-  hvdc: { era: 6, what: '直流送電（交直変換所）の故障・建設の時間' },
+  hvdc: { era: 7, what: '直流送電（交直変換所）の故障・建設の時間' },
   freq: { era: 2, what: '需要の読み違い（周波数の乱れ）' },
   econ: { era: 2, what: '燃料の値段' },
   prot: { era: 2, what: '事故で止まる時間' },
@@ -1378,14 +1378,18 @@ export function researchHour(G, lc = null) {
     } else {
       const k = d.key;
       const before = lc ? perfNow(G, lc, k) : null;
+      const coalPlant = k === 'coal' && lc ? (G.plants || []).find((p) => PLANTS[p.type]?.coal && !p.idle) : null;
+      const beforeFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, PLANTS[coalPlant.type].fuel || 'coal') / plantEff(coalPlant, lc, G) : null;
       (G.rd.lv ||= {})[k] = Math.min(RD_MAX, (G.rd.lv?.[k] || 0) + 1);
       G.rd.done = (G.rd.done || 0) + 1;
       const after = lc ? perfNow(G, lc, k) : null;
+      const afterFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, PLANTS[coalPlant.type].fuel || 'coal') / plantEff(coalPlant, lc, G) : null;
       (G.rd.last ||= {})[k] = {
         t: G.t,
         lv: G.rd.lv[k],
         beforePct: before != null ? Math.round(before * 100) : null,
         afterPct: after != null ? Math.round(after * 100) : null,
+        ...(beforeFuel != null && afterFuel != null ? { beforeFuel, afterFuel } : {}),
         cost: d.cost || 0,
       };
       note(G, `${GATE_NAMES[k]}の研究開発が終わった（${G.rd.lv[k]}段）`);
