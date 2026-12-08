@@ -63,7 +63,7 @@ export const MISSIONS = [
     src: 'S6・G2', conf: 'part',
   },
   {
-    id: 'M07', era: 4, name: '154 kV の送電幹線', goal: '154 kV の線で 200 km 以上送って届ける',
+    id: 'M07', era: 3, name: '154 kV の送電幹線', goal: '154 kV の線で 200 km 以上送って届ける',
     cond: { kind: 'deliver', src: 'ac', kv: 154, km: 200 }, units: ['denken2-denryoku-U06', 'denken3-denryoku-U06'],
     hint: '154 kV は設計図「送電線 154 kV」が要る（電験2種 電力の送電の単元）',
     year: 1928, short: '154 kV の送電幹線', text: '1928年、日本電力の東京送電幹線 154 kV・293.6 km',
@@ -188,7 +188,7 @@ export const MISSIONS = [
   {
     id: 'M24', era: 6, name: '二点で東西をつなぐ', goal: '新信濃にも FC を建て、2 か所の FC が同じ日に動く日を 7 日つくる',
     cond: { kind: 'twoFc', days: 7 }, units: ['transmission-1-U12', 'denken3-kikai-U05'],
-    hint: '新信濃の FC はサイリスタ。パワエレの単元を定着させると建てられる',
+    hint: '佐久間と新信濃の 2 か所に FC を建て、両方から 50 Hz と 60 Hz の網をつなぐ',
     year: 1977, short: '新信濃周波数変換所（東西の二点連系）', text: '1977年12月、新信濃変電所の周波数変換設備（30万 kW）が運転を始め、東西は2か所でつながった。国産のサイリスタの変換装置を最初に実用したもの。系統は 1977年に約 82 GW と、1965年の約 3 倍になっていた',
     src: 'S41', conf: true,
   },
@@ -208,14 +208,14 @@ export const MISSIONS = [
     src: 'S43', conf: true,
   },
   {
-    id: 'M27', era: 6, name: '津軽海峡を直流で', goal: '函館〜上北の直流の線が送電した日を 7 日つくる',
+    id: 'M27', era: 7, name: '津軽海峡を直流で', goal: '函館〜上北の直流の線が送電した日を 7 日つくる',
     cond: { kind: 'hokuhon', days: 7 }, units: ['transmission-1-U11', 'transmission-1-U12'],
     hint: '直流は設計図が要る。送配電工学1 の直流送電の試験レベルの問題か、電験2種 電力で',
     year: 1979, short: '北本連系（函館〜上北 直流 15万 kW）', text: '1979年12月、北本連系（直流 15万 kW）が運転を始めた。直流線路は約 167 km（うちケーブル約 43 km）。海峡があり、交流の連系は長く技術的・経済的に難しかった',
     src: 'S11・S28', conf: true,
   },
   {
-    id: 'M28', era: 6, name: '北海道から九州まで', goal: '4 つの島それぞれに通電した町があり、その網が交流の線・FC・直流の線でたどってすべてつながった日を 7 日つくる',
+    id: 'M28', era: 7, name: '北海道から九州まで', goal: '4 つの島それぞれに通電した町があり、その網が交流の線・FC・直流の線でたどってすべてつながった日を 7 日つくる',
     cond: { kind: 'allIslands', days: 7 }, units: ['power-system-U14', 'transmission-1-U12'],
     hint: '九州は関門、四国は中四、北海道は北本、東と西は FC',
     year: 1979, short: '北海道から九州までの全国連系', text: '1979年12月、北本連系により北海道から九州までの全国の電力連系がそろった',
@@ -230,14 +230,14 @@ export const MISSIONS = [
     src: 'S44', conf: true,
   },
   {
-    id: 'M30', era: 6, name: 'マイクロ波で結ぶ', goal: '長さ 100 km 以上のマイクロ波の回線で、指令所と発電所がつながった日を 7 日つくる',
+    id: 'M30', era: 5, name: 'マイクロ波で結ぶ', goal: '長さ 100 km 以上のマイクロ波の回線で、指令所と発電所がつながった日を 7 日つくる',
     cond: { kind: 'microLink', days: 7 }, units: ['telecom-1-U03', 'rikugi1-a-U03'],
     hint: '東北なら仙台から会津若松へ（史実の道）',
     year: 1953, short: '仙台〜会津若松のマイクロ波の保安通信', text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化した（2 GHz 帯・144 km・23回線）。羽山・霊山・五万堂山の無人中継所は国内初',
     src: 'S45', conf: true,
   },
   {
-    id: 'M31', era: 6, name: 'AFC で周波数を守る', goal: 'AFC を受け持つ発電所があり、その網で品質の低下（±0.2 Hz 超）のなかった日を 7 日続ける',
+    id: 'M31', era: 5, name: 'AFC で周波数を守る', goal: 'AFC を受け持つ発電所があり、その網で品質の低下（±0.2 Hz 超）のなかった日を 7 日続ける',
     cond: { kind: 'afcWeek', days: 7 }, units: ['power-system-U02', 'control-1-U07'],
     hint: 'AFC は調整池式かダムが受け持つ。回線がないと届かない',
     year: 1954, short: 'AFC の営業運転（松尾川・平岡）', text: '1954年3月、四国電力の松尾川第一・第二発電所で AFC が営業運転に入った（日立は「本邦におけるこの種装置の最初の製品」と書く）。1957年2月には中部電力が平岡水力に置いた',

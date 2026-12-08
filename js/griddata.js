@@ -107,7 +107,7 @@ export const LINES = {
   ac66: { name: '交流送電 66 kV', short: '交流 66 kV', kv: 66, cap: 30000, r: 0.1, cost: 800, era: 2, level: 5, hv: true, gates: ['line'], masteredGate: true, perf: 'line' },
   // 1.6.0：大正の 110 kV（猪苗代の 115 kV を表す）。55 kV（駒橋）・77 kV（谷村）は 66 kV で表す
   ac110: { name: '交流送電 110 kV', short: '交流 110 kV', kv: 110, cap: 70000, r: 0.07, cost: 1000, era: 3, hv: true, gates: ['line'], masteredGate: true, perf: 'line' },
-  ac154: { name: '交流送電 154 kV', short: '交流 154 kV', kv: 154, cap: 150000, r: 0.05, cost: 1200, era: 4, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line154' },
+  ac154: { name: '交流送電 154 kV', short: '交流 154 kV', kv: 154, cap: 150000, r: 0.05, cost: 1200, era: 3, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line154' },
   // 1.10.0 戦後復興の 275 kV（1952年 新北陸幹線）。送れる量は 154 kV の 150 MW を電圧の2乗で伸ばした約 478 MW → 450 MW。抵抗は太い電線・多導体で 0.03 Ω/km
   ac275: { name: '交流送電 275 kV', short: '交流 275 kV', kv: 275, cap: 450000, r: 0.03, cost: 2000, era: 5, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line275' },
   // 1.11.0 高度成長の 500 kV（房総線など）。275 kV で使い始めて後から 500 kV に上げることもできる（l.runKv = 275）
@@ -234,7 +234,7 @@ export const FC_MAX = 2;
 export const FC_HISTORY_SITES = ['sakuma', 'shinshinano'];
 export const FCS = {
   fcMercury: { name: '周波数変換所（水銀整流器）', short: 'FC（水銀）', era: 6, eff: 0.97, fail: 0.0012, arcBack: true, build: 900, gates: ['fc'], perf: 'fc', sizes: [[150000, 170000], [300000, 330000]] },
-  fcThyristor: { name: '周波数変換所（サイリスタ）', short: 'FC（サイリスタ）', era: 6, eff: 0.98, fail: 0.0006, arcBack: false, build: 900, gates: ['fc'], masteredGate: true, perf: 'fc', sizes: [[150000, 190000], [300000, 360000]] },
+  fcThyristor: { name: '周波数変換所（サイリスタ）', short: 'FC（サイリスタ）', era: 7, eff: 0.98, fail: 0.0006, arcBack: false, build: 900, gates: ['fc'], masteredGate: true, perf: 'fc', sizes: [[150000, 190000], [300000, 360000]] },
 };
 export const fcCost = (type, kw) => FCS[type]?.sizes?.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 1.1);
 export const fcEff = (f) => FCS[f?.type]?.eff ?? 0.97;
@@ -243,11 +243,11 @@ export const fcCapAt = (G, site, t = G.t) => fcsAt(G, site, t).reduce((a, f) => 
 // 1.14.0 直流の線と交直変換所（北本・自由モード。両端の変換所＋直流の線を1本で建てる。値はゲームの値）
 export const HVDC_SIZES = [150000, 300000, 600000]; // kW（150 MW・300 MW・600 MW）
 export const HVDC_MAX = 2;
-export const HVDC_ERA = 6;
+export const HVDC_ERA = 7;
 export const HVDC_CABLE_K = 8;
 export const HVDC_HISTORY = ['hakodate', 'kamikita'];
 export const isHokuhon = (a, b) => HVDC_HISTORY.includes(a) && HVDC_HISTORY.includes(b) && a !== b;
-export const HVDC = { name: '直流送電（交直変換所）', short: '直流送電', era: 6, eff: 0.98, kv: 250, r: 0.02, fail: 0.0006, build: 900, lineCost: 1500, cableK: HVDC_CABLE_K, gates: ['fc'], blueprint: 'hvdc', perf: 'hvdc', sizes: [[150000, 200000], [300000, 380000], [600000, 700000]] };
+export const HVDC = { name: '直流送電（交直変換所）', short: '直流送電', era: 7, eff: 0.98, kv: 250, r: 0.02, fail: 0.0006, build: 900, lineCost: 1500, cableK: HVDC_CABLE_K, gates: ['fc'], blueprint: 'hvdc', perf: 'hvdc', sizes: [[150000, 200000], [300000, 380000], [600000, 700000]] };
 export const hvdcConvCost = (kw) => HVDC.sizes.find((s) => s[0] === kw)?.[1] ?? Math.round(kw * 1.2);
 export function hvdcLoss(h, kw) {
   if (!(kw > 0)) return { convLoss: 0, lineLoss: 0, total: 0, eff: HVDC.eff * HVDC.eff };

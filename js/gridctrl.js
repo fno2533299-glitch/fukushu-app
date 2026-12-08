@@ -14,7 +14,7 @@ export const CTRL_STAGES = [
   { n: 0, name: '指令所（建物だけ）', what: '回線をたどった先に、まだ何も効かない（段 1 から効く）' },
   { n: 1, name: '給電所（電話・電力線搬送）', era: 3, gates: ['ctrl'], k: 14, days: 7, what: 'つながった発電所・線・変圧器の故障の停止時間 −20%（知らせが早く届く）' },
   { n: 2, name: '遠方監視制御', era: 5, gates: ['tele'], k: 28, days: 14, what: 'つながった水力（流れ込み・調整池式・ダム・揚水）の保守費 −30%（無人で動かせる）' },
-  { n: 3, name: 'AFC（自動周波数調整）', era: 6, gates: ['afc'], master: true, k: 56, days: 21, what: 'つながった調整池式・ダムが、需要の読み違いで出た周波数のずれを受け持って 0 に戻す' },
+  { n: 3, name: 'AFC（自動周波数調整）', era: 5, gates: ['afc'], master: true, k: 56, days: 21, what: 'つながった調整池式・ダムが、需要の読み違いで出た周波数のずれを受け持って 0 に戻す' },
   { n: 4, name: '経済運用計算機', era: 6, gates: ['econ'], k: 112, days: 28, what: 'つながった火力を等増分燃料費で配分できる（給電の切り替え）' },
   { n: 5, name: '総合自動給電', era: 6, gates: ['cdt'], master: true, k: 224, days: 35, what: 'マイクロ波でつながった設備を、計算機がオンラインで動かす（起動停止が起動費を見る・γ の自動・全域停電の復旧が早い）' },
 ];
@@ -30,7 +30,7 @@ export const CTRL_UNITS = ['power-system-U01', 'power-system-U02'];
 // ---- 保安通信の回線 ----
 // 電力線搬送は線の後付け対策（griddata.js の LINE_OPTS.carrier）。マイクロ波は地点と地点（G.links）
 // 費用（ゲームの値。円の側の表の値）：端局 2 か所で 30,000 ＋ 1 km あたり 300 ＋ 中継所 1 つ 15,000。工期 360 h ＋ 1 km あたり 1 h
-export const MICRO = { name: 'マイクロ波の回線', short: 'マイクロ波', era: 6, maxKm: 300, relayKm: 50, term: 30000, perKm: 300, relay: 15000, build: 360, perKmH: 1, gates: ['micro'], longKm: 100 };
+export const MICRO = { name: 'マイクロ波の回線', short: 'マイクロ波', era: 5, maxKm: 300, relayKm: 50, term: 30000, perKm: 300, relay: 15000, build: 360, perKmH: 1, gates: ['micro'], longKm: 100 };
 // フェージング：1日あたり 0.2%（ゲームの値）×（1 − 0.5 × 性能 micro）、台風の間 5 倍、スペースダイバーシティで半分。起きると 12 時間止まる
 export const FADE = { rate: 0.002, hours: 12, typhoonK: 5, diversK: 0.5 };
 export const CARRIER_WHY = '電力線搬送は送電線そのものに信号を乗せるので、線が止まると通信も止まる。だから大事な回線は、送電線と別の道（マイクロ波など）でも結ぶ';
@@ -213,7 +213,7 @@ export const hydroMaintSave = (G) => {
 // ---- マイクロ波の回線（G.links）：E5〜、どの 2 地点でも（送電線と別）。長さは 2 点の直線、300 km まで。海を越えてもよい ----
 export function quoteLink(G, lc, { a, b }) {
   if (!a || !b || a === b) return { ok: false, why: '2つの地点を選ぶ' };
-  if ((G.era || 1) < MICRO.era) return { ok: false, why: 'まだ先の時代の設備（高度成長から）', era: true };
+  if ((G.era || 1) < MICRO.era) return { ok: false, why: 'まだ先の時代の設備（戦後復興から）', era: true };
   for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
   const gc = gateCheck(lc, MICRO.gates);
   if (gc) return gc;
