@@ -5,7 +5,7 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, HVDC, hvdcName,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
@@ -461,15 +461,16 @@ export function daily(G, lc) {
   const towns = nodesOf(G).filter((n) => n.town && townActive(G, n));
   const repAvg = towns.reduce((a, n) => a + (G.rep[n.id] ?? 1), 0) / towns.length;
   const capN = appCap(G, lc);
-  let fits = used < lc.dmax - 1 && G.apps.length < capN;
+  const dmax = gridDmax(G, lc);
+  let fits = used < dmax - 1 && G.apps.length < capN;
   // 1.6.4：枠（1.8.1 時代の枠 appCap）か D_max で入らないとき、保留した申し込みがあれば、抽選に当たったら古い保留から取り下げて新しいものを入れる（罰なし）
   // 保留していない（未対応の）申し込みは取り下げない。保留を全部外しても入らないときは取り下げない
   if (!fits && G.apps.some((a) => a.held) && roll(0.6 * repAvg)) {
     const loadKw = G.loads.reduce((a, l) => a + l.kw, 0);
     const keep = G.apps.filter((a) => !a.held);
-    if (loadKw + keep.reduce((a, l) => a + l.kw, 0) < lc.dmax - 1 && keep.length < capN) {
+    if (loadKw + keep.reduce((a, l) => a + l.kw, 0) < dmax - 1 && keep.length < capN) {
       const held = G.apps.filter((a) => a.held).sort((a, b) => a.at - b.at);
-      while (held.length && !(used < lc.dmax - 1 && G.apps.length < capN)) {
+      while (held.length && !(used < dmax - 1 && G.apps.length < capN)) {
         const old = held.shift();
         G.apps = G.apps.filter((a) => a !== old);
         used -= old.kw;
@@ -539,7 +540,7 @@ export function daily(G, lc) {
       const existing = kind === 'grow' ? G.apps.find((a) => !a.held && a.kind === 'grow' && a.town === town) : null;
       let addedKw;
       if (existing) {
-        const availGrow = lc.dmax - (used - existing.kw);
+        const availGrow = dmax - (used - existing.kw);
         const nextRaw = Math.min(existing.kw + Math.max(1, raw), availGrow);
         const nextR = Math.min(roundKw(nextRaw), Math.floor(availGrow));
         addedKw = Math.max(1, nextR - existing.kw);
@@ -551,7 +552,7 @@ export function daily(G, lc) {
         existing.at = t;
         G.acc.apps++;
       } else {
-        const avail = lc.dmax - used;
+        const avail = dmax - used;
         const kw = Math.max(1, Math.min(raw, avail));
         const r = Math.min(Math.max(1, roundKw(kw)), Math.max(1, Math.floor(avail)));
         addedKw = Math.max(1, r);
@@ -1276,7 +1277,7 @@ export function hzConvTarget(G, id) {
   return { nodes, from, to: otherHz(from), plants, subs };
 }
 export function quoteHzConv(G, lc, id) {
-  const st = eraStatus(lc, HZCONV.era);
+  const st = eraStatus(G, HZCONV.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の工事（戦後復興から。昭和前期は試作）', era: true };
   const T = hzConvTarget(G, id);
   if (!T.from || !T.plants.length) return { ok: false, why: 'この地点の交流の網に、周波数の決まった交流の発電機がない' };

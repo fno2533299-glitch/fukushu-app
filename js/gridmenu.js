@@ -24,7 +24,7 @@ export function typeStatus(lc, kind, key, g = null) {
   }
   const D = kind === 'plant' ? Gm.PLANTS[key] : kind === 'line' ? Gm.LINES[key] : kind === 'conv' ? Gm.CONVS[key] : kind === 'fc' ? Gm.FCS[key] : kind === 'hvdc' ? Gm.HVDC : Gm.TR;
   const level = kind === 'line' ? D.level || 0 : 0;
-  const st = Gm.eraStatus(lc, D.era, level);
+  const st = Gm.eraStatus(g || lc, D.era, level, lc);
   if (st === 'no') return { ok: false, era: true, why: `まだ先の時代の設備（${eraName(D.era)}${level ? `・Lv${level}` : ''}から）` };
   const gc = Gm.gateCheck(lc, D.gates || [], !!D.masteredGate);
   if (gc) return gc;

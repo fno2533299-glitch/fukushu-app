@@ -5,7 +5,7 @@ import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
   BLUEPRINTS, buildPrice, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
-  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GOV_DROOPS, GOV_NUC_WHY, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
+  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
   OPT_K, optCostK, peakHour, PERF, plantEra, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_OPTS, SUB_SIZES, subCost, subSizeEra,
   TERRAINS, townActive, TR, YEAR_DAYS,
@@ -22,10 +22,12 @@ import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techChec
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
-export function eraStatus(lc, era, level = 0) {
+export function eraStatus(ctx, era, level = 0, lc = null) {
   if (era > MAX_ERA) return 'no';
-  if (era <= lc.era) return level && lc.level < level ? 'proto' : 'ok';
-  return era === lc.era + 1 ? 'proto' : 'no';
+  const curEra = ctx?.era || 1;
+  const curLv = lc?.level ?? ctx?.level ?? 1;
+  if (era <= curEra) return level && curLv < level ? 'proto' : 'ok';
+  return era === curEra + 1 ? 'proto' : 'no';
 }
 // 1.10.1 開放条件の2段：小さな設備は1問正解（lc.gate）、大きな設備・新しい方式は1問以上定着（lc.gateM。一度定着すれば下がらない）
 export function gateCheck(lc, gates, needMaster = false) {
@@ -146,7 +148,8 @@ export const CABLE_HISTORY = '史実モードでは、海底ケーブルの連�
 export const CABLE_TOO_LONG = '海の上が長すぎる（150 km をこえるケーブルはこの時代にはない）';
 // 島をまたぐ見積もり：{ ok:false, why, sea:true } か { ok:true, seaKm?, hop?, cableKm? }
 function straitCheck(G, lc, a, b, K) {
-  if (lc.era < STRAIT_ERA || K.dc) return { ok: false, why: seaWhy(G), sea: true };
+  const era = G?.era || 1;
+  if (era < STRAIT_ERA || K.dc) return { ok: false, why: seaWhy(G), sea: true };
   if (K.kv < STRAIT_KV) return { ok: false, why: `海峡を渡る線は ${STRAIT_KV} kV 以上（高い鉄塔で渡る送電線）`, sea: true, strait: true };
   const hist = modeOf(G) === 'history' && isJapan(G);
   const sk = isJapan(G) ? straitSea(a, b) : null;
@@ -158,12 +161,12 @@ function straitCheck(G, lc, a, b, K) {
   }
   const hop = isJapan(G) ? hopOf(a, b) : null;
   if (hop) {
-    if (lc.era < HOP_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : '島づたいの長い径間（中四幹線）は高度成長（E5）から', sea: true, strait: true };
+    if (era < HOP_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : '島づたいの長い径間（中四幹線）は高度成長（E5）から', sea: true, strait: true };
     const tc = techCheck(G, lc, { hop: true }, false);
     if (tc) return tc;
     return { ok: true, seaKm: hop.seaKm, hop };
   }
-  if (lc.era < CABLE_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : STRAIT_WIDE, sea: true, strait: true };
+  if (era < CABLE_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : STRAIT_WIDE, sea: true, strait: true };
   if (hist) return { ok: false, why: CABLE_HISTORY, sea: true, cable: true };
   const ck = isJapan(G) ? seaDist(a, b) : null;
   if (ck == null) return { ok: false, why: CABLE_TOO_LONG, sea: true, cable: true };
@@ -177,7 +180,7 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
-  const st = eraStatus(lc, Math.max(D.era, size[2]?.era || 0));
+  const st = eraStatus(G, Math.max(D.era, size[2]?.era || 0), 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   if (!siteAllows(G, type, site)) return { ok: false, why: D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
@@ -275,7 +278,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   const K = LINES[kind];
   if (!K || a === b) return { ok: false, why: '2つの地点を選ぶ' };
   const as275 = kind === 'ac500' && !!run275;
-  const st = eraStatus(lc, K.era, K.level);
+  const st = eraStatus(G, K.era, K.level, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   if (K.dc && !(nodeOf(G, a).town && nodeOf(G, b).town)) return { ok: false, why: '直流の配電線は、町と町の間だけ' };
   for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
@@ -373,7 +376,7 @@ export function quoteDualHz(G, lc, plantId) {
   if (p.dualHz) return { ok: false, why: 'すでに両サイクル発電所になっている' };
   if (p.dualHzAt > G.t) return { ok: false, why: '両サイクルの追加工事の最中' };
   if (!dualHzAllowed(G, p)) return { ok: false, why: '史実モードで両サイクルにできるのは桃山と佐久間の水力だけ' };
-  const st = eraStatus(lc, DUAL_HZ.era);
+  const st = eraStatus(G, DUAL_HZ.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の工事（大正から）', era: true };
   const gc = gateCheck(lc, DUAL_HZ.gates, false);
   if (gc) return gc;
@@ -479,7 +482,7 @@ export function addCircuit(G, lc, id) {
 // 対策の時代・設計図・技術（学習の単元は gates で見る）
 function optBlocked(G, lc, o) {
   const O = LINE_OPTS[o];
-  if (O.era && eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+  if (O.era && eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
   const tc = techCheck(G, lc, { lineOpt: o }, false);
   if (tc) return tc;
   if (O.blueprint && !lc.blueprint[O.blueprint]) return { ok: false, why: `設計図「${BLUEPRINTS[O.blueprint].name}」がない`, blueprint: O.blueprint };
@@ -490,7 +493,7 @@ export function optChoices(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return [];
   return Object.entries(LINE_OPTS)
-    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || l.cableKm > 0) && (!O.minKv || lineKv(l) >= O.minKv))
+    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(G, O.era, 0, lc) === 'ok') && (!O.cableOnly || l.cableKm > 0) && (!O.minKv || lineKv(l) >= O.minKv))
     .map(([o, O]) => ({ key: o, name: O.name, q: quoteLineOpt(G, lc, id, o) }));
 }
 export function quoteLineOpt(G, lc, id, o) {
@@ -506,7 +509,7 @@ export function quoteLineOpt(G, lc, id, o) {
   if (gc) return gc;
   const no = optBlocked(G, lc, o);
   if (no) return no;
-  const proto = eraStatus(lc, K.era, K.level) === 'proto';
+  const proto = eraStatus(G, K.era, K.level, lc) === 'proto';
   const ok = optCostK(o);
   const one = K.cost * l.km * ok * (proto ? 3 : 1); // 建設のときに足す場合の費用（1回線あたり）
   const base = Math.max(50, Math.round(one * l.n * RETRO_K));
@@ -528,7 +531,7 @@ export function addLineOpt(G, lc, id, o) {
 export function quoteSub(G, lc, { town, mva, opts = {} }) {
   if (!nodeOf(G, town)?.town || !SUB_SIZES.includes(mva)) return { ok: false, why: '町と容量を選ぶ' };
   if (!nodeOpen(G, town)) return { ok: false, why: closedWhy(G, nodeOf(G, town)), closed: true };
-  const st = eraStatus(lc, subSizeEra(mva));
+  const st = eraStatus(G, subSizeEra(mva), 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   const gc = gateCheck(lc, TR.gates, !!TR.masteredGate);
   if (gc) return gc;
@@ -541,7 +544,7 @@ export function quoteSub(G, lc, { town, mva, opts = {} }) {
     if (!on) continue;
     const O = SUB_OPTS[o];
     if (!O) return { ok: false, why: '保護リレーの種類が選べない' };
-    if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+    if (eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
     const og = gateCheck(lc, O.gates, !!O.masteredGate);
     if (og) return og;
     const otc = techCheck(G, lc, { subOpt: o }, false);
@@ -566,7 +569,7 @@ export function subOptChoices(G, lc, id) {
   const s = G.subs.find((x) => x.id === id);
   if (!s) return [];
   return Object.entries(SUB_OPTS)
-    .filter(([o, O]) => !s.opts?.[o] && eraStatus(lc, O.era) === 'ok')
+    .filter(([o, O]) => !s.opts?.[o] && eraStatus(G, O.era, 0, lc) === 'ok')
     .map(([o, O]) => ({ key: o, name: O.name, q: quoteSubOpt(G, lc, id, o) }));
 }
 export function quoteSubOpt(G, lc, id, o) {
@@ -579,7 +582,7 @@ export function quoteSubOpt(G, lc, id, o) {
   if (gc) return gc;
   const otc = techCheck(G, lc, { subOpt: o }, false);
   if (otc) return otc;
-  const proto = eraStatus(lc, subSizeEra(s.mva)) === 'proto';
+  const proto = eraStatus(G, subSizeEra(s.mva), 0, lc) === 'proto';
   const one = subCost(s.mva) * O.costK * (proto ? 3 : 1);
   const base = Math.max(50, Math.round(one * RETRO_K));
   const hours = buildHours(TR.build, lc, TR.perf, G);
@@ -618,7 +621,7 @@ export function quoteConv(G, lc, { type, kw, town }) {
   const D = CONVS[type];
   if (!D || !nodeOf(G, town)?.town || !CONV_SIZES.includes(kw)) return { ok: false, why: '町と種類・容量を選ぶ' };
   if (!nodeOpen(G, town)) return { ok: false, why: closedWhy(G, nodeOf(G, town)), closed: true };
-  const st = eraStatus(lc, D.era);
+  const st = eraStatus(G, D.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
@@ -664,7 +667,7 @@ export function quoteHvdc(G, lc, { a, b, kw, opts = {} }) {
   const A = nodeOf(G, a), B = nodeOf(G, b);
   if (!A || !B || a === b || !HVDC_SIZES.includes(kw)) return { ok: false, why: '2つの地点と容量を選ぶ' };
   for (const id of [a, b]) if (!nodeOpen(G, id)) return { ok: false, why: closedWhy(G, nodeOf(G, id)), closed: true };
-  const st = eraStatus(lc, HVDC.era);
+  const st = eraStatus(G, HVDC.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   if (modeOf(G) === 'history' && isJapan(G) && !isHokuhon(a, b)) {
     return { ok: false, why: '史実モードで直流送電を建てられるのは北本連系（函館〜上北）だけ' };
@@ -736,7 +739,7 @@ export function quoteHvdcOpt(G, lc, id, o = 'bury') {
   if (gc) return gc;
   const no = optBlocked(G, lc, o);
   if (no) return no;
-  const proto = eraStatus(lc, HVDC.era) === 'proto';
+  const proto = eraStatus(G, HVDC.era, 0, lc) === 'proto';
   const one = HVDC.lineCost * h.km * OPT_K * (proto ? 3 : 1);
   const base = Math.max(50, Math.round(one * RETRO_K));
   const hours = buildHours(12 + Math.min(228, h.km), lc, 'cable', G);
@@ -764,7 +767,7 @@ export function quoteFc(G, lc, { type, kw, site }) {
   const D = FCS[type];
   if (!D || !FC_SIZES.includes(kw) || !nodeOf(G, site)) return { ok: false, why: '地点と種類・容量を選ぶ' };
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
-  const st = eraStatus(lc, D.era);
+  const st = eraStatus(G, D.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
   if (!fcSiteAllows(G, site)) {
     if (modeOf(G) === 'history' && isJapan(G)) return { ok: false, why: '史実モードで FC を建てられるのは佐久間と新信濃だけ' };
@@ -912,7 +915,7 @@ function bestSubQuote(G, lc, town, needKw) {
 
 function bestConvQuote(G, lc, town, needKw, assumeSub = false) {
   const gProxy = assumeSub && !G.subs.some((s) => s.town === town) ? { ...G, subs: [...G.subs, { town }] } : G;
-  const types = eraStatus(lc, CONVS.mercury.era) === 'ok' && !gateCheck(lc, CONVS.mercury.gates, true) ? ['mercury', 'rotary'] : ['rotary', 'mercury'];
+  const types = eraStatus(G, CONVS.mercury.era, 0, lc) === 'ok' && !gateCheck(lc, CONVS.mercury.gates, true) ? ['mercury', 'rotary'] : ['rotary', 'mercury'];
   const sizes = CONV_SIZES.filter((k) => k >= needKw);
   for (const type of types) {
     for (const kw of sizes) {
@@ -1209,9 +1212,9 @@ export const BOND_DAYS = 120;
 export const STD_MARGIN = { 1: 0.35, 2: 0.4, 3: 0.7, 4: 0.75, 5: 0.7, 6: 0.85, 7: 0.85 };
 const shapeMean = (t) => LOADS[t].shape.reduce((a, b) => a + b, 0) / 24;
 export function stdProfit(G, lc) {
-  const era = Math.min(7, Math.max(1, lc?.era || G?.era || 1));
+  const era = Math.min(7, Math.max(1, G?.era || lc?.era || 1));
   const level = Math.max(1, lc?.level || 1);
-  const dmax = lc?.dmax ?? dmaxOf(level, lc?.mastered || 0, era);
+  const dmax = gridDmax(G, lc);
   const mix = loadMix(era, level);
   const w = Object.values(mix).reduce((a, b) => a + b, 0) || 1;
   let revPerKw = 0;
@@ -1371,7 +1374,7 @@ export function researchHour(G, lc = null) {
     changed = true;
     if (d.kind === 'tech') {
       const t = techOf(d.id);
-      if (t) finishTechRecord(G, t);
+      if (t) finishTechRecord(G, t, { lc });
     } else {
       const k = d.key;
       const before = lc ? perfNow(G, lc, k) : null;
@@ -1668,7 +1671,7 @@ export function overview(G, lc) {
   const peak = Math.max(...Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0)), 0);
   const biggest = Math.max(0, ...ready.map((p) => p.kw));
   const accepted = G.loads.reduce((a, l) => a + l.kw, 0);
-  return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: lc.dmax, reserveKw: G.reserve * peak };
+  return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: gridDmax(G, lc), reserveKw: G.reserve * peak };
 }
 
 // 1.20.0 N-1 予備力の判定（cap - biggest と peak を比べる）

@@ -385,7 +385,7 @@ export function buildPanel(g, lc) {
   };
   const priceStr = (pr, suffix = '') => (pr.yen > 0 ? `${A.num(pr.cost)} コイン${suffix}＋${yenShort(pr.yen)}${suffix}` : `${A.num(pr.cost)} コイン${suffix}`);
   const range = (D) => {
-    const ok = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
+    const ok = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     if (!ok.length) return '';
     const pr = Gm.buildPrice(ok[0][1], Gm.plantEra(Object.keys(Gm.PLANTS).find((k) => Gm.PLANTS[k] === D), ok[0][0]), lc, D.perf);
     return `${kw(ok[0][0])}〜${kw(ok[ok.length - 1][0])} ・ ${priceStr(pr)}〜`;
@@ -396,7 +396,7 @@ export function buildPanel(g, lc) {
     return item('line', k, K.name, `1回線で ${kw(K.cap)} まで ・ ${priceStr(pr, '/km')}`, linePic(k));
   }).join('')
     + item('hvdc', 'hvdc', Gm.HVDC.name, `150・300・600 MW ・ 変換所 2 か所＋直流の線 ・ ${priceStr(Gm.buildPrice(Gm.hvdcConvCost(Gm.HVDC_SIZES[0]) + Gm.HVDC.lineCost * 50, Gm.HVDC.era, lc, Gm.HVDC.perf))}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは北本（函館〜上北）' : ''}`, pic('hvdc', 'mini'));
-  const maxSub = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no').slice(-1)[0] || 100;
+  const maxSub = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(g, Gm.subSizeEra(m), 0, lc) !== 'no').slice(-1)[0] || 100;
   const subPr = Gm.buildPrice(Gm.subCost(Gm.SUB_SIZES[0]), Gm.subSizeEra(Gm.SUB_SIZES[0]), lc, Gm.TR.perf);
   const subs = item('sub', 'tr', '変圧器（変電所）', `0.1〜${maxSub} MVA ・ ${priceStr(subPr)}〜 ・ 1つの町に2台まで`, pic('sub', 'mini'));
   const convs = Object.entries(Gm.CONVS)
@@ -579,7 +579,7 @@ export function pick(id) {
   if (U.B.kind === 'plant') {
     U.B.site = id;
     const D = Gm.PLANTS[U.B.type];
-    const sizes = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
+    const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     const fit = sizes.find((z) => Gm.quotePlant(g, lc, { type: U.B.type, kw: z[0], site: id }).ok) || sizes[0];
     if (!U.B.size || !sizes.some((z) => z[0] === U.B.size)) U.B.size = fit[0];
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
@@ -709,7 +709,7 @@ export function renderBuildCardInto(sb) {
   const perfSec = (inner) => (inner ? `<details class="gdsec gsperf"${buildPerfOpen ? ' open' : ''}><summary>性能を見る</summary><div class="in">${inner}</div></details>` : '');
   if (U.B.kind === 'plant') {
     const D = Gm.PLANTS[U.B.type];
-    const sizes = D.sizes.filter((z) => Gm.eraStatus(lc, Math.max(D.era, z[2]?.era || 0)) !== 'no');
+    const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     U.B.gov ||= { mode: 'free', droop: 0.05 };
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
     const eff = D.coal
@@ -731,8 +731,8 @@ export function renderBuildCardInto(sb) {
       const freqLine = q.freq ? `<p class="small">周波数 <b>${q.freq} Hz</b>（${q.newHz ? 'この網で初めて決める。あとから変えられない' : 'つながっている網の周波数'}）${q.newHz ? ' <button class="btn small" data-hz>選び直す</button>' : ''}</p>` : '';
       price = `${freqLine}${q.ok ? costRowHtml(q) : whyHtml(q)}`;
     }
-    const minOver = Gm.minOverDmax(U.B.type, U.B.size, lc.dmax);
-    const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(lc, Gm.DUAL_HZ.era) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
+    const minOver = Gm.minOverDmax(U.B.type, U.B.size, Gm.gridDmax(g, lc));
+    const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(g, Gm.DUAL_HZ.era, 0, lc) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
       ? '<p class="small">建てたあと、発電所の詳細から両サイクルにできる</p>'
       : '';
     if (D.ac && lc.gate.freq && q.hz !== true) {
@@ -786,7 +786,7 @@ export function renderBuildCardInto(sb) {
     if (q.cableKm > 0) for (const k of ['direct', 'detour']) if (!r[k].hazards.includes('anchor')) r[k].hazards = [...r[k].hazards, 'anchor'];
     const capNow = run275 ? Gm.LINES.ac275.cap : K.cap;
     const lossFull = Gm.lineLoss(U.B.lk, r[U.B.route].km, 1, capNow, 0, run275 ? 275 : null) / capNow;
-    const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([, O]) => (!O.era || Gm.eraStatus(lc, O.era) === 'ok') && (!O.cableOnly || q.cableKm > 0) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
+    const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([, O]) => (!O.era || Gm.eraStatus(g, O.era, 0, lc) === 'ok') && (!O.cableOnly || q.cableKm > 0) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
     const mode500 = U.B.lk === 'ac500'
       ? `<div class="gseg">${[[false, '500 kV で使う'], [true, '500 kV 設計・275 kV で使う']].map(([v, lb]) => `<button class="btn small ${run275 === v ? 'on' : ''}" data-brun275="${v ? '1' : '0'}">${lb}</button>`).join('')}</div>${run275 ? `<p class="small">500 kV の設計図がなくても建てられる。あとで線の費用の ${Math.round(Gm.UP500_COST_K * 10)} 割・工期 ${Gm.UP500_HOURS_DIV} 分の 1 で 500 kV に上げられる（工事の間も 275 kV で動く）</p>` : ''}`
       : '';
@@ -861,11 +861,11 @@ export function renderBuildCardInto(sb) {
     ({ q, title, price, notes, perf, what, doBuild } = (U.B.kind === 'ctrl' ? Cu.ctrlBuildCard : Cu.linkBuildCard)(g, lc, { costRowHtml }));
   } else {
     U.B.opts ||= {};
-    const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(lc, Gm.subSizeEra(m)) !== 'no');
+    const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(g, Gm.subSizeEra(m), 0, lc) !== 'no');
     if (!subSizes.includes(U.B.mva)) U.B.mva = subSizes[0];
-    const availRelays = Object.entries(Gm.SUB_OPTS).filter(([, O]) => Gm.eraStatus(lc, O.era) === 'ok');
+    const availRelays = Object.entries(Gm.SUB_OPTS).filter(([, O]) => Gm.eraStatus(g, O.era, 0, lc) === 'ok');
     for (const [k] of Object.entries(U.B.opts)) {
-      if (U.B.opts[k] && (!Gm.SUB_OPTS[k] || Gm.eraStatus(lc, Gm.SUB_OPTS[k].era) !== 'ok' || !lc.gate.prot)) delete U.B.opts[k];
+      if (U.B.opts[k] && (!Gm.SUB_OPTS[k] || Gm.eraStatus(g, Gm.SUB_OPTS[k].era, 0, lc) !== 'ok' || !lc.gate.prot)) delete U.B.opts[k];
     }
     q = Gm.quoteSub(g, lc, { town: U.B.town, mva: U.B.mva, opts: U.B.opts });
     title = `${A.esc(Gm.nodeOf(g, U.B.town).name)}に<br>変圧器（変電所）`;
@@ -885,7 +885,7 @@ export function renderBuildCardInto(sb) {
           .filter(([, O]) => O.kind === 'relay')
           .map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${A.esc(O.desc)}（費用 +${Math.round(O.costK * 100)}%）</small></span></label>`)
           .join('');
-        const hasStatic = Gm.eraStatus(lc, Gm.SUB_OPTS.staticRelay.era) === 'ok';
+        const hasStatic = Gm.eraStatus(g, Gm.SUB_OPTS.staticRelay.era, 0, lc) === 'ok';
         const genHtml = hasStatic
           ? `<p class="small">リレーの世代</p><div class="gseg">
               <button class="btn small ${!U.B.opts.staticRelay ? 'on' : ''}" data-bsubgen="em">電磁形（初期値）</button>

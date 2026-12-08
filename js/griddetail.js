@@ -30,7 +30,7 @@ const govDraft = new Map();
 const fcCache = new Map();
 const FC_STEP = 2;
 const fcKey = (g, lc, town, ids) =>
-  `${Gm.modeOf(g)}|${g.islandNo}|${g.t}|${g.nextId}|${g.plants.length},${g.lines.length},${g.subs.length},${(g.convs || []).length},${(g.fcs || []).length},${(g.hvdcs || []).length},${g.loads.length}|${g.plants.map((p) => `${p.idle ? 1 : 0}${p.dualHz ? p.hz : ''}`).join('')}|${JSON.stringify(g.fcCtrl || {})}|${JSON.stringify(g.hvdcCtrl || {})}|${g.reserve}|${lc.dmax}|${g.era}|${town}|${ids.join(',')}`;
+  `${Gm.modeOf(g)}|${g.islandNo}|${g.t}|${g.nextId}|${g.plants.length},${g.lines.length},${g.subs.length},${(g.convs || []).length},${(g.fcs || []).length},${(g.hvdcs || []).length},${g.loads.length}|${g.plants.map((p) => `${p.idle ? 1 : 0}${p.dualHz ? p.hz : ''}`).join('')}|${JSON.stringify(g.fcCtrl || {})}|${JSON.stringify(g.hvdcCtrl || {})}|${g.reserve}|${Gm.gridDmax(g, lc)}|${g.era}|${town}|${ids.join(',')}`;
 function outlookOf(g, lc, town, ids) {
   const k = fcKey(g, lc, town, ids);
   let o = fcCache.get(k);

@@ -869,13 +869,15 @@ function devSheet() {
     <p class="small">${DEV.demo ? 'デモ' : '開発者'}の系統だけを変えます（本番の系統・記録・コインは変わりません）。マイナスも入れられます（赤字を試す）。</p>
     <h3>学習</h3>
     <label class="row"><input type="checkbox" data-gates ${o.ignoreGates ? 'checked' : ''}><span>学習の条件を無視<small>すべての種類が建てられる（建設の条件・設計図をすべて開く）</small></span></label>
+    <label class="row"><input type="checkbox" data-devtechs ${o.ignoreTechs ? 'checked' : ''}><span>技術の研究を無視<small>時代の技術をすべて研究済みとして扱う</small></span></label>
+    ${o.ignoreTechs ? '' : `<div class="gdevt"><div class="gseg gwrap"><button class="btn small" data-devtall="1">この時代を研究済みに</button><button class="btn small" data-devtall="0">未研究に戻す</button></div>${Gm.techsOfEra(g.era || 1).map((t) => `<label class="row"><input type="checkbox" data-devt="${t.id}" ${Gm.techDone(g, t.id) ? 'checked' : ''}><span>${A.esc(t.name)}</span></label>`).join('')}</div>`}
     <label class="row"><input type="checkbox" data-perfon ${o.perf != null ? 'checked' : ''}><span>性能の単元の定着の割合を選ぶ<small>外すと本番の記録の値（熱効率・故障・工期などに効く）</small></span></label>
     ${o.perf != null ? `<label class="row"><input type="range" min="0" max="100" step="5" value="${perfNow}" data-perf><b data-perfv>${perfNow}%</b></label>` : ''}
     <h3>時代とレベル</h3>
     <label class="row"><span>レベル</span><input type="number" min="1" max="60" value="${o.level ?? real.level}" data-level class="gnum"></label>
     <label class="row"><span>時代</span><select data-era><option value="">レベルから決める</option>${Gm.ERAS.filter((e) => e.n <= Gm.MAX_ERA).map((e) => `<option value="${e.n}" ${o.era === e.n ? 'selected' : ''}>${e.id} ${e.name}</option>`).join('')}</select></label>
     <label class="row"><span>定着の問題数</span><input type="number" min="0" max="5000" value="${o.mastered ?? real.mastered}" data-mastered class="gnum"></label>
-    <p class="small">いま：Lv ${lc.level} ・ ${eraName(lc.era)} ・ 定着 ${lc.mastered}問 ・ 需要の上限 ${kw(lc.dmax)}${DEV.demo ? '' : `（本番の記録は Lv ${real.level}・定着 ${real.mastered}問）`}</p>
+    <p class="small">いま：Lv ${lc.level} ・ ${eraName(g.era || 1)} ・ 定着 ${lc.mastered}問 ・ 需要の上限 ${kw(Gm.gridDmax(g, lc))}${DEV.demo ? '' : `（本番の記録は Lv ${real.level}・定着 ${real.mastered}問）`}</p>
     <button class="btn small" data-devreal>${DEV.demo ? '最初の値に戻す' : '本番の記録の値に戻す'}</button>
     <h3>事故・出来事をすぐ起こす</h3>
     <div class="grow gpick"><select data-inckey>${incs}</select><button class="btn small" data-incgo>起こす</button></div>
@@ -889,8 +891,14 @@ function devSheet() {
       const set = async (patch) => {
         Object.assign(o, patch);
         const l2 = learningNow();
-        if (l2.era < G().era) G().era = l2.era;
-        else Gm.applyLearning(G(), l2);
+        if (l2.devEra != null && l2.devEra !== G().era) {
+          G().era = l2.devEra;
+          (G().eraTechs ||= {})[G().era] = Gm.techsOfEra(G().era).map((t) => t.id);
+        } else if (l2.era < G().era) {
+          G().era = l2.era;
+        } else {
+          Gm.applyLearning(G(), l2);
+        }
         await save();
         close();
         await screen();
@@ -931,6 +939,25 @@ function devSheet() {
         yenDone('借入れと経営再建を解いた');
       });
       $('[data-gates]').onchange = (e) => set({ ignoreGates: e.target.checked });
+      $('[data-devtechs]').onchange = (e) => set({ ignoreTechs: e.target.checked });
+      onAll('[data-devt]', 'change', async (e) => {
+        const id = e.currentTarget.dataset.devt;
+        (G().tech ||= {})[id] = e.currentTarget.checked ? { t: G().t, dev: true } : false;
+        Gm.tryAdvanceEra(G(), learningNow());
+        await save();
+        close();
+        await screen();
+        devSheet();
+      });
+      onAll('[data-devtall]', 'click', async (e) => {
+        const on = e.currentTarget.dataset.devtall === '1';
+        for (const t of Gm.techsOfEra(G().era || 1)) (G().tech ||= {})[t.id] = on ? { t: G().t, dev: true } : false;
+        if (on) Gm.tryAdvanceEra(G(), learningNow());
+        await save();
+        close();
+        await screen();
+        devSheet();
+      });
       $('[data-perfon]').onchange = (e) => set({ perf: e.target.checked ? o.perf ?? 0.5 : null });
       onAll('[data-perf]', 'input', (e) => ($('[data-perfv]').textContent = `${e.target.value}%`));
       onAll('[data-perf]', 'change', (e) => set({ perf: Number(e.target.value) / 100 }));

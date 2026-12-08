@@ -110,7 +110,7 @@ export function ctrlFinish(G, t, lc = null) {
   if (c.stage >= 5 && c.gammaAuto === undefined) c.gammaAuto = true;
   const tid = `ctrl${c.stage}`;
   const tObj = techOf(tid);
-  if (tObj) finishTechRecord(G, tObj, { report: false });
+  if (tObj) finishTechRecord(G, tObj, { report: false, lc });
   syncCtrlTechStage(G);
   const S = CTRL_STAGES[c.stage];
   note(G, `指令所が「${S.name}」になった（段 ${c.stage}）`);

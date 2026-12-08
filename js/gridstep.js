@@ -18,6 +18,7 @@ import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_R
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { expireMachAsks } from './gridconsult.js';
+import { tryAdvanceEra } from './gridtech.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -507,21 +508,7 @@ export function applyLearning(G, lc) {
   if (!G.appRule121) migrateApps121(G, lc);
   // 性能の上乗せは、これまでの最大値を残す（下がらない）
   for (const k of Object.keys(lc.perf)) G.perfMax[k] = Math.max(G.perfMax[k] || 0, lc.perf[k]);
-  if (lc.era > G.era) {
-    const before = G.era;
-    G.era = lc.era;
-    if (lc.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
-    G.eraUp = lc.era;
-    G.eraUpFrom = Math.min(G.eraUpFrom ?? before, before); // 演出を見る前に2つ進んだときも、開いたエリアをまとめて出す
-    const E = ERAS[lc.era - 1];
-    note(G, `時代が ${E.name} に進んだ`);
-    const opened = openedAreas(G, before, lc.era);
-    if (opened.length) note(G, `${opened.join('・')}が開いた`);
-    const facts = isJapan(G) ? J.ERA_FACTS[lc.era] || [] : [];
-    const ms = newMissions(G, before, lc.era); // 1.8.0 新しく出たミッション
-    if (ms.length) note(G, `新しいミッション：${ms.map((m) => m.name).join('・')}`);
-    addReport(G, { title: `時代が進んだ：${E.name}（${E.year}）`, what: `新しい設備と需要が登場する。${opened.length ? `建てられる範囲が広がった（${opened.join('・')}）。` : ''}${facts.length ? `史実：${facts.join('。')}（確かめた）。` : ''}${ms.length ? `新しいミッション：${ms.map((m) => m.name).join('・')}（一覧の「ミッション」）。` : ''}`, units: [] });
-  }
+  tryAdvanceEra(G, lc);
 }
 // 時代 from → to で新しく開いたエリア（日本列島。エリアの町か水力の地点のどれかが開いたら）
 export function openedAreas(G, from, to) {

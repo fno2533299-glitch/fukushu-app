@@ -356,6 +356,14 @@ export function dmaxKw(level, mastered) {
 export const ERA_K = { 1: 1, 2: 1, 3: 10, 4: 12, 5: 24, 6: 24 };
 export const eraK = (era) => ERA_K[era] ?? 1;
 export const dmaxOf = (level, mastered, era = eraOf(level)) => dmaxKw(level, mastered) * eraK(era);
+// 1.25.0 系統ごとの時代で計算する需要の上限 D_max（古いテストの固定 dmax 指定も壊さない）
+export function gridDmax(G, lc) {
+  if (!lc) return dmaxOf(1, 0, G?.era || 1);
+  const std = dmaxOf(lc.level, lc.mastered, lc.era);
+  const kwOnly = dmaxKw(lc.level, lc.mastered);
+  if (lc.dmax != null && Math.abs(lc.dmax - std) > 1e-6 && Math.abs(lc.dmax - kwOnly) > 1e-6) return lc.dmax;
+  return dmaxOf(lc.level, lc.mastered, G?.era || lc.era || 1);
+}
 
 // ---- 学習との結びつき（設計 6章） ----
 // GATES：建設できる＝どれかの単元で1問正解。PERF：性能の単元（科目ごとの定着の割合の平均の最大。これまでの最大値）

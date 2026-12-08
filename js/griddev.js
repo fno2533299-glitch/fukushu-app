@@ -66,6 +66,7 @@ export function devLearning(real, opts) {
   return Gm.blankLearning({
     level,
     era,
+    devEra: opts.era != null ? era : null,
     mastered,
     dmax: Gm.dmaxOf(level, mastered, era), // 1.10.0 時代の倍率（ERA_K）も
     gate: opts.ignoreGates ? all(Gm.GATES, true) : { ...real.gate },
@@ -80,7 +81,12 @@ export function devLearning(real, opts) {
 
 // 1刻みずつ進める（開いている間と同じ扱い：期限の来た事故は標準の被害で片づく）。money：1日の収益の内訳の記録（直近24刻み）
 export function advance(G, lc, n, money = null) {
-  if (lc.era < G.era) G.era = lc.era; // 開発者モードでは時代を戻せる
+  if (lc.devEra != null && lc.devEra !== G.era) {
+    G.era = lc.devEra;
+    (G.eraTechs ||= {})[G.era] = Gm.techsOfEra(G.era).map((t) => t.id);
+  } else if (lc.era < G.era) {
+    G.era = lc.era; // 開発者モードでは時代を戻せる
+  }
   Gm.applyLearning(G, lc);
   for (let i = 0; i < n; i++) {
     const a = G.acc;

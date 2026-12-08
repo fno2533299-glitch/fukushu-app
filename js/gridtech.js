@@ -2,10 +2,12 @@
 // 表に 1 行足すだけで技術を増やせる。史実の年は 試作/Gemini関係/Claude確認_技術の初出と研究所.md の出典で確かめたものだけ conf: true
 // 注意：循環読み込みになるため、下の import の値はこのファイルのトップレベルでは読まず、関数の中だけで使う
 
-import { CONVS, FCS, GATE_NAMES, HVDC, LINES, PLANTS, roundYen, SUB_OPTS } from './griddata.js';
-import { addReport, note } from './gridevents.js';
+import * as J from './gridjapan.js';
+import { CONVS, ERAS, FCS, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, PLANTS, roundYen, SUB_OPTS, yearOf } from './griddata.js';
+import { addReport, newMissions, note } from './gridevents.js';
 import { canSpend, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
 import { CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
+import { openedAreas } from './gridstep.js';
 
 export const TECHS = [
   // ---- 明治後期（era: 2） ----
@@ -399,7 +401,7 @@ export function startTech(G, lc, id) {
   return q;
 }
 
-export function finishTechRecord(G, t, { report = true } = {}) {
+export function finishTechRecord(G, t, { report = true, lc = null } = {}) {
   (G.tech ||= {})[t.id] = { t: G.t };
   ((G.rd ||= {}).lastTech ||= {})[t.id] = { t: G.t, name: t.name, opensText: t.opensText, year: t.year, conf: t.conf };
   syncCtrlTechStage(G);
@@ -408,6 +410,58 @@ export function finishTechRecord(G, t, { report = true } = {}) {
     note(G, `「${t.name}」の研究が終わった（${t.opensText}が使える）`);
     addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が建てられるようになった（${yr}）。`, units: [], ok: true });
   }
+  if (lc) tryAdvanceEra(G, lc);
+}
+
+// ---- 1.25.0 時代の進み方（レベル＋その時代の技術をすべて研究） ----
+export function eraReqTechs(G, era = G?.era || 1) {
+  if (era <= 1) return []; // 明治前期 → 明治後期はレベルだけ
+  if (Array.isArray(G?.eraTechs?.[era])) return G.eraTechs[era];
+  return techsOfEra(era).map((t) => t.id);
+}
+
+export function eraProgress(G, lc) {
+  const era = G?.era || 1;
+  const isLast = era >= MAX_ERA;
+  const nextEra = isLast ? null : era + 1;
+  const E = nextEra ? ERAS[nextEra - 1] : null;
+  const level = lc?.level || 1;
+  const needLevel = E ? E.level : ERAS[MAX_ERA - 1].level;
+  const levelOk = isLast ? false : level >= needLevel;
+  const reqIds = isLast ? [] : eraReqTechs(G, era);
+  const doneIds = reqIds.filter((id) => techDone(G, id, lc));
+  const remainIds = reqIds.filter((id) => !techDone(G, id, lc));
+  const techOk = remainIds.length === 0;
+  const canAdvance = !isLast && levelOk && techOk;
+  return { era, nextEra, nextName: E?.name || null, level, needLevel, levelOk, reqIds, doneIds, remainIds, techOk, canAdvance, isLast };
+}
+
+export function tryAdvanceEra(G, lc) {
+  if (!G || !lc) return false;
+  const cur = G.era || 1;
+  if (cur >= MAX_ERA) return false;
+  const next = cur + 1;
+  const E = ERAS[next - 1];
+  if (!E || (lc.level || 1) < E.level) return false;
+  const req = eraReqTechs(G, cur);
+  if (!req.every((id) => techDone(G, id, lc))) return false;
+  G.era = next;
+  (G.eraTechs ||= {})[next] = techsOfEra(next).map((t) => t.id);
+  if (next >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+  G.eraUp = next;
+  G.eraUpFrom = Math.min(G.eraUpFrom ?? cur, cur);
+  note(G, `時代が ${E.name} に進んだ`);
+  const opened = openedAreas(G, cur, next);
+  if (opened.length) note(G, `${opened.join('・')}が開いた`);
+  const facts = isJapan(G) ? J.ERA_FACTS[next] || [] : [];
+  const ms = newMissions(G, cur, next);
+  if (ms.length) note(G, `新しいミッション：${ms.map((m) => m.name).join('・')}`);
+  addReport(G, {
+    title: `時代が進んだ：${E.name}（${E.year}）`,
+    what: `新しい設備と需要が登場する。${opened.length ? `建てられる範囲が広がった（${opened.join('・')}）。` : ''}${facts.length ? `史実：${facts.join('。')}（確かめた）。` : ''}${ms.length ? `新しいミッション：${ms.map((m) => m.name).join('・')}（一覧の「ミッション」）。` : ''}`,
+    units: [],
+  });
+  return true;
 }
 
 // ---- 古いバックアップからの移行 ----

@@ -248,7 +248,7 @@ export function listPanel(g, lc) {
   }).join('');
 
   const emptyAppNote = !g.apps.length
-    ? `<p class="note">${Gm.overview(g, lc).accepted >= lc.dmax - 1 ? '需要の上限に達しています。レベルと定着が増えると、また届きます' : 'いまはありません（1日に1件ほど届きます）'}</p>`
+    ? `<p class="note">${Gm.overview(g, lc).accepted >= Gm.gridDmax(g, lc) - 1 ? '需要の上限に達しています。レベルと定着が増えると、また届きます' : 'いまはありません（1日に1件ほど届きます）'}</p>`
     : '';
 
   // 3. 発電所
