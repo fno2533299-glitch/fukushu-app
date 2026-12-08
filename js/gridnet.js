@@ -36,6 +36,30 @@ export function setInspectSeason(G, plantId, season) {
   return { ok: true, plant: p, season: s };
 }
 export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t);
+// 1.24.0 運転・一覧共通の発電所状態バッジ（全力／調整運転／最低出力／停止系）
+export function plantStatus(G, lc, p) {
+  const t = G.t;
+  if (nucInspecting(p, t)) return { cls: 'insp', label: '定期検査', bar: null };
+  if (p.readyAt > t) return { cls: 'build', label: '工事中', bar: null };
+  if (p.downUntil > t) return { cls: 'down', label: '故障', bar: null };
+  if (p.hold > t) return { cls: 'down', label: '復旧待ち', bar: null };
+  if (p.idle) return { cls: 'idle', label: '休止', bar: null };
+  if (p.switchUntil > t) return { cls: 'wait', label: '切替中', bar: null };
+  if ((G.last?.pumpBy?.[p.id] || 0) > 0.05) return { cls: 'pump', label: 'くみ上げ', bar: null };
+  if (p.on) {
+    const out = G.last?.plants?.[p.id] || 0;
+    const cap = Math.max(0, capNow(G, p, t, false, lc));
+    const minKw = (PLANTS[p.type]?.min || 0) * p.kw;
+    const bar = Math.max(0, Math.min(100, (out / Math.max(p.kw, 1)) * 100));
+    if (out > 1e-6 && (cap > 1e-6 ? out >= cap * 0.98 - 1e-9 : out >= p.kw * 0.98 - 1e-9)) {
+      return { cls: 'full', label: '全力', bar };
+    }
+    if (out <= minKw + 1e-6) return { cls: 'min', label: '最低出力', bar };
+    return { cls: 'run', label: '調整運転', bar };
+  }
+  if (p.onAt != null) return { cls: 'start', label: '起動中', bar: null };
+  return { cls: 'wait', label: '待機', bar: null };
+}
 // 1.8.2：性能は perfNow（学習で決まる性能 ×（1 ＋ 研究開発の段 × 0.04）。1 を超えない）。G がなければ学習の分だけ
 export function plantEff(p, lc, G = null) {
   const [lo, hi] = P(p).eff;
@@ -117,7 +141,7 @@ export function lineActive(G, l, t) {
   // 送電線（11 kV 以上）は、町の側に動いている変電所がないとつながらない
   return [l.a, l.b].every((id) => !nodeOf(G, id).town || subsAt(G, id, t).length > 0);
 }
-export function lineHazard(G, l, t, lc) {
+export function lineHazard(G, l, t, lc, maint = G.maint) {
   const K = LINES[l.kind];
   const m = { thunder: 1, coast: 1, snow: 1 };
   for (const h of l.hazards) {
@@ -129,7 +153,7 @@ export function lineHazard(G, l, t, lc) {
   }
   if (evOn(G, 'typhoon', t) && l.hazards.includes('coast')) m.coast *= 3;
   if (evOn(G, 'snowstorm', t) && l.hazards.includes('snow')) m.snow *= 3;
-  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (G.maint === 'defer' ? 2.5 : 1);
+  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (maint === 'defer' ? 2.5 : 1);
   if (evOn(G, 'typhoon', t)) base *= 5;
   if (l.overH > 0) base *= 3;
   return { perDay: base * m.thunder * m.coast * m.snow, m };
@@ -1408,15 +1432,17 @@ function plantWhy(G, p, r, t) {
   if (p.switchUntil > t) return { k: 'switching', h: p.switchUntil - t };
   if (p.hold > t) return { k: 'black', h: p.hold - t };
   const c = r?.commit.get(p.id);
+  const hasContract = !!r && r.net.nodes.some((n) => G.loads.some((l) => l.town === n && l.kw > 0));
   if (p.onAt != null) return { k: 'start', h: Math.max(1, p.onAt - t), res: !!c && !c.wantShort };
   if (!p.on) {
+    if ((!r || (!(r.load > 1e-6) && !(r.fcOut > 1e-6))) && !hasContract) return { k: 'noDemand' };
     const shortNow = r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999)));
     if (c?.minDown > 0 && (c.want || c.wantShort || shortNow)) return { k: 'minDown', h: c.minDown };
     return { k: shortNow ? 'late' : 'enough', h: P(p).start };
   }
   const out = r?.out.get(p.id) || 0;
   const cap = capNow(G, p, t);
-  if (!r || r.load <= 0) return { k: 'noLoad' };
+  if (!r || r.load <= 0) return !hasContract ? { k: 'noDemand' } : { k: 'noLoad' };
   if (p.convUntil > t && out >= cap - 1e-6) return { k: 'conv', cap }; // 1.10.0 周波数をそろえる工事の間は 8 割まで
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
   if (out >= cap - 1e-6) return { k: 'water', cap };
@@ -1594,6 +1620,7 @@ export function plantWhyText(G, p, w) {
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
     case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;
     case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
+    case 'noDemand': return 'つながった町に需要がない';
     case 'noLoad': return 'いまは需要がない時間';
     case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
     case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';

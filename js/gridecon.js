@@ -2,10 +2,17 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
-import { DAM_HOURS, govFuelK, LOADS, nodeOf, POND_HOURS } from './griddata.js';
-import { capNow, commitNet, convAvgEff, dispatch, flowFactor, fuelPrice, loadKw, networks, P, plantEff, plantReady } from './gridnet.js';
-import { HZCONV } from './gridevents.js';
-import { perfNow } from './gridbuild.js';
+import {
+  cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, POND_HOURS, repairCost, YEAR_DAYS,
+} from './griddata.js';
+import {
+  capNow, commitNet, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
+  P, plantEff, plantReady,
+} from './gridnet.js';
+import {
+  addReport, arcBackRate, convFailBase, fcFailBase, hvdcFailRate, HZCONV, plantFailRate, subFailRate,
+} from './gridevents.js';
+import { econSummary, perfNow } from './gridbuild.js';
 import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 
 // 部分負荷の燃料費（ゲームの値）：F(x) = 定格の燃料費 × (a + b x + c x^2)、x = 出力 / 定格、出力 0 で 0
@@ -785,4 +792,328 @@ export function adoptUcPlan(G, lc, day, rows) {
 
 export function clearUcPlan(G) {
   if (G) G.ucPlan = null;
+}
+
+// ---- 1.24.0 運転パネル：予備力まとめ・故障率と損の目安・並び順 dry 比較・変更後の結果記録 ----
+function fmtYenShort(v) {
+  const av = Math.abs(v || 0);
+  if (av >= 1e6) return `${Math.round(av / 1e4).toLocaleString('ja-JP')}万円`;
+  if (av >= 1e4) return `${(av / 1e4).toFixed(1).replace(/\.0$/, '')}万円`;
+  return `${Math.round(av).toLocaleString('ja-JP')} 円`;
+}
+function fmtKwhShort(v) {
+  const av = Math.abs(v || 0);
+  if (av >= 1e6) return `${(av / 1e6).toFixed(1)} GWh`;
+  if (av >= 1e3) return `${(av / 1e3).toFixed(av >= 1e4 ? 0 : 1)} MWh`;
+  return `${Math.round(av).toLocaleString('ja-JP')} kWh`;
+}
+
+export function reserveSummary(G, lc, t = G.t) {
+  const rawNets = [...networks(G, t, false), ...networks(G, t, true)];
+  const withPlants = rawNets.filter((net) => net.plants.length > 0);
+  const allNets = withPlants.length ? withPlants : networks(G, t, false);
+  const netStats = allNets.map((net) => {
+    const netLoads = (G.loads || []).filter((ld) => net.nodes.includes(ld.town));
+    let peak = 0;
+    for (let k = 0; k < 72; k++) {
+      const tt = t - k >= 0 ? t - k : t + (k % 24);
+      let sum = 0;
+      for (const ld of netLoads) sum += loadKw(G, ld, tt);
+      if (sum > peak) peak = sum;
+    }
+    const readyPlants = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
+    const cap = readyPlants.reduce((a, p) => a + capNow(G, p, t, false, lc), 0);
+    const biggest = Math.max(0, ...readyPlants.map((p) => capNow(G, p, t, false, lc)));
+    const hz = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+    const townTotals = new Map();
+    for (const ld of netLoads) townTotals.set(ld.town, (townTotals.get(ld.town) || 0) + ld.kw);
+    const mainTown = [...townTotals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || net.plants[0]?.site;
+    const baseName = mainTown ? (nodeOf(G, mainTown)?.name || mainTown) : '';
+    const name = baseName ? `${baseName}の網（${net.dc ? '直流' : `${hz} Hz`}）` : net.dc ? '直流の網' : `${hz} Hz の網`;
+    return { net, name, hz, dc: !!net.dc, peak, cap, biggest, towns: townTotals.size };
+  });
+  const acNets = netStats.filter((x) => !x.dc);
+  const pool = acNets.length ? acNets : netStats;
+  const mainStat = [...pool].sort((a, b) => (b.peak - a.peak) || (b.cap - a.cap))[0] || null;
+  const peak = mainStat?.peak || 0;
+  const cap = mainStat?.cap || 0;
+  const biggest = mainStat?.biggest || 0;
+  const need = peak * (1 + (G.reserve || 0));
+  const short = need - cap;
+  const n1Cap = Math.max(0, cap - biggest);
+  const n1Diff = n1Cap - peak;
+  const otherPlants = (G.plants || []).filter((p) => plantReady(p, t) && p.hold <= t && (!mainStat || !mainStat.net.plants.includes(p)));
+  return {
+    mainNet: mainStat,
+    peak,
+    cap,
+    biggest,
+    need,
+    short,
+    n1Cap,
+    n1Diff,
+    n1Ok: n1Diff >= -1e-9,
+    otherPlants,
+    nets: netStats,
+  };
+}
+
+export function systemFailRatePerDay(G, lc, t = G.t, prev = G.last, maintMode = G.maint, { potential = false } = {}) {
+  let sum = 0;
+  for (const p of G.plants || []) {
+    const active = potential ? p.readyAt <= t && p.downUntil <= t && !p.idle : p.on && p.downUntil <= t;
+    if (active) sum += plantFailRate(G, p, t, lc, maintMode);
+  }
+  for (const l of G.lines || []) {
+    if (l.hzTrip || l.readyAt > t || lineCircuits(l, t) <= 0) continue;
+    if (l.cableKm > 0) sum += cableCutRate(l, t);
+    else sum += lineHazard(G, l, t, lc, maintMode).perDay;
+  }
+  for (const s of G.subs || []) {
+    if (s.readyAt > t || s.downUntil > t) continue;
+    sum += subFailRate(G, s, t, lc, prev?.subs?.[s.town] || 0, maintMode);
+  }
+  for (const c of G.convs || []) {
+    if (c.readyAt > t || c.downUntil > t) continue;
+    const util = prev?.convs?.[c.town] || 0;
+    const base = convFailBase(G, c, t, lc, util, maintMode);
+    sum += c.type === 'mercury' ? arcBackRate(G, c, 'conv', util, t, lc, maintMode) + base * 0.5 : base;
+  }
+  for (const f of G.fcs || []) {
+    if (f.readyAt > t || f.downUntil > t) continue;
+    const util = prev?.fcs?.[f.site]?.util || 0;
+    const base = fcFailBase(G, f, t, lc, maintMode);
+    sum += FCS[f.type]?.arcBack ? arcBackRate(G, f, 'fc', util, t, lc, maintMode) + base * 0.5 : base;
+  }
+  for (const h of G.hvdcs || []) {
+    if (h.readyAt > t || h.downUntil > t) continue;
+    if (h.cableKm > 0) sum += cableCutRate(h, t);
+    else sum += hvdcFailRate(G, h, t, lc, maintMode);
+  }
+  return sum;
+}
+
+export function maintMaterialSummary(G, lc, t = G.t) {
+  const normal = dailyMaint(G, 'normal');
+  const defer = dailyMaint(G, 'defer');
+  const failDayNormal = systemFailRatePerDay(G, lc, t, G.last, 'normal', { potential: true });
+  const failDayDefer = systemFailRatePerDay(G, lc, t, G.last, 'defer', { potential: true });
+  const failYearNormal = failDayNormal * YEAR_DAYS;
+  const failYearDefer = failDayDefer * YEAR_DAYS;
+  let perFail = 0;
+  const log = G.failLog || [];
+  if (log.length) {
+    perFail = log.reduce((a, x) => a + (x.repair || 0) + (x.outageYen || 0), 0) / log.length;
+  } else {
+    const devs = [...(G.plants || []), ...(G.lines || []), ...(G.subs || []), ...(G.convs || []), ...(G.fcs || []), ...(G.hvdcs || [])].filter((x) => x.readyAt <= t);
+    const avgRep = devs.length ? devs.reduce((a, x) => a + repairCost(x), 0) / devs.length : 0;
+    const s7 = econSummary(G, '7d');
+    const revDay = s7.days > 0 ? s7.rev : s7.hours > 0 ? s7.rev * (24 / s7.hours) : (G.last?.rev || 0) * 24;
+    perFail = avgRep + revDay * 0.3;
+  }
+  return { normal, defer, failDayNormal, failDayDefer, failYearNormal, failYearDefer, perFail };
+}
+
+export function evalOrderHourFuel(G, lc, t, sol, prioIds, reach = G.last?.ctrlReach ?? null) {
+  const ord = new Map((prioIds || []).map((id, i) => [id, i]));
+  let sum = 0;
+  for (const r of sol?.results || []) {
+    if (r.black || r.noGen) continue;
+    const alive = (r.net?.plants || []).filter((p) => r.out?.has(p.id));
+    if (!alive.length) continue;
+    const sumOut = alive.reduce((a, p) => a + (r.out.get(p.id) || 0), 0);
+    const sorted = [
+      ...alive.filter((p) => p.type === 'nuclear'),
+      ...alive.filter((p) => p.type !== 'nuclear').sort((a, b) => (ord.get(a.id) ?? 1e9) - (ord.get(b.id) ?? 1e9)),
+    ];
+    const units = sorted.map((p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw }));
+    const hasMin = units.some((u) => Math.min(u.min, u.cap) > 1e-9);
+    if (sumOut <= 1e-9 && !hasMin) continue;
+    const plan = dispatch(units, sumOut);
+    if (r.ed && reach) applyEconDispatch(G, lc, t, r.net, units, plan, reach);
+    for (const u of units) sum += plantFuelCost(G, lc, u.p, plan.out.get(u.p.id) || 0, t);
+  }
+  return sum;
+}
+
+const cloneVal = (v) => (Array.isArray(v) ? [...v] : v);
+function sameRunVal(kind, a, b) {
+  if (kind === 'order') return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+  if (kind === 'reserve') return Math.abs((Number(a) || 0) - (Number(b) || 0)) <= 1e-6;
+  return a === b;
+}
+function reserveBeforeSnap(G) {
+  const lastDay = (G.econDays || []).slice(-1)[0];
+  let fuel = 0, waste = 0;
+  if (lastDay && lastDay.h > 0) {
+    fuel = lastDay.fuel || 0;
+    waste = lastDay.waste || 0;
+  } else if ((G.econCur?.h || 0) > 0) {
+    const k = 24 / G.econCur.h;
+    fuel = (G.econCur.fuel || 0) * k;
+    waste = (G.econCur.waste || 0) * k;
+  }
+  const shed = (G.fqLog || []).filter((e) => (G.t - e.t) < 24 && (e.shed > 0 || e.black)).length;
+  return { fuel, waste, shed };
+}
+function makePendingChg(G, kind, from, to, lastDone = null) {
+  const base = { status: 'pending', t: G.t, hours: 0, from: cloneVal(from), to: cloneVal(to), ...(lastDone ? { lastDone } : {}) };
+  if (kind === 'order') return { ...base, targetH: 24, acc: { actual: 0, nowDry: 0, prevDry: 0 } };
+  if (kind === 'reserve') return { ...base, targetH: 24, before: reserveBeforeSnap(G), acc: { fuel: 0, waste: 0, shed: 0 } };
+  if (kind === 'maint') return { ...base, targetH: 24 * 30, acc: { maintDiff: 0, failCount: 0, failRepair: 0, failUnservedYen: 0, expPrevFails: 0 } };
+  return { ...base, targetH: 24 * 30, acc: { diff: 0, actual: 0, byFuel: {} } };
+}
+
+export function recordRunChange(G, lc, kind, from, to) {
+  if (!G || sameRunVal(kind, from, to)) return null;
+  G.runChg ||= {};
+  const cur = G.runChg[kind];
+  if (cur?.status === 'pending') {
+    if ((cur.hours || 0) === 0) {
+      if (sameRunVal(kind, cur.from, to)) {
+        if (cur.lastDone) G.runChg[kind] = { status: 'done', ...cur.lastDone };
+        else delete G.runChg[kind];
+        return G.runChg[kind] || null;
+      }
+      cur.to = cloneVal(to);
+      return cur;
+    }
+    finalizeRunChange(G, lc, kind);
+  }
+  const prevDone = G.runChg[kind]?.status === 'done' ? (() => {
+    const { status, ...rest } = G.runChg[kind];
+    return rest;
+  })() : null;
+  G.runChg[kind] = makePendingChg(G, kind, from, to, prevDone);
+  return G.runChg[kind];
+}
+
+export function finalizeRunChange(G, lc, kind) {
+  const chg = G?.runChg?.[kind];
+  if (!chg || chg.status !== 'pending') return null;
+  const hours = Math.max(1, chg.hours || 0);
+  const days = Math.max(1, Math.round(hours / 24));
+  const span = hours < 24 ? `${hours}時間` : `${days}日`;
+  let headline = '', reason = '', ok = true, title = '', units = ['power-system-U05'];
+
+  if (kind === 'order') {
+    const { actual = 0, nowDry = 0, prevDry = 0 } = chg.acc || {};
+    const before = Math.max(0, actual + (prevDry - nowDry));
+    const after = actual;
+    const diff = after - before;
+    const diffStr = Math.abs(diff) < 1 ? '±0 円' : `${diff < 0 ? '−' : '+'}${fmtYenShort(diff)}`;
+    headline = `並べ替えて${span}：燃料費 ${fmtYenShort(before)} → ${fmtYenShort(after)}（${diffStr}）`;
+    if (Math.abs(diff) < 1) reason = '動いている発電所が最低出力か全力で、順番で出力が変わらなかった';
+    else if (diff < 0) reason = '燃料費の安い発電所から先に出力を上げられた';
+    else reason = '高い発電所を先に使ったので、安い発電所の出力が減った';
+    ok = diff <= 1;
+    title = '給電の並び順を変えた結果';
+    units = ['power-system-U05', 'power-system-U06'];
+  } else if (kind === 'reserve') {
+    const bf = chg.before || { fuel: 0, waste: 0, shed: 0 };
+    const acc = chg.acc || { fuel: 0, waste: 0, shed: 0 };
+    const k = hours < 24 ? 24 / hours : 1;
+    const aFuel = acc.fuel * k;
+    const aWaste = acc.waste * k;
+    const aShed = acc.shed;
+    headline = `変えて${span}（前の日と比べて）：燃料費 ${fmtYenShort(bf.fuel)} → ${fmtYenShort(aFuel)}・最低出力で捨てた分 ${fmtKwhShort(bf.waste)} → ${fmtKwhShort(aWaste)}・負荷遮断 ${bf.shed} → ${aShed} 回`;
+    if (aShed < bf.shed) reason = '予備力を増やして、負荷遮断が減った';
+    else if (aShed > bf.shed) reason = '予備力を減らしたあと、負荷遮断が増えた';
+    else if (aFuel <= bf.fuel + 1) reason = '負荷遮断はなく、最低出力で回す分や燃料費が減った';
+    else reason = '予備力を多くした分、最低出力で回す発電所が増えて燃料費が上がった';
+    ok = aShed < bf.shed || (aShed === bf.shed && aFuel <= bf.fuel + 1);
+    title = '予備力の目標を変えた結果';
+    units = ['power-system-U05', 'denken3-denryoku-U03'];
+  } else if (kind === 'maint') {
+    const acc = chg.acc || { maintDiff: 0, failCount: 0, failRepair: 0, failUnservedYen: 0, expPrevFails: 0 };
+    const failLoss = (acc.failRepair || 0) + (acc.failUnservedYen || 0);
+    const md = acc.maintDiff || 0;
+    const mdStr = Math.abs(md) < 1 ? '±0 円' : `${md < 0 ? '−' : '+'}${fmtYenShort(md)}`;
+    headline = `変えてから${span}：保守費 ${mdStr}・故障 ${acc.failCount || 0}回・${fmtYenShort(failLoss)}（前の方針なら平均 ${(acc.expPrevFails || 0).toFixed(1)}回）`;
+    reason = chg.to === 'defer'
+      ? '保守費は下がったが、設備の故障率はその間 2.5 倍になっていた'
+      : '保守費は上がったが、故障率はふつう（延ばすときの 4 割）に抑えた';
+    ok = chg.to === 'normal' ? (acc.failCount || 0) <= (acc.expPrevFails || 0) + 0.5 : (md + failLoss) <= 0;
+    title = '点検の方針を変えた結果';
+    units = ['denken3-denryoku-U03'];
+  } else if (kind === 'fuel') {
+    const acc = chg.acc || { diff: 0, actual: 0, byFuel: {} };
+    const d = acc.diff || 0;
+    const dStr = Math.abs(d) < 1 ? '±0 円' : `${d < 0 ? '−' : '+'}${fmtYenShort(d)}`;
+    headline = `変えてから${span}：前の買い方のままより ${dStr}`;
+    const entries = Object.entries(acc.byFuel || {});
+    const main = entries.sort((a, b) => (b[1].heat || 0) - (a[1].heat || 0))[0]?.[1];
+    if (main && main.n > 0) {
+      const avgS = main.spotSum / main.n;
+      const avgC = main.contractSum / main.n;
+      const maxS = main.spotMax || avgS;
+      reason = chg.to === 'spot'
+        ? `この${span}はスポットの平均 ${avgS.toFixed(2)} が契約の ${avgC.toFixed(2)} より${avgS <= avgC ? '低かった' : '高かった'}。最高 ${maxS.toFixed(2)} の日もあった`
+        : `契約の ${avgC.toFixed(2)} は、この${span}のスポットの平均 ${avgS.toFixed(2)} より${avgC <= avgS ? '低かった' : '高かった'}。値段の揺れはなかった`;
+    } else {
+      reason = `この${span}は火力の運転がなかった`;
+    }
+    ok = d <= 1;
+    title = '燃料の買い方を変えた結果';
+    units = ['power-system-U05'];
+  }
+
+  const done = { status: 'done', t: chg.t, doneAt: G.t, days, hours, from: chg.from, to: chg.to, ok, headline, reason };
+  G.runChg[kind] = done;
+  addReport(G, { title, what: `${headline}。${reason}`, ok, units });
+  return done;
+}
+
+export function runChgDaily(G, lc) {
+  const chg = G?.runChg?.maint;
+  if (chg?.status === 'pending') {
+    chg.acc.maintDiff += dailyMaint(G, G.maint) - dailyMaint(G, chg.from);
+  }
+}
+
+export function runChgStep(G, lc, t, sol, ctx) {
+  const chgs = G?.runChg;
+  if (!chgs || typeof chgs !== 'object') return;
+  for (const kind of ['order', 'reserve', 'maint', 'fuel']) {
+    const chg = chgs[kind];
+    if (!chg || chg.status !== 'pending') continue;
+    chg.hours = (chg.hours || 0) + 1;
+    if (kind === 'order') {
+      chg.acc.actual += ctx.opFuel || 0;
+      chg.acc.nowDry += ctx.orderNowDry || 0;
+      chg.acc.prevDry += ctx.orderPrevDry || 0;
+    } else if (kind === 'reserve') {
+      chg.acc.fuel += ctx.fuel || 0;
+      chg.acc.waste += ctx.wasteSum || 0;
+      if (ctx.anyShed || ctx.anyBlack) chg.acc.shed++;
+    } else if (kind === 'maint') {
+      chg.acc.failCount += ctx.dFails || 0;
+      chg.acc.failRepair += ctx.dRepair || 0;
+      if ((ctx.anyDown || ctx.anyShed || ctx.anyBlack) && ctx.unserved > 0) {
+        chg.acc.failUnservedYen += ctx.unserved * (ctx.avgTariff || 20);
+      }
+      chg.acc.expPrevFails += systemFailRatePerDay(G, lc, t, G.last, chg.from) / 24;
+    } else if (kind === 'fuel') {
+      for (const { fk, pf } of ctx.fuelEntries || []) {
+        const fObj = fuelObj(G, fk);
+        const uNow = G.fuelPlan === 'spot' ? fObj.spot : contractPrice(G, t, fk);
+        const uPrev = chg.from === 'spot' ? fObj.spot : contractPrice(G, t, fk);
+        const pfPrev = uNow > 1e-12 ? pf * (uPrev / uNow) : pf;
+        chg.acc.diff += pf - pfPrev;
+        chg.acc.actual += pf;
+        const bf = (chg.acc.byFuel[fk] ||= { spotSum: 0, contractSum: 0, spotMax: 0, n: 0, heat: 0 });
+        bf.heat += uNow > 1e-12 ? pf / uNow : 0;
+      }
+      for (const fk of Object.keys(FUELS)) {
+        const fObj = fuelObj(G, fk);
+        const cP = contractPrice(G, t, fk);
+        const bf = (chg.acc.byFuel[fk] ||= { spotSum: 0, contractSum: 0, spotMax: 0, n: 0, heat: 0 });
+        bf.spotSum += fObj.spot;
+        bf.contractSum += cP;
+        bf.spotMax = Math.max(bf.spotMax, fObj.spot);
+        bf.n++;
+      }
+    }
+    if (chg.hours >= chg.targetH) finalizeRunChange(G, lc, kind);
+  }
 }

@@ -142,7 +142,7 @@ function lamDayChartSvg(g, gamma) {
 }
 
 // 運転のパネル：「給電の優先順位」の上に出す経済負荷配分・水火力協調
-export function runDispatchHtml(g, lc) {
+export function runDispatchHtml(g, lc, { noTitle = false } = {}) {
   if (Gm.ctrlStage(g) < 4) return '';
   const mode = g.ctrl?.dispatch === 'econ' ? 'econ' : 'prio';
   const seg = `<div class="gseg gdispatchseg">${[['prio', '優先順位'], ['econ', '経済負荷配分']].map(([k, lb]) => `<button class="btn small ${mode === k ? 'on' : ''}" data-dispatch="${k}">${lb}</button>`).join('')}</div>`;
@@ -189,7 +189,7 @@ export function runDispatchHtml(g, lc) {
     const bestNote = g.ucBest ? `<p class="small">最高記録：自動より <b>−${yen(g.ucBest.diff)}</b></p>` : '';
     ucBlock = `<div class="gedbox"><div class="spread grow"><h4>起動停止計画（腕試し・任意）</h4><button class="btn small primary" data-openuc>明日の運転計画を組む</button></div>${planNote}${bestNote}</div>`;
   }
-  return `<h3>給電のしかた</h3>${seg}${!lc.gate.econ ? `<p class="small">「経済負荷配分」を使うには、電力系統工学「燃料費特性と等増分燃料費の法則」で 1 問正解が要る。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.econ)}` : ''}${body}${ucBlock}`;
+  return `${noTitle ? '' : '<h3>給電のしかた</h3>'}${seg}${!lc.gate.econ ? `<p class="small">「経済負荷配分」を使うには、電力系統工学「燃料費特性と等増分燃料費の法則」で 1 問正解が要る。</p>${unitButtons((lc.tables || Gm.gridTables(null)).gate.econ)}` : ''}${body}${ucBlock}`;
 }
 
 export function bindRunDispatch({ $, onAll, g: gg }) {

@@ -2014,3 +2014,44 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gh-staticRelay { fill: none; stroke: var(--ok); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .gmap .gsubmark circle { fill: var(--card); stroke: var(--ok); stroke-width: 1.1; }
 .gmap .gsubmark path { fill: none; stroke: var(--ok); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 1.24.0 運転パネルの作り直し・状態の札（最低出力） */
+.st-min { background: var(--idk-bg); color: var(--idk); border-color: color-mix(in srgb, var(--idk) 35%, transparent); }
+.grun .rplant { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.grun .rplant.warnrow { background: linear-gradient(90deg, var(--ng-bg), transparent 70%); border-radius: 8px; padding-left: 4px; padding-right: 4px; }
+.grun .rpord { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.grun .rpord .btn.small { min-height: 34px; min-width: 38px; padding: 2px 6px; margin: 0; }
+.grun .rpmain { min-width: 0; }
+.grun .rpmain p { margin: 0 0 2px; }
+.grun .rpmain .spread { align-items: center; }
+.grun .rpmain .spread b { font-size: 0.88rem; min-width: 0; overflow-wrap: anywhere; }
+.grun .netname { display: block; color: var(--muted); font-size: 0.74rem; }
+.grun .rtags { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 !important; }
+.grun .rtags .gschip { font-size: 0.72rem; padding: 1px 8px; }
+.grun .mrow { display: grid; grid-template-columns: 3.6em minmax(0, 1fr) 5.6em; gap: 6px; align-items: center; font-size: 0.76rem; margin: 3px 0; }
+.grun .mrow > span:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.grun .rplant .eqbar, .grun .rplant .fbar { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: visible; margin-top: 0; }
+.grun .rplant .eqbar i, .grun .rplant .fbar i { display: block; height: 100%; border-radius: 5px; background: var(--primary); }
+.grun .rplant .eqbar i.full { background: var(--ok); }
+.grun .rplant .fbar i.ok { background: var(--ok); }
+.grun .rplant .fbar i.ng { background: var(--ng); }
+.grun .rplant .fbar i.zero { background: var(--ghydro); }
+.grun .rplant .eqbar em, .grun .rplant .fbar em { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid var(--text); pointer-events: none; }
+.grun .rplant .eqbar em { border-left: 1.5px dashed var(--muted); }
+.grun .why { font-size: 0.78rem; color: var(--muted); margin: 3px 0 0; }
+.grun .why.gneg { color: var(--ng); font-weight: 600; }
+.grun-verdict { font-size: 0.86rem; font-weight: 700; line-height: 1.55; margin: 6px 0 !important; overflow-wrap: anywhere; }
+.grun-verdict.ok { color: var(--ok); }
+.grun-verdict.ng { color: var(--ng); }
+.grun .ggval { font-size: 0.76rem; color: var(--muted); margin: -2px 0 4px 6.2em !important; }
+.grun .rslider { display: grid; grid-template-columns: 2.5em 1fr 3.2em; gap: 8px; align-items: center; font-size: 0.86rem; margin: 6px 0; }
+.grun .rslider input { width: 100%; min-height: 44px; accent-color: var(--primary); }
+.grun .rslider b { text-align: right; font-variant-numeric: tabular-nums; }
+.grun-pend { font-size: 0.82rem; background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0 !important; }
+.grun-res { border-left: 3px solid var(--line); padding: 2px 0 2px 8px; margin: 6px 0; }
+.grun-res.ok { border-color: var(--ok); }
+.grun-res.ng { border-color: var(--ng); }
+.grun-res p { margin: 0 !important; }
+.grun-mat { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; font-size: 0.82rem; margin: 6px 0; }
+.grun-mat b { font-size: 0.8rem; }
+.grun-mat .hd { color: var(--muted); }

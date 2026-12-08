@@ -46,7 +46,10 @@ export const FUELS = {
 };
 export function initFuel() {
   const f = {};
-  for (const [k, F] of Object.entries(FUELS)) f[k] = { base: F.base, contract: F.base, spot: F.base * 0.85 };
+  for (const [k, F] of Object.entries(FUELS)) {
+    const sp = Math.round(F.base * 0.85 * 1000) / 1000;
+    f[k] = { base: F.base, contract: F.base, spot: F.base * 0.85, hist: [sp] };
+  }
   return f;
 }
 
@@ -658,6 +661,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     acc: newAcc(), yr: newYear(0, 20), years: [], best: null, past,
     litTowns: {}, freshLit: [], // 1.10.3 初めて電気が届いた町
     econCur: newEconDay(), econDays: [], deficitAlerted: false, deficitAlertAt: null,
+    runChg: {}, failLog: [], // 1.24.0 運転パネルの変更後結果・故障の損の目安用ログ
     haulNotice: true, // 1.10.1 新しく始める系統には移行の報告書を出さない
     eraKNotice: true, // 1.10.2 新しく始める系統には移行の報告書を出さない
   };
@@ -775,13 +779,22 @@ export function upgrade(G, lc = null) {
     const old = G.fuel;
     G.fuel = initFuel();
     if (old && typeof old.contract === 'number') {
-      G.fuel.coal = { base: old.base ?? FUELS.coal.base, contract: old.contract, spot: old.spot ?? old.contract * 0.85 };
+      const sp = old.spot ?? old.contract * 0.85;
+      G.fuel.coal = { base: old.base ?? FUELS.coal.base, contract: old.contract, spot: sp, hist: [Math.round(sp * 1000) / 1000] };
     }
   } else {
     for (const [k, F] of Object.entries(FUELS)) {
-      if (!G.fuel[k]) G.fuel[k] = { base: F.base, contract: F.base, spot: F.base * 0.85 };
+      if (!G.fuel[k]) {
+        const sp = F.base * 0.85;
+        G.fuel[k] = { base: F.base, contract: F.base, spot: sp, hist: [Math.round(sp * 1000) / 1000] };
+      } else if (!Array.isArray(G.fuel[k].hist) || !G.fuel[k].hist.length) {
+        const sp = G.fuel[k].spot ?? F.base * 0.85;
+        G.fuel[k].hist = [Math.round(sp * 1000) / 1000];
+      }
     }
   }
+  if (!G.runChg || typeof G.runChg !== 'object') G.runChg = {};
+  if (!Array.isArray(G.failLog)) G.failLog = [];
   if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
   migrateApps121(G, lc);
   return G;

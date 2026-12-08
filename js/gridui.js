@@ -20,7 +20,8 @@ import {
   buildPanel, closeSel, detailAt, drawDetail, drawMenu, exitBuild, goUnit, renderBuildBarInto, renderBuildCardInto, renderDetailInto, sheet,
 } from './gridsel.js';
 import { bindOutlook, hvdcPanel, linePanel, nodePanel, sourcesSheet } from './griddetail.js';
-import { drainMissions, listPanel, managePanel, rebuildDialog, runPanel, summaryPanel } from './gridpanels.js';
+import { drainMissions, listPanel, managePanel, rebuildDialog, summaryPanel } from './gridpanels.js';
+import { runPanel } from './gridrun.js';
 import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 

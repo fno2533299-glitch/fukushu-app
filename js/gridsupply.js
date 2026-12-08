@@ -21,7 +21,7 @@ const sec = (key, label, v, body, vcls = '') =>
 const subSec = (key, label, v, body, cls = '') =>
   `<details class="gsub${cls ? ` ${cls}` : ''}" data-dsec="${key}"${detailOpen.has(key) ? ' open' : ''}><summary>${label}<span class="v">${v}</span></summary>${body}</details>`;
 
-function unitsToggle(key, units) {
+export function unitsToggle(key, units) {
   if (DEV.demo || !A.S.data) return '';
   const list = [...new Set(units)].filter(Boolean);
   const btns = unitButtons(list);

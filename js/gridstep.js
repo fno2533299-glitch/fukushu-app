@@ -16,7 +16,7 @@ import {
 } from './gridevents.js';
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
-import { plantFuelCost, recordEconStep } from './gridecon.js';
+import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { expireMachAsks } from './gridconsult.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
@@ -84,10 +84,17 @@ export function step(G, lc) {
   finishDualHz(G, t);
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
+  const failsBefore = G.acc.fails || 0, repairBefore = G.acc.repair || 0;
   const trip = failures(G, lc, G.last);
+  const dFails = (G.acc.fails || 0) - failsBefore, dRepair = (G.acc.repair || 0) - repairBefore;
   ctrlHour(G, lc, t); // 1.15.0 マイクロ波の開通・フェージング
   const reach = ctrlReach(G, t); // 1.15.0 指令所から回線でたどって届く地点（この 1 時間の AFC・ミッション。故障の停止時間と保守費は前の 1 時間の分）
   const sol = solve(G, lc, t, { trip, ctrlReach: reach });
+  let orderNowDry = 0, orderPrevDry = 0;
+  if (G.runChg?.order?.status === 'pending') {
+    orderNowDry = evalOrderHourFuel(G, lc, t, sol, G.priority, reach);
+    orderPrevDry = evalOrderHourFuel(G, lc, t, sol, G.runChg.order.from, reach);
+  }
   oosDisturb(G, sol);
   const tripNet = new Map();
   for (const r of sol.results) for (const id of r.tripped) tripNet.set(id, r);
@@ -110,7 +117,8 @@ export function step(G, lc) {
 
   // お金と記録
   const quality = new Map();
-  let fuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
+  let fuel = 0, opFuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
+  const fuelEntries = [];
   let afcNet = false, afcBad = false; // 1.15.0 M31：AFC の網があったか・その網で品質の低下があったか
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
   const gen = { dc: 0, coal: 0, hydro: 0 };
@@ -131,6 +139,7 @@ export function step(G, lc) {
     if (!net.dc && r.K) last.K = Math.max(last.K, r.K);
     for (const st of r.started || []) {
       fuel += st.cost;
+      fuelEntries.push({ fk: P(st.p).fuel || 'coal', pf: st.cost });
       ec.startCost = (ec.startCost || 0) + st.cost;
       ec.starts = (ec.starts || 0) + 1;
       const ep = (ec.plants[st.p.id] ||= { gen: 0, fuel: 0, waste: 0, startCost: 0, starts: 0 });
@@ -147,6 +156,8 @@ export function step(G, lc) {
       last.plants[p.id] = o;
       const pf = plantFuelCost(G, lc, p, o, t); // 1.15.2 部分負荷の効率（捨てた分も燃料は使う。直流火力・原子力も同じ式）
       fuel += pf;
+      opFuel += pf;
+      if (pf > 0) fuelEntries.push({ fk: P(p).fuel || 'coal', pf });
       const pw = r.plantWaste?.get(p.id) || 0;
       if (o > 0 || pf > 0 || pw > 0) {
         const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
@@ -464,6 +475,15 @@ export function step(G, lc) {
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
   G.t = t + 1;
+  const avgTariff = served > 1e-6 ? rev / served : 20;
+  const anyDown = dFails > 0 || G.plants.some((p) => p.downUntil > t);
+  if (dFails > 0) {
+    const outageYen = (anyShed || anyBlack) && unserved > 0 ? unserved * avgTariff : 0;
+    G.failLog = [...(G.failLog || []), { t, repair: dRepair, outageYen }].slice(-10);
+  }
+  if (G.runChg) {
+    runChgStep(G, lc, t, sol, { opFuel, orderNowDry, orderPrevDry, fuel, wasteSum, anyShed, anyBlack, dFails, dRepair, anyDown, unserved, avgTariff, fuelEntries });
+  }
   finishCircuits(G, G.t);
   finishUpgradeLines(G, G.t);
   finishDualHz(G, G.t);

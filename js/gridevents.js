@@ -15,7 +15,7 @@ import {
 } from './gridnet.js';
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
-import { updateAutoGamma } from './gridecon.js';
+import { runChgDaily, updateAutoGamma } from './gridecon.js';
 import { factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
 
 // ---- 報告書・事故 ----
@@ -443,8 +443,9 @@ export function daily(G, lc) {
   // 燃料：スポットは毎日 ±30%（平均は長期契約の 0.85 倍）。長期契約は1年ごとに見直し（1.11.0 燃料ごとに別々に動く）
   if (!G.fuel || typeof G.fuel.coal !== 'object') G.fuel = initFuel();
   for (const [k, F] of Object.entries(FUELS)) {
-    const f = (G.fuel[k] ||= { base: F.base, contract: F.base, spot: F.base * 0.85 });
+    const f = (G.fuel[k] ||= { base: F.base, contract: F.base, spot: F.base * 0.85, hist: [] });
     f.spot = f.base * 0.85 * (0.7 + 0.6 * rnd(G));
+    f.hist = [...(Array.isArray(f.hist) ? f.hist : []), Math.round(f.spot * 1000) / 1000].slice(-30);
     if (day % YEAR_DAYS === 0) f.contract = f.base;
   }
   // 保守費：円の側の値打ち（建設費 × YEN_K）の 0.05%（点検を延ばすと半分）
@@ -453,6 +454,7 @@ export function daily(G, lc) {
   G.acc.maint += m;
   G.yr.profit -= m;
   (G.econCur ||= newEconDay()).maint += m;
+  runChgDaily(G, lc);
   payBonds(G); // 1.16.0 社債の返済（ゲームの1年で均等に毎日返す）
   // 接続の申し込み：受けた需要＋保留中が D_max を下回ると届く。停電の少ない町ほど届きやすい
   let used = G.loads.reduce((a, l) => a + l.kw, 0) + G.apps.reduce((a, l) => a + l.kw, 0);
@@ -835,10 +837,28 @@ export function fmtKw(kw) {
 }
 
 // ---- 故障（設計 8章）。確率はゲームの1日あたり → 1時間あたりに直して判定 ----
-export function plantFailRate(G, p, t, lc) {
+export function plantFailRate(G, p, t, lc, maint = G.maint) {
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
-  return 0.005 * (1 + 0.1 * age) * (G.maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p);
+  return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p);
+}
+export function subFailRate(G, s, t, lc, util = 0, maint = G.maint) {
+  const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
+  return 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (maint === 'defer' ? 2.5 : 1);
+}
+export function convFailBase(G, c, t, lc, util = 0, maint = G.maint) {
+  const D = CONVS[c.type];
+  const age = Math.max(0, (t - c.builtAt) / (24 * YEAR_DAYS));
+  return D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (c.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'conv')) * (maint === 'defer' ? 2.5 : 1);
+}
+export function fcFailBase(G, f, t, lc, maint = G.maint) {
+  const D = FCS[f.type];
+  const age = Math.max(0, (t - f.builtAt) / (24 * YEAR_DAYS));
+  return D.fail * (1 + 0.1 * age) * (f.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'fc')) * (maint === 'defer' ? 2.5 : 1);
+}
+export function hvdcFailRate(G, h, t, lc, maint = G.maint) {
+  const age = Math.max(0, (t - h.builtAt) / (24 * YEAR_DAYS));
+  return HVDC.fail * (1 + 0.1 * age) * (h.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, HVDC.perf)) * (maint === 'defer' ? 2.5 : 1);
 }
 // 1.23.0 変電所（変圧器）の故障結果（保護リレーによる停止時間・修理費・ブッフホルツ早期発見）
 export function subFailOutcome(s, t, { rawHours, baseCost, protK = 1, ctrlK = 1, earlyRoll = 1 }) {
@@ -955,9 +975,8 @@ export function failures(G, lc, prev) {
   }
   for (const s of G.subs) {
     if (s.readyAt > t || s.downUntil > t) continue;
-    const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
     const util = prev?.subs?.[s.town] || 0;
-    const rate = 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (G.maint === 'defer' ? 2.5 : 1);
+    const rate = subFailRate(G, s, t, lc, util);
     if (rnd(G) >= rate / 24) continue;
     if (shielded()) continue;
     const rawHours = 24 + 48 * rnd(G);
@@ -1006,9 +1025,8 @@ export function failures(G, lc, prev) {
   for (const c of G.convs || []) {
     if (c.readyAt > t || c.downUntil > t) continue;
     const D = CONVS[c.type];
-    const age = Math.max(0, (t - c.builtAt) / (24 * YEAR_DAYS));
     const util = prev?.convs?.[c.town] || 0;
-    const base = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (c.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'conv')) * (G.maint === 'defer' ? 2.5 : 1);
+    const base = convFailBase(G, c, t, lc, util);
     const ab = arcBackRate(G, c, 'conv', util, t, lc);
     if (ab > 0 && rnd(G) < ab / 24) {
       if (shielded()) continue;
@@ -1039,9 +1057,8 @@ export function failures(G, lc, prev) {
   for (const f of G.fcs || []) {
     if (f.readyAt > t || f.downUntil > t) continue;
     const D = FCS[f.type];
-    const age = Math.max(0, (t - f.builtAt) / (24 * YEAR_DAYS));
     const util = prev?.fcs?.[f.site]?.util || 0;
-    const base = D.fail * (1 + 0.1 * age) * (f.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, 'fc')) * (G.maint === 'defer' ? 2.5 : 1);
+    const base = fcFailBase(G, f, t, lc);
     const ab = arcBackRate(G, f, 'fc', util, t, lc);
     if (ab > 0 && rnd(G) < ab / 24) {
       if (shielded()) continue;
@@ -1090,8 +1107,7 @@ export function failures(G, lc, prev) {
         continue;
       }
     }
-    const age = Math.max(0, (t - h.builtAt) / (24 * YEAR_DAYS));
-    const rate = HVDC.fail * (1 + 0.1 * age) * (h.proto ? 3 : 1) * (1 - 0.5 * perfNow(G, lc, HVDC.perf)) * (G.maint === 'defer' ? 2.5 : 1);
+    const rate = hvdcFailRate(G, h, t, lc);
     if (rnd(G) >= rate / 24) continue;
     if (shielded()) continue;
     const dur = Math.round((24 + 48 * rnd(G)) * prot);
@@ -1107,19 +1123,19 @@ export function failures(G, lc, prev) {
   return trip;
 }
 // 1.13.0 水銀整流器の逆弧の起きやすさ（1日あたり）：水銀の FC と電鉄用の水銀整流器だけ。重い負荷（容量の 90% 以上）で 2 倍
-export function arcBackRate(G, dev, kind, util, t = G.t, lc = null) {
+export function arcBackRate(G, dev, kind, util, t = G.t, lc = null, maint = G.maint) {
   if (kind === 'fc') {
     const D = FCS[dev?.type];
     if (!D?.arcBack) return 0;
     const age = Math.max(0, (t - (dev.builtAt || 0)) / (24 * YEAR_DAYS));
-    const base = D.fail * (1 + 0.1 * age) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'fc') : 0)) * (G.maint === 'defer' ? 2.5 : 1);
+    const base = D.fail * (1 + 0.1 * age) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'fc') : 0)) * (maint === 'defer' ? 2.5 : 1);
     return base * 0.5 * (util >= 0.9 ? 2 : 1);
   }
   if (kind === 'conv') {
     if (dev?.type !== 'mercury') return 0;
     const D = CONVS.mercury;
     const age = Math.max(0, (t - (dev.builtAt || 0)) / (24 * YEAR_DAYS));
-    const base = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'conv') : 0)) * (G.maint === 'defer' ? 2.5 : 1);
+    const base = D.fail * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (dev.proto ? 3 : 1) * (1 - 0.5 * (lc ? perfNow(G, lc, 'conv') : 0)) * (maint === 'defer' ? 2.5 : 1);
     return base * 0.5 * (util >= 0.9 ? 2 : 1);
   }
   return 0;

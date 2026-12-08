@@ -1,5 +1,5 @@
-// 動く系統の画面（1.14.5 で gridui.js から分けた）：前回からの結果・運転・使用制限・需給・一覧・ミッション・収益の使い道・経営のパネル・史実モードと自由モード
-// 共有の状態（2つ以上のファイルが書き換える変数）は gridstate.js の U
+// 動く系統の画面（1.14.5 で gridui.js から分けた）：前回からの結果・一覧・ミッション・収益の使い道・経営のパネル・史実モードと自由モード
+// 運転パネルは gridrun.js、需給パネルは gridsupply.js へ分離。共有の状態（2つ以上のファイルが書き換える変数）は gridstate.js の U
 
 import * as Gm from './grid.js';
 import * as Dv from './griddev.js';
@@ -50,115 +50,7 @@ function waitingHtml(g) {
   return `<ul class="gnotes gwait">${incs.join('')}${evs.join('')}</ul>${incs.length ? '<button class="btn primary" data-golist2>一覧で対処を選ぶ</button>' : ''}`;
 }
 
-// ---- 運転のパネル：給電の優先順位・予備力の目標・点検・燃料 ----
-export function runPanel(g, lc) {
-  const o = Gm.overview(g, lc);
-  const order = g.priority.map((id) => g.plants.find((p) => p.id === id)).filter(Boolean);
-  const plants = order
-    .map((p, i) => {
-      const D = Gm.PLANTS[p.type];
-      const fk = D.fuel || 'coal';
-      const fName = Gm.FUELS[fk]?.name || '石炭';
-      const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `（運び代 ${haulShort(g, p.site)}）` : '';
-      const scStr = D.ac && D.coal && D.start > 0 ? ` ・ 起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : '';
-      const cost = D.coal ? `${fName} 定格で ${(Gm.fuelPrice(g, g.t, p.site, fk) / Gm.plantEff(p, lc, g)).toFixed(1)} 円/kWh${haul}${scStr}` : '燃料なし';
-      const tag = Eu.plantRunTagHtml(g, p);
-      return `<div class="gitem gplant"><span class="gord"><button class="btn small" data-up="${p.id}" ${i === 0 || !lc.gate.econ ? 'disabled' : ''} aria-label="上へ">▲</button><b>${i + 1}</b><button class="btn small" data-down="${p.id}" ${i === order.length - 1 || !lc.gate.econ ? 'disabled' : ''} aria-label="下へ">▼</button></span>
-        <span class="gpl"><b>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b>${tag ? ` ${tag}` : ''}<small>${A.esc(Gm.nodeOf(g, p.site).name)} ・ ${plantState(g, p)} ・ ${cost}${plantWhy(g, p) ? `<br>${A.esc(plantWhy(g, p))}` : ''}</small>
-        <span><button class="btn small" data-idle="${p.id}">${p.idle ? '休止をやめる' : '休止する'}</button><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></span></div>`;
-    })
-    .join('');
-  const ecRun = Gm.econSummary(g, '7d');
-  const wasteByNet = new Map();
-  for (const p of g.plants) {
-    const w = ecRun.plants?.[p.id]?.waste || 0;
-    if (w <= 0.5) continue;
-    const netName = !Gm.PLANTS[p.type].ac ? '直流の網' : p.hz ? `${p.hz} Hz の網` : '交流の網';
-    wasteByNet.set(netName, (wasteByNet.get(netName) || 0) + w);
-  }
-  const wasteLine = wasteByNet.size ? `<p class="small gneg">最低出力で捨てた分（直近7日の1日あたり）：${[...wasteByNet].map(([nm, v]) => `${nm} ${kwh(v)}/日`).join(' ・ ')}</p>` : '';
-  const mNorm = Gm.dailyMaint(g, 'normal');
-  const mDef = Gm.dailyMaint(g, 'defer');
-  const oilShockOn = Gm.evOn(g, 'oilShock');
-  return {
-    title: '運転',
-    html: `${oilShockOn ? `<div class="gev"><p class="gevrow">${pic('oilShock', 'mini')}<span><b>石油危機が起きている</b><small>${Gm.OILSHOCK_HINT}。</small></span></p>${unitButtons(Gm.OILSHOCK_UNITS)}</div>` : ''}
-      ${Eu.runDispatchHtml(g, lc)}
-      <h3>給電の優先順位</h3>
-      <p class="small">番号の小さい順に使います。${lc.gate.econ ? '▲▼で並べ替え（燃料の安い順にすると得）' : '並べ替えは、電力系統工学「等増分燃料費」を1問正解すると使えます'}。直流の火力は、つないだ町の需要だけを先にまかないます。</p>
-      ${tariffLineHtml(g)}
-      ${!lc.gate.econ ? unitButtons((lc.tables || Gm.gridTables(null)).gate.econ) : ''}
-      ${wasteLine}
-      ${plants || '<p class="note">発電所がありません</p>'}
-      ${restrictHtml(g)}
-      <h3>予備力の目標</h3>
-      <label class="row"><input type="range" min="0" max="30" step="1" value="${Math.round(g.reserve * 100)}" data-reserve><b data-rv>${pct(g.reserve)}</b></label>
-      <p class="small">需要のこの割合だけ、発電機の出力に余裕を残す（多いほど安全だが、燃料費は上がる）。いまの目標 ${kw(o.reserveKw)}${lc.gate.rel ? ` ・ 最大の発電機1台分 ${kw(o.biggest)}` : ''}</p>
-      <h3>点検の方針</h3>
-      <label class="row"><input type="radio" name="maint" value="normal" ${g.maint !== 'defer' ? 'checked' : ''}><span>ふつうに点検する<small>ふつう：保守費 ${yen(mNorm)}/日（設備の値打ちの ${(Gm.MAINT_RATE * 100).toFixed(2)}%/日）</small></span></label>
-      <label class="row"><input type="radio" name="maint" value="defer" ${g.maint === 'defer' ? 'checked' : ''}><span>点検を延ばす<small>延ばす：保守費 ${yen(mDef)}/日・故障 2.5 倍</small></span></label>
-      <h3>燃料の買い方</h3>
-      <label class="row"><input type="radio" name="fuel" value="contract" ${g.fuelPlan === 'contract' ? 'checked' : ''}><span>長期契約<small>値段は固定（いま ${Object.entries(Gm.FUELS).map(([k, F]) => `${F.name} ${Gm.contractPrice(g, g.t, k).toFixed(2)}`).join('・')} 円/kWh・熱）。1年ごとに見直し${oilShockOn ? '。石油危機の間は値上がりの半分がかかる' : ''}</small></span></label>
-      <label class="row"><input type="radio" name="fuel" value="spot" ${g.fuelPlan === 'spot' ? 'checked' : ''}><span>スポット<small>毎日 ±30% で変わる（今日 ${Object.entries(Gm.FUELS).map(([k, F]) => `${F.name} ${Gm.fuelObj(g, k).spot.toFixed(2)}`).join('・')}）。平均は長期契約の 0.85 倍</small></span></label>
-      <p class="small">燃料費（円/kWh）＝値段 ÷ 熱効率。熱効率は、火力発電の単元の定着で上がる</p>
-      <p class="small">石炭の運び代（日本列島）：炭田のそば ×0.70、海沿い ×0.95 まで、内陸は遠いほど高い（最大 ×1.4）。重油はタンカーで直接（×1.0）</p>
-      ${unitButtons(['power-system-U05', 'power-system-U06'])}`,
-    bind: (ctx) => {
-      const { $, onAll, g: gg } = ctx;
-      Eu.bindRunDispatch(ctx);
-      const move = async (id, d) => {
-        const i = gg.priority.indexOf(id);
-        if (i < 0 || i + d < 0 || i + d >= gg.priority.length) return;
-        [gg.priority[i], gg.priority[i + d]] = [gg.priority[i + d], gg.priority[i]];
-        await save();
-        drawPanel(true);
-        act('priority', { first: gg.plants.find((p) => p.id === gg.priority[0]) });
-      };
-      onAll('[data-up]', 'click', (e) => move(e.currentTarget.dataset.up, -1));
-      onAll('[data-down]', 'click', (e) => move(e.currentTarget.dataset.down, 1));
-      onAll('[data-idle]', 'click', async (e) => {
-        const p = gg.plants.find((x) => x.id === e.currentTarget.dataset.idle);
-        p.idle = !p.idle;
-        await save();
-        drawPanel(true);
-        act('idle', p);
-      });
-      onAll('[data-rm]', 'click', (e) => removeDialog(...e.currentTarget.dataset.rm.split(':')));
-      onAll('[data-reserve]', 'input', (e) => ($('[data-rv]').textContent = `${e.target.value}%`));
-      onAll('[data-reserve]', 'change', async (e) => {
-        gg.reserve = Number(e.target.value) / 100;
-        await save();
-        drawPanel(true);
-        act('reserve', { value: gg.reserve });
-      });
-      onAll('input[name=fuel]', 'change', async (e) => ((gg.fuelPlan = e.target.value), await save(), act('fuel', { value: gg.fuelPlan })));
-      onAll('input[name=maint]', 'change', async (e) => ((gg.maint = e.target.value), await save(), act('maint', { value: gg.maint })));
-      onAll('input[name=restrict]', 'change', async (e) => {
-        const r = Gm.setRestrict(gg, e.target.value || null);
-        if (!r.ok) return A.toast(r.why);
-        await save();
-        drawPanel(true);
-        const ch = document.querySelector('[data-chips]');
-        if (ch) (ch.innerHTML = chipsHtml(gg)), bindChips();
-        act('restrict', { value: gg.restrict });
-      });
-      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
-    },
-  };
-}
-// ---- 1.10.0 使用制限（戦後復興から）：なし／A 使用時間の指定／B 大口の使用量の制限／C 最大電力の指定。どれか1つ、いつでも変えられる ----
-function restrictHtml(g) {
-  if (g.era < Gm.RESTRICT_ERA) return '';
-  const r = g.restrict && Gm.RESTRICT[g.restrict] ? g.restrict : '';
-  const dr = Gm.evOn(g, 'drought');
-  const opt = (v, name, text) => `<label class="row"><input type="radio" name="restrict" value="${v}" ${r === v ? 'checked' : ''}><span>${name}<small>${text}</small></span></label>`;
-  return `<h3>使用制限</h3>
-    ${dr ? `<p class="small gconv"><b>渇水の最中（あと${Mn.hoursText(dr.until - g.t)}）。${A.esc(Gm.RESTRICT_HINT)}</b></p>${unitButtons(Gm.RESTRICT_UNITS)}` : ''}
-    <p class="small">供給が足りないとき、工場・町の動力・電鉄の需要に制限をかける（電灯・住宅は変えない）。電鉄は朝夕の山を外せないため、A の時間指定は効きが小さい。制限で減らした・移した需要は停電に数えない（町の信用・申し込みは下がらない）。それでも足りなければ、今までどおり負荷遮断になる。</p>
-    ${opt('', 'なし（今のまま）', '制限をかけない')}
-    ${Object.entries(Gm.RESTRICT).map(([k, R]) => opt(k, R.short, R.text)).join('')}
-    ${g.yr.cut || g.yr.moved ? `<p class="small">今年、使用制限で減らした量 ${kwh(Math.max(0, g.yr.cut || 0))}${g.yr.moved ? ` ・ 夜へ移した量 ${kwh(g.yr.moved)}` : ''}</p>` : ''}`;
-}
+// ---- 運転のパネルは gridrun.js（1.24.0）へ分離 ----
 export const kwh = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)} GWh` : v >= 1e3 ? `${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)} MWh` : `${Math.round(v)} kWh`);
 
 // 1.10.2 5.2：発電所の性能の単元と、石炭火力の燃料費・効率の1行（運び代倍率込み）
@@ -215,30 +107,14 @@ const APP_KINDS = [
 ];
 const APP_SHORT = { lamp: '電灯', home: '住宅', shop: '動力', factory: '工場', tram: '電鉄', cool: '冷房' };
 const ST_KEY = [
-  ['run', '運転中'], ['full', '全開'], ['start', '起動中'], ['wait', '待機'],
+  ['full', '全力'], ['run', '調整運転'], ['min', '最低出力'], ['start', '起動中'], ['wait', '待機'],
   ['idle', '休止'], ['down', '故障'], ['build', '工事中'], ['insp', '定期検査'], ['pump', 'くみ上げ'],
 ];
 const listSec = (key, label, v, body, { vcls = '', count = null } = {}) =>
   `<details class="gdsec" data-dsec="${key}"${detailOpen.has(key) ? ' open' : ''}><summary>${label}${count != null ? ` <span class="cnt">${count}</span>` : ''}<span class="v${vcls ? ` ${vcls}` : ''}">${v}</span></summary><div class="in">${body}</div></details>`;
 
 function plantStatusBadge(g, lc, p) {
-  const t = g.t;
-  if (Gm.nucInspecting(p, t)) return { cls: 'insp', label: '定期検査', bar: null };
-  if (p.readyAt > t) return { cls: 'build', label: '工事中', bar: null };
-  if (p.downUntil > t) return { cls: 'down', label: '故障', bar: null };
-  if (p.hold > t) return { cls: 'down', label: '復旧待ち', bar: null };
-  if (p.idle) return { cls: 'idle', label: '休止', bar: null };
-  if (p.switchUntil > t) return { cls: 'wait', label: '切替中', bar: null };
-  if ((g.last?.pumpBy?.[p.id] || 0) > 0.05) return { cls: 'pump', label: 'くみ上げ', bar: null };
-  if (p.on) {
-    const out = g.last?.plants?.[p.id] || 0;
-    const cap = Math.max(0, Gm.capNow(g, p, t, false, lc));
-    const full = cap > 1e-6 ? out >= cap * 0.98 : out >= p.kw * 0.98;
-    const bar = Math.max(0, Math.min(100, (out / Math.max(p.kw, 1)) * 100));
-    return { cls: full ? 'full' : 'run', label: full ? '全開' : '運転中', bar };
-  }
-  if (p.onAt != null) return { cls: 'start', label: '起動中', bar: null };
-  return { cls: 'wait', label: '待機', bar: null };
+  return Gm.plantStatus(g, lc, p);
 }
 
 function utilBadge(util, build, down) {
@@ -387,7 +263,7 @@ export function listPanel(g, lc) {
   }).join('');
   const plantKey = `<p class="stkey">${ST_KEY.map(([k, lb]) => `<span class="st st-${k}">${lb}</span>`).join('')}</p>`;
   const plantBody = order.length ? `${plantKey}${plantRows}` : '<p class="note">ありません</p>';
-  const plantSec = listSec('list-plants', '発電所', `${order.length}か所${fullCount ? ` ・ 全開 ${fullCount}` : ''}`, plantBody);
+  const plantSec = listSec('list-plants', '発電所', `${order.length}か所${fullCount ? ` ・ 全力 ${fullCount}` : ''}`, plantBody);
 
   // 4. 送電線・配電線・変電所・変換所
   let overCount = 0;
