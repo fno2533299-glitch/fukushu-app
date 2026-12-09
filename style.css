@@ -1263,6 +1263,11 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gdecor .gd-win { stroke: #ffd34d; stroke-width: 1.4; }
 .gdecor .gd-sign { fill: #c8372d; }
 .gdecor .gd-signl { stroke: #ffe9a3; stroke-width: 1; }
+.gdecor .gd-tower { stroke: #d2462e; stroke-width: 1; fill: none; stroke-linejoin: round; }
+.gdecor .gd-deck { fill: #e9dcc3; stroke: #7a6a4a; stroke-width: .5; }
+.gdecor .gd-red { fill: #ff3b2f; }
+.gdecor .gd-neon1 { fill: #e0368f; }
+.gdecor .gd-neon2 { fill: #2fb6d8; }
 @media (prefers-color-scheme: dark) { .gdecor .gd-wall { fill: #cbbf9f; } }
 .gdecor.gpopd { animation: gpopd .7s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes gpopd { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 1; } }
@@ -1410,7 +1415,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gtowntitle b { font-size: 1rem; line-height: 1.25; }
 .gtowntitle small { font-size: 0.78rem; color: var(--muted); }
 .gtownscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: #0e172a; border-bottom: 1px solid var(--line); flex: none; }
-.gtownsvg { display: block; width: 900px; height: 340px; max-height: 48vh; }
+.gtownsvg { display: block; width: 900px; height: 340px; max-height: 48vh; overflow: hidden; }
 .gtownhint { margin: 4px 12px 0; color: var(--muted); }
 .gtowninfo { padding: 8px 12px 20px; }
 .gtstats { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
@@ -1456,6 +1461,55 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gtownsvg.twave-lit .tb { animation: twavelit 1s ease-out both; }
 @keyframes twavedark { 0% { opacity: 1; } 45% { opacity: .35; } 100% { opacity: 1; } }
 @keyframes twavelit { 0% { opacity: .4; } 55% { opacity: 1; } 100% { opacity: 1; } }
+
+/* 1.31.0 記念の建物（手前の通り）：昼は灯りを消した色、夕方と夜は光る、停電で消える */
+.gtownsvg .tdecor .tdhalo { opacity: 0; transition: opacity .4s; }
+.gtownsvg .tdecor.tglow .tdhalo { opacity: .9; }
+.gtownsvg .tdecor .gd-lamp { fill: #e3dcc2; }
+.gtownsvg .tdecor .gd-win { stroke: #9aa4b5; }
+.gtownsvg .tdecor .gd-neon1 { fill: #9a5878; }
+.gtownsvg .tdecor .gd-neon2 { fill: #5a8796; }
+.gtownsvg .tdecor.tglow .gd-lamp, .gtownsvg .tdecor.tglow .gd-face, .gtownsvg .tdecor.tglow .gd-deck { fill: #fff1a8; }
+.gtownsvg .tdecor.tglow .gd-win { stroke: #ffe066; }
+.gtownsvg .tdecor.tglow .gd-sign { fill: #ff5a4a; }
+.gtownsvg .tdecor.tglow .gd-signl { stroke: #fff7c2; }
+.gtownsvg .tdecor.tglow .gd-jet { stroke: #8fe3ff; }
+.gtownsvg .tdecor.tglow .gd-red { fill: #ff2a1a; animation: tblink 1.6s steps(2) infinite; }
+.gtownsvg .tdecor.tglow .gd-neon1 { fill: #ff4fb0; animation: tsign 2.4s ease-in-out infinite; }
+.gtownsvg .tdecor.tglow .gd-neon2 { fill: #4fe0ff; animation: tsign 3.1s ease-in-out infinite; }
+.gtownsvg .tdecor.tdkd .gd-lamp, .gtownsvg .tdecor.tdkd .gd-face, .gtownsvg .tdecor.tdkd .gd-deck, .gtownsvg .tdecor.tdkd .gd-red { fill: #25304d; }
+.gtownsvg .tdecor.tdkd .gd-win, .gtownsvg .tdecor.tdkd .gd-signl { stroke: #25304d; }
+.gtownsvg .tdecor.tdkd .gd-sign, .gtownsvg .tdecor.tdkd .gd-neon1, .gtownsvg .tdecor.tdkd .gd-neon2 { fill: #353a4d; }
+@keyframes tblink { 0% { opacity: 1; } 100% { opacity: .25; } }
+/* 店先の電飾（段 4 から）・提灯・大売り出し */
+.gtownsvg .tgarl circle { fill: #4a4f60; }
+.gtownsvg .tlit .tgarl circle { fill: #ffe27a; }
+.gtownsvg .tlant { fill: #b8473a; stroke: #3a2c20; stroke-width: .8; }
+.gtownsvg .tlanterns.tlit .tlant { fill: #ff9a4a; }
+/* 人と乗り物（人は位置だけ動かす。停電では人が止まり、乗り物は灯りなしでゆっくり） */
+.gtownsvg .tped, .gtownsvg .tveh { animation-timing-function: linear; animation-iteration-count: infinite; }
+.gtownsvg .tpr { animation-name: tpr; }
+.gtownsvg .tpl { animation-name: tpl; }
+.gtownsvg .tps { animation-name: tps; animation-direction: alternate; animation-timing-function: ease-in-out; }
+.gtownsvg .tvr { animation-name: tvr; }
+.gtownsvg .tvl { animation-name: tvl; }
+.gtownsvg .tcstop .tped { animation-play-state: paused; }
+@keyframes tpr { 0% { transform: translateX(0); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translateX(320px); opacity: 0; } }
+@keyframes tpl { 0% { transform: translateX(0); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translateX(-320px); opacity: 0; } }
+@keyframes tps { 0% { transform: translateX(-34px); } 100% { transform: translateX(34px); } }
+@keyframes tvr { 0% { transform: translateX(0); } 100% { transform: translateX(1440px); } }
+@keyframes tvl { 0% { transform: translateX(0); } 100% { transform: translateX(-1440px); } }
+.gtownsvg .tvwin { fill: #cfe3f2; }
+.gtownsvg .tchead .tvwin { fill: #ffd36b; }
+.gtownsvg .thead, .gtownsvg .theadb { display: none; }
+.gtownsvg .tchead .thead, .gtownsvg .tchead .theadb { display: inline; }
+.gtownsvg .theadb { fill: #fff6c8; }
+.gtownsvg .tfw { transform-box: fill-box; transform-origin: center; animation: tfw 2.6s ease-out infinite; }
+@keyframes tfw { 0% { transform: scale(.1); opacity: 0; } 10% { opacity: 1; } 70% { opacity: .9; } 100% { transform: scale(1.15); opacity: 0; } }
+.gtownsvg.twide .ttram-run { animation-name: ttramw; animation-duration: 19s; }
+@keyframes ttramw { 0% { transform: translateX(-160px); } 100% { transform: translateX(1300px); } }
+.gdecbig { display: flex; justify-content: center; background: #0e172a; }
+.gdecbig svg { width: 60%; max-width: 260px; height: auto; }
 
 /* 案2：地図の使い手側の動き（工場・商店・石炭運搬船・電鉄準備部品） */
 .gmap .gmotions { pointer-events: none; }

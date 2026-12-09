@@ -1438,6 +1438,10 @@ export const DECOR = {
   fountain: { name: '公園の噴水', era: 3, k: 1 },
   station: { name: '駅舎', era: 4, k: 1.5 },
   cinema: { name: '電気館（映画館）', era: 4, k: 1.3 },
+  // 1.31.0 種類を足す（k は値段の倍率で、賑わいの点にも使う）
+  depart: { name: '百貨店', era: 3, k: 1.6, fact: '1914 年（大正 3）、三越の新館に日本で初めてのエスカレーターが付いた' },
+  tvtower: { name: 'テレビ塔', era: 5, k: 2.0, fact: '1954 年、名古屋テレビ塔ができた。日本で初めての集約電波鉄塔' },
+  neon: { name: 'ネオンの繁華街', era: 6, k: 1.8 },
 };
 export const DECOR_MAX = 3;
 export const decorsOf = (G, id) => G?.decor?.[id] || [];
@@ -1470,6 +1474,57 @@ export function removeDecor(G, id, decorId) {
   if (!left.length) delete G.decor[id];
   return true;
 }
+
+// ---- 1.31.0 賑わいの段（町ごと）：受けた需要・停電の少なさ・記念の建物・町への投資の点から段 1〜5。段 2〜5 で売電の単価 ×1.01〜1.04。
+// 時間がたっただけでは下がらない（材料はどれも今の状態）
+export const BUSTLE_RATE = [0, 0, 0.01, 0.02, 0.03, 0.04]; // 段 → 料金の上がり
+export const BUSTLE_DECOR_MAX = 6;
+// 記念の建物 1 つの点（値段の倍率 k で差を付ける）
+export const decorPts = (kind) => {
+  const k = DECOR[kind]?.k ?? 0;
+  return k >= 1.75 ? 4 : k >= 1.25 ? 3 : k >= 1 ? 2 : k > 0 ? 1 : 0;
+};
+export const bustleStageOf = (pts) => (pts >= 11 ? 5 : pts >= 8 ? 4 : pts >= 5 ? 3 : pts >= 2 ? 2 : 1);
+export const bustleDemPts = (ratio) => (!(ratio >= 0.5) ? 0 : ratio < 1 ? 1 : ratio < 2 ? 2 : 3);
+export const bustleRepPts = (rep) => (rep >= 0.95 ? 2 : rep >= 0.8 ? 1 : 0);
+// 町ごとの契約 kW（需要の大きさ）と、電気の届いている町の平均
+function townKwMap(G) {
+  const m = new Map();
+  for (const ld of G?.loads || []) m.set(ld.town, (m.get(ld.town) || 0) + (ld.kw || 0));
+  return m;
+}
+function litAvgKw(G, m) {
+  let sum = 0, n = 0;
+  for (const [town, kw] of m) {
+    if (G?.litTowns?.[town] == null || !(kw > 0)) continue;
+    sum += kw;
+    n++;
+  }
+  return n ? sum / n : 0;
+}
+function bustleWith(G, id, kwMap, avg) {
+  const ratio = avg > 0 ? (kwMap.get(id) || 0) / avg : 0;
+  const dem = bustleDemPts(ratio);
+  const rep = bustleRepPts(G?.rep?.[id] ?? 1);
+  const decor = Math.min(BUSTLE_DECOR_MAX, decorsOf(G, id).reduce((a, d) => a + decorPts(d.kind), 0));
+  const inv = Math.min(INVEST_MAX, investLevel(G, id));
+  const pts = dem + rep + decor + inv;
+  const stage = bustleStageOf(pts);
+  return { pts, stage, dem, rep, decor, inv, ratio, rateUp: BUSTLE_RATE[stage] };
+}
+export function bustleOf(G, id) {
+  const m = townKwMap(G);
+  return bustleWith(G, id, m, litAvgKw(G, m));
+}
+// すべての町（需要のある町・記念の建物のある町）の賑わい。1 時間の計算で 1 回だけ作る
+export function bustleAll(G) {
+  const m = townKwMap(G);
+  const avg = litAvgKw(G, m);
+  const out = new Map();
+  for (const id of new Set([...m.keys(), ...Object.keys(G?.decor || {})])) out.set(id, bustleWith(G, id, m, avg));
+  return out;
+}
+export const bustleRateK = (b) => 1 + (b?.rateUp || 0);
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
 const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave'];

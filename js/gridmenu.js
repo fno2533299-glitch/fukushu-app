@@ -817,6 +817,12 @@ export function statusChips(g) {
     const fx = evEffect(e);
     out.push({ kind: 'ev', key: e.key, name: Gm.EVENTS[e.key].name, left: `${fx ? `${fx}・` : ''}${leftText(e.until - t)}`, cls: 'c-ev' });
   }
+  // 1.31.0 町の出来事（夏祭り・年末の大売り出し）：前の日に決まったものから
+  for (const e of (g.townEv || []).filter((x) => Gm.townEvEnd(x) > t)) {
+    const E = Gm.TOWN_EVENTS[e.key];
+    if (!E) continue;
+    out.push({ kind: 'townev', key: e.key, node: e.town, name: `${Gm.nodeOf(g, e.town)?.name || ''}で${E.name}`, left: `${E.fx}・${e.from > t ? 'あしたから' : leftText(Gm.townEvEnd(e) - t)}`, cls: 'c-ev' });
+  }
   // 1.10.0 使用制限（出来事と同じ黄色）・周波数をそろえる工事・1.10.2 借入れ返済中
   const r = Gm.restrictOn(g);
   if (r) out.push({ kind: 'restrict', name: `使用制限 ${r}`, left: Gm.RESTRICT[r].name, cls: 'c-ev' });

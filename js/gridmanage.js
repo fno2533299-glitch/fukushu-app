@@ -52,15 +52,21 @@ function investHtml(g) {
   return ts.length ? ts.map((n) => investRow(g, n.id)).join('') : '<p class="note">線か需要のある町が、まだありません</p>';
 }
 
+// 1.31.0 賑わいの段の 1 行（材料と結果だけ。選ぶ前のおすすめは出さない）
+export function bustleLine(g, id) {
+  const b = Gm.bustleOf(g, id);
+  return `<p class="small gbustle">賑わい 段 ${b.stage}（${b.pts} 点：需要 ${b.dem}・停電の少なさ ${b.rep}・記念の建物 ${b.decor}・投資 ${b.inv}）／料金 +${Math.round(b.rateUp * 100)}%</p>`;
+}
 export function decorRowHtml(g, id) {
   const ds = Gm.decorsOf(g, id);
-  return `${ds.map((d) => `<p class="spread grow gdecrow"><span>${Art.decorIcon(d.kind)}${Gm.DECOR[d.kind].name}<small>ゲームの ${Gm.yearOf(d.at) + 1}年目に建てた</small></span><button class="btn small" data-decrm="${id}:${d.id}">撤去</button></p>`).join('')}
+  return `${ds.map((d) => `<p class="spread grow gdecrow"><span>${Art.decorIcon(d.kind)}${Gm.DECOR[d.kind].name}<small>ゲームの ${Gm.yearOf(d.at) + 1}年目に建てた ・ 賑わい ＋${Gm.decorPts(d.kind)} 点</small></span><button class="btn small" data-decrm="${id}:${d.id}">撤去</button></p>`).join('')}
     ${ds.length < Gm.DECOR_MAX ? `<button class="btn small" data-decor="${id}">記念の建物を建てる（${ds.length}／${Gm.DECOR_MAX}）</button>` : `<p class="small">1つの町に${Gm.DECOR_MAX}つまで</p>`}`;
 }
 
 function decorHtml(g) {
   const ts = spendTowns(g);
-  return ts.length ? ts.map((n) => `<div class="gspend"><p><b>${A.esc(n.name)}</b></p>${decorRowHtml(g, n.id)}</div>`).join('') : '<p class="note">線か需要のある町が、まだありません</p>';
+  const bs = Gm.bustleAll(g);
+  return ts.length ? ts.map((n) => `<div class="gspend"><p><b>${A.esc(n.name)}</b> <small class="muted">賑わい 段 ${bs.get(n.id)?.stage ?? 1}</small></p>${decorRowHtml(g, n.id)}</div>`).join('') : '<p class="note">線か需要のある町が、まだありません</p>';
 }
 
 function redrawSpend() {
@@ -120,10 +126,12 @@ function decorSheet(id) {
       const D = Gm.DECOR[k];
       const q = Gm.quoteDecor(g, id, k);
       const why = D.era > g.era ? `${eraName(D.era)}から` : q.ok ? '' : q.why;
-      return `<button class="gbitem${q.ok ? '' : ' locked'}" data-dk="${k}" ${q.ok ? '' : 'disabled'}>${Art.decorIcon(k)}<span class="gbtx"><b>${D.name}</b><small>${eraName(D.era)}${q.cost != null ? ` ・ ${yen(q.cost)}` : ''}${why ? ` ・ ${A.esc(why)}` : ''}</small></span></button>`;
+      const cost = q.cost ?? Gm.decorCost(g, k);
+      return `<button class="gbitem${q.ok ? '' : ' locked'}" data-dk="${k}" ${q.ok ? '' : 'disabled'}>${Art.decorIcon(k)}<span class="gbtx"><b>${D.name}</b><small>${eraName(D.era)} ・ 賑わい ＋${Gm.decorPts(k)} 点 ・ ${yen(cost)}${why ? ` ・ ${A.esc(why)}` : ''}</small></span></button>`;
     })
     .join('');
-  sheet(`<h2>${A.esc(n.name)}に記念の建物を建てる</h2><p class="small">見た目だけ（性能・需要は変わらない）。収益で払う。地図を拡大すると、町のまわりに見える。</p>${rows}`, ({ onAll, close }) =>
+  const b = Gm.bustleOf(g, id);
+  sheet(`<h2>${A.esc(n.name)}に記念の建物を建てる</h2><p class="small">収益で払う。町の賑わいの点になる（記念の建物は合わせて ${Gm.BUSTLE_DECOR_MAX} 点まで。いま ${b.decor} 点）。町を見るの手前の通りに並び、夜は光る。地図を拡大すると、町のまわりにも見える。</p>${bustleLine(g, id)}${rows}`, ({ onAll, close }) =>
     onAll('[data-dk]', 'click', async (e) => {
       const k = e.currentTarget.dataset.dk;
       const r = Gm.buildDecor(G(), id, k);

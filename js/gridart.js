@@ -196,6 +196,10 @@ export const DECOR_SHAPE = {
   fountain: '<ellipse class="gd-pool" cx="0" cy="4.6" rx="7.4" ry="2.2"/><path class="gd-jet" d="M0 4V-4.6M0-4.6C-2.2-4.6-3.6-2-4.2 1.6M0-4.6C2.2-4.6 3.6-2 4.2 1.6"/>',
   station: '<rect class="gd-wall" x="-8" y="-1.6" width="16" height="7.8"/><path class="gd-roof" d="M-9.2-1.6L0-6.8L9.2-1.6Z"/><rect class="gd-door" x="-1.6" y="1.8" width="3.2" height="4.4"/><path class="gd-win" d="M-6 1.2h2.4M3.6 1.2h2.4"/>',
   cinema: '<rect class="gd-wall" x="-7" y="-3.4" width="14" height="9.6"/><rect class="gd-sign" x="-6.2" y="-7.6" width="12.4" height="3.6" rx=".8"/><path class="gd-signl" d="M-4.4-5.8h8.8"/><rect class="gd-door" x="-2" y="1.6" width="4" height="4.6"/>',
+  // 1.31.0 百貨店（窓の並ぶ 4 階建てと屋上の旗）・テレビ塔（鉄塔と展望台・航空灯）・ネオンの繁華街（縦長の看板 2 枚）
+  depart: '<rect class="gd-wall" x="-6.6" y="-6" width="13.2" height="12.2"/><rect class="gd-roof" x="-7.2" y="-7.2" width="14.4" height="1.4"/><path class="gd-hand" d="M4.6-7.2V-9.6"/><path class="gd-sign" d="M4.6-9.6h2.4v1.2h-2.4z"/><path class="gd-win" d="M-4.6-3.6h9.2M-4.6-.6h9.2M-4.6 2.4h3M1.6 2.4h3"/><rect class="gd-door" x="-1.4" y="2.6" width="2.8" height="3.6"/>',
+  tvtower: '<path class="gd-tower" d="M-5 6.2L-.9-7.4H.9L5 6.2M-3.2 0H3.2M-4.2 3.4H4.2M-3.2 0L4.2 3.4M3.2 0L-4.2 3.4"/><rect class="gd-deck" x="-2.8" y="-4.6" width="5.6" height="2" rx=".5"/><path class="gd-hand" d="M0-7.4V-9.4"/><circle class="gd-red" cx="0" cy="-9.4" r=".9"/>',
+  neon: '<rect class="gd-wall" x="-7.6" y="-1" width="15.2" height="7.2"/><rect class="gd-neon1" x="-6.4" y="-8.6" width="3.6" height="8.6" rx=".6"/><rect class="gd-neon2" x="2.6" y="-7.4" width="3.6" height="7.4" rx=".6"/><path class="gd-signl" d="M-4.6-7v5.4M4.4-6v4.4"/><path class="gd-win" d="M-6 2.6h3M-1.4 2.6h3M3.2 2.6h3"/>',
 };
 export function decorSvg(kind, x, y, scale = 1) {
   return `<g class="gdecor d-${kind}" transform="translate(${f1(x)},${f1(y)}) scale(${scale})"><circle r="9.5" class="gd-bg"/>${DECOR_SHAPE[kind] || ''}</g>`;
