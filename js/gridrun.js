@@ -245,7 +245,12 @@ export function runPanel(g, lc) {
   const slider = `<label class="rslider"><span>目標</span><input type="range" min="0" max="30" step="1" value="${Math.round(g.reserve * 100)}" data-reserve><b data-rv>${pct(g.reserve)}</b></label>`;
   const resvSum = resv.short > 0.5 ? `${pct(g.reserve)}・${kw(resv.short)} 不足` : !resv.n1Ok ? `${pct(g.reserve)}・N−1 不足` : `${pct(g.reserve)}・足りる`;
   const resvUnits = [...(T.gate.rel || Gm.GATES.rel), ...(T.perf.rel || Gm.PERF.rel)];
-  const resvBody = `${resv.mainNet ? `<p class="small muted">対象：${A.esc(resv.mainNet.name)}（ピークは直近72時間）</p>` : ''}${slider}${runChgBox(g, 'reserve', '予備力の目標を変えた')}${rv}${gg}${expl('run-exp-reserve', '予備力＝ピークより多めに動かしておく分。目標を上げると余裕が増える一方、火力を最低出力で余分に動かす分が増えることがあります。N−1＝いちばん大きい1台が止まってもピークに届くこと。')}${unitsToggle('run-q-reserve', resvUnits)}`;
+  // 1.28.0 需給調整契約の 1 行（高度成長から・契約した町があるとき）
+  const drTowns = Gm.drOpen(g) ? Gm.drContractTowns(g) : [];
+  const drLine = drTowns.length
+    ? `<p class="small">需給調整契約：${drTowns.length} 町・調整できる ${kw(drTowns.reduce((a, n) => a + Gm.drAbleKw(g, n, g.t), 0))}（予備力が足りない時間に工場の需要を下げる。負荷遮断より先）</p>`
+    : '';
+  const resvBody = `${resv.mainNet ? `<p class="small muted">対象：${A.esc(resv.mainNet.name)}（ピークは直近72時間）</p>` : ''}${drLine}${slider}${runChgBox(g, 'reserve', '予備力の目標を変えた')}${rv}${gg}${expl('run-exp-reserve', '予備力＝ピークより多めに動かしておく分。目標を上げると余裕が増える一方、火力を最低出力で余分に動かす分が増えることがあります。N−1＝いちばん大きい1台が止まってもピークに届くこと。')}${unitsToggle('run-q-reserve', resvUnits)}`;
 
   // 3. 点検の方針
   const mm = Gm.maintMaterialSummary(g, lc);

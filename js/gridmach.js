@@ -1168,7 +1168,6 @@ export function openConsultSheet({
   const townName = Gm.nodeOf(grid, ask.town)?.name || ask.town;
   const triggerLabel = Gm.MACH_TRIGGERS[ask.trigger] || Gm.MACH_TRIGGERS.app;
   const daysLeft = Math.max(1, Math.ceil((ask.until - grid.t) / 24));
-  const estFee = Math.round(Gm.spendBase(grid) * Gm.MACH_FEE_K);
 
   let D = Gm.normalizeMachDesign({ P: 4, start: 'dol', cond: 'cu', size: 's55' }, era);
   const S = {
@@ -1222,7 +1221,8 @@ export function openConsultSheet({
           ${opts.checkStart ? `<li>始動のたび電灯がちらつかないよう、線の電流 ${R.startMax} A 以下</li>` : ''}
           <li>過熱しない（昼の電流 ≦ 定格電流）。費用と電気代はできるだけ安く</li>
         </ul>
-        <p class="gm-note">設備費は工場が払う（系統の収益からは引かない）。納めると相談料 約${fmtYen(estFee)}・町の信用が上がる。</p>
+        <p class="gm-note">設備費は工場が払う（系統の収益からは引かない）。</p>
+        <p class="gm-note gc-reward" data-gc="reward"></p>
       </section>
 
       <section class="gc-card" data-gc="designCard">
@@ -1651,8 +1651,20 @@ export function openConsultSheet({
     drawAll(true);
   }
 
+  // 1.28.0 見返り：相談料（電動機の値段）・評判で入れ替わる工場の数・需給調整契約
+  function drawReward() {
+    const el = ov.querySelector('[data-gc="reward"]');
+    if (!el) return;
+    const r = Gm.machRewardPreview(grid, askId, S.E);
+    if (!r) return (el.textContent = '');
+    const parts = [`相談料 ${fmtYen(r.fee)}（電動機の値段）`, `評判で 1 年以内に入れ替わる工場 ${r.spread} か所`];
+    if (r.drOpen) parts.push(r.drAdd > 1e-9 ? `需給調整契約の調整できる分 +${Math.round(r.drAdd * 100)}%（工場の需要の）` : '需給調整契約の調整できる分は上限（30%）');
+    el.innerHTML = `<b>見返り</b>：${parts.join('・')}`;
+  }
+
   function reEval() {
     S.E = Gm.evaluateMach(D, fNet, era);
+    drawReward();
     S.sim = null;
     S.trace = [];
     setMode(S.mode === 'start' ? 'day' : S.mode, true);
@@ -1772,6 +1784,7 @@ export function openConsultSheet({
   markFlash();
   drawDesign();
   drawResult();
+  drawReward();
   drawAll(true);
   state.raf = requestAnimationFrame(frame);
 }

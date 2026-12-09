@@ -663,6 +663,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     lamHist: [], edDays: 0, // 1.15.2 直近24時間の λ 履歴・M32 判定用
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
     mach: { asks: [], models: [], done: 0, byTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
+    dr: { towns: {}, stat: {}, log: [] }, // 1.28.0 需給調整契約
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], appRule121: true, rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
     events: [], incidents: [], reports: [], cool: {}, buffs: {},
@@ -745,6 +746,11 @@ export function upgrade(G, lc = null) {
   if (!G.mach.byTown || typeof G.mach.byTown !== 'object') G.mach.byTown = {};
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
   if (typeof G.mach.standard !== 'string') G.mach.standard = null;
+  // 1.28.0 需給調整契約（古い保存データは契約なしで始める）
+  if (!G.dr || typeof G.dr !== 'object') G.dr = {};
+  if (!G.dr.towns || typeof G.dr.towns !== 'object') G.dr.towns = {};
+  if (!G.dr.stat || typeof G.dr.stat !== 'object') G.dr.stat = {};
+  if (!Array.isArray(G.dr.log)) G.dr.log = [];
   const lifeH = 5 * YEAR_DAYS * 24;
   const lifeRnd = (ld, salt) => {
     let h = ((G.rng || 1) ^ ((G.t || 0) * 2654435761) ^ (salt * 1597334677)) | 0;

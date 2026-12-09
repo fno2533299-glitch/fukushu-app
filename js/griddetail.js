@@ -398,7 +398,7 @@ export function nodePanel(g, lc, id) {
       }).join('') : '<p class="small">まだありません</p>'}
       ${st ? `<p class="small">届いている割合 ${pct(st.r)} ・ 町の信用 ${pct(rep)}${rep < 1 ? '（停電があると下がり、1か月で戻る）' : ''}</p>` : ''}
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
-    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody);
+    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + drTownHtml(g, id, loads));
     if (Gm.townActive(g, n) && Gm.nodeOpen(g, n)) {
       h += dSec('invest', '町への投資', `${Gm.investLevel(g, id)}／${Gm.INVEST_MAX}段`, investRow(g, id));
       h += dSec('decor', '記念の建物', `${Gm.decorsOf(g, id).length}／${Gm.DECOR_MAX}`, decorRowHtml(g, id));
@@ -439,6 +439,13 @@ export function nodePanel(g, lc, id) {
       onAll('[data-goapp]', 'click', (e) => goApp(e.currentTarget.dataset.goapp));
       bindSpend(onAll);
       onAll('[data-cap]', 'click', (e) => capDialog(e.currentTarget.dataset.cap));
+      onAll('[data-drset]', 'click', async (e) => {
+        const r = Gm.setDrContract(G(), id, e.currentTarget.dataset.drset === 'on');
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        drawDetail(true);
+        band(r.on ? '需給調整契約を結んだ' : '需給調整契約をやめた');
+      });
       onAll('[data-rm]', 'click', (e) => removeDialog(...e.currentTarget.dataset.rm.split(':')));
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
       Cu.bindCtrlLinks(onAll); // 1.15.0 指令所・マイクロ波の詳細へ
@@ -712,6 +719,28 @@ export function hzDialog(after) {
         after();
       }),
   );
+}
+
+// 1.28.0 町の詳細の工場の欄：需給調整契約（高度成長から）。選ぶ前は材料だけ、選んだ後は結果を出す
+function drTownHtml(g, id, loads) {
+  if (!Gm.drOpen(g) || !loads.some((l) => l.type === 'factory')) return '';
+  const share = Gm.drShare(g, id);
+  const why = `<p class="small">${Gm.DR_WHY}。${Gm.DR_RULE}。</p>`;
+  if (!(share > 0)) return `<h3>需給調整契約</h3><p class="small">この町の工場の相談で電動機を納めると結べる（1 件で工場の需要の ${Math.round(Gm.DR_STEP * 100)}%、上限 ${Math.round(Gm.DR_CAP * 100)}%）。</p>${why}`;
+  const on = Gm.drOn(g, id);
+  const ableNow = Gm.drAbleKw(g, id, g.t);
+  const day0 = Math.floor(g.t / 24) * 24;
+  let ableKwh = 0;
+  for (let h = 0; h < 24; h++) ableKwh += Gm.drAbleKw(g, id, day0 + h);
+  const discDay = ableKwh * Gm.LOADS.factory.rate * Gm.DR_DISC;
+  const st = g.dr?.stat?.[id];
+  const res = on || st
+    ? `<p class="small">これまで：下げた時間 ${st?.h || 0} 時間・下げた量 ${kwh(st?.kwh || 0)}・割り引いた額 ${yen(st?.yen || 0)}</p>`
+    : '';
+  return `<h3>需給調整契約</h3>
+    <p class="small">調整できる分：工場の需要の ${Math.round(share * 100)}%（いま ${kw(ableNow)}）・割引：その分の料金の ${Math.round(Gm.DR_DISC * 100)}%（今日の需要で 1 日 約${yen(discDay)}）</p>
+    <p class="small">需給調整契約：<span class="gseg"><button class="btn small ${on ? 'on' : ''}" data-drset="on" ${on ? 'disabled' : ''}>する</button><button class="btn small ${on ? '' : 'on'}" data-drset="off" ${on ? '' : 'disabled'}>しない</button></span></p>
+    ${res}${why}`;
 }
 
 export function capDialog(loadId) {
