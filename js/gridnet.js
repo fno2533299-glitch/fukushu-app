@@ -11,7 +11,7 @@ import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridc
 import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
-import { tramLoadFactor } from './gridtrain.js';
+import { tramLoadFactor, tramVolt } from './gridtrain.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -1772,7 +1772,7 @@ export function whyText(G, w) {
     case 'lineWork': return `途中の線が工事中：${ln(w.line)}（あと${hh(w.h)}）`;
     case 'lineHz': return `途中の線が切れている（周波数違い）：${ln(w.line)}（50 Hz と 60 Hz の網を交流の線でつなぐと、脱調して保護装置で切れる）`;
     case 'dim': return '直流の電圧が下がっている（電灯が暗い。品質の低下で料金が少し減る）';
-    case 'noConv': return '電鉄用の変換所がない（交流を直流 600 V に変える設備が要る）';
+    case 'noConv': return `電鉄用の変換所がない（交流を${tramVolt(G)}に変える設備が要る）`;
     case 'convCap': return `電鉄用の変換所の容量が足りない（あと ${fmtKw(w.need)}）`;
     case 'tramDown': return `架線の事故で電鉄が止まっている（あと${hh(w.h)}）`;
     default: return '';

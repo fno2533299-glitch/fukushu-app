@@ -37,7 +37,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>相談：${esc(townName)}の電鉄から（新しい電車の制御装置）</b><small>架線 直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V（ゲームの値）</small></div>
+      <div class="gm-title"><b>相談：${esc(townName)}の電鉄から（新しい電車の制御装置）</b><small>架線 直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V（郊外電車・地下鉄。ゲームの値）</small></div>
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-tc="mini" viewBox="0 0 110 110" role="img" aria-label="電車の速度"></svg>

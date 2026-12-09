@@ -392,7 +392,7 @@ export function nodePanel(g, lc, id) {
         const infoTxt = Gm.LOADS[l.type].pfFixed
           ? `（力率 ${pfOk ? Gm.LOADS[l.type].pfFixed : Gm.LOADS[l.type].pf}${l.mach && !l.mach.auto && l.mach.start === 'inv' ? '・インバータ' : ''}${mTag}）`
           : l.type === 'tram'
-            ? '（直流 600 V・変換所が要る）'
+            ? `（${Gm.tramVolt(g)}・変換所が要る）`
             : '';
         return `<p class="spread grow gloadrow"><span>${pic(`load_${l.type}`, 'mini gloadpic')}<span>${Gm.LOADS[l.type].name} ${kw(l.kw)}${infoTxt}</span></span>${Gm.LOADS[l.type].pfFixed && !pfOk ? `<button class="btn small" data-cap="${l.id}">進相コンデンサ</button>` : ''}</p>`;
       }).join('') : '<p class="small">まだありません</p>'}

@@ -68,7 +68,7 @@ function townStatsHtml(g, st) {
     .map((k) => {
       const d = st.demandBy[k];
       const w = st.totalMax > 1e-6 ? Math.max(2, Math.min(100, Math.round((d.nowKw / st.totalMax) * 100))) : 0;
-      const extra = k === 'tram' ? '（直流 600 V・変換所が要る）' : '';
+      const extra = k === 'tram' ? `（${Gm.tramVolt(g)}・変換所が要る）` : '';
       return `<div class="gtrow"><span class="gtlbl">${pic(`load_${k}`, 'mini gloadpic')}${A.esc(d.name)}${extra}</span><span class="gtbar"><i style="width:${w}%;background:${LOAD_BAR_COL[k]}"></i></span><b class="gtval">${kw(d.nowKw)}</b></div>`;
     })
     .join('');

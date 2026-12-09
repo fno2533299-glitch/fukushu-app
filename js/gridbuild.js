@@ -18,7 +18,7 @@ import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetO
 import { ctrlDurK } from './gridctrl.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
-import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen } from './gridtrain.js';
+import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen, tramVolt } from './gridtrain.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -1039,7 +1039,7 @@ export function assessApp(G, lc, appId) {
     if (needConv) {
       cmpLines.push(p.tramWhy ? whyText(G, p.tramWhy) : `変換所の使用率 ${pctTxt(p.beforeConv)} → ${pctTxt(p.conv)}`);
       const cEst = bestConvQuote(G, lc, app.town, app.kw, false);
-      parts.push(cEst ? `変換所 ${fmtKw(cEst.kw)}` : '直流 600 V の変換所');
+      parts.push(cEst ? `変換所 ${fmtKw(cEst.kw)}` : `${tramVolt(G)}の変換所`);
       if (cEst) (cost += cEst.q.cost), (yen += cEst.q.yen || 0), (hours = Math.max(hours, cEst.q.hours || 0)), (hasPrice = true);
     }
     if (needSub) {

@@ -218,7 +218,7 @@ export function listPanel(g, lc) {
       <p class="need"><b>受けるには：</b>${A.esc(as.work.text)}${est ? `<br><small class="note">見積もり（目安） ${A.esc(est)}</small>` : ''}</p>
       <p class="gain">受けると：売上 +${yenShort(as.revPerDay)}/日 ・ ${A.esc(marginStr)}</p>
       <details class="gsub" data-dsec="${subKey}"${detailOpen.has(subKey) ? ' open' : ''}><summary>くわしく<span class="v">24時間の見込み・燃料費</span></summary>
-        <p class="small">売値 ${rate} 円/kWh（${Gm.LOADS[a.type].name}）${a.type === 'tram' ? ' ・ 直流 600 V（変換所が要る）' : ''}・いまの燃料費は売れた 1 kWh あたり ${fuelPerKwhNow}</p>
+        <p class="small">売値 ${rate} 円/kWh（${Gm.LOADS[a.type].name}）${a.type === 'tram' ? ` ・ ${Gm.tramVolt(g)}（変換所が要る）` : ''}・いまの燃料費は売れた 1 kWh あたり ${fuelPerKwhNow}</p>
         ${Eu.appMarginalHtml(g, lc, a.id)}
         <p class="small">受けたときの見込み（${p.hour}時ごろのピーク）：供給の余裕 ${pct(p.margin)} ・ 線の使用率 最大 ${pct(p.line)}${p.sub ? ` ・ 変圧器 ${pct(p.sub)}` : ''}${p.conv ? ` ・ 変換所 ${pct(p.conv)}` : ''}${Gm.LOADS[a.type].pf < 1 ? ' ・ 力率 0.75（受けたあと、町の建設から進相コンデンサで直せる）' : ''}</p>
         ${warn.length ? `<p class="warn small">${warn.join(' ・ ')}</p>` : ''}

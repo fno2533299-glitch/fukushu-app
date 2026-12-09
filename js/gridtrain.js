@@ -27,6 +27,8 @@ export const TRAIN_WHY = '史実：電機子チョッパは 1966 年に営団で
 export const INV_HARMONIC = 'インバータは電流がひずみ、系統に高調波が出る（交流リアクトルやフィルタで抑える）';
 
 export const trainOpen = (G) => (G?.era || 1) >= TRAIN_ERA;
+// 電鉄の架線の電圧の書き方（本人の決め 2026-12-09）：高度成長より前は路面電車の 600 V、高度成長からは郊外電車・地下鉄の 1,500 V も
+export const tramVolt = (G) => (trainOpen(G) ? '直流 600 V（路面電車）・1,500 V（郊外電車・地下鉄）' : '直流 600 V');
 
 export function normalizeTrainDesign(raw = {}) {
   const ctrl = TRAIN_CTRL[raw.ctrl] ? raw.ctrl : 'res';

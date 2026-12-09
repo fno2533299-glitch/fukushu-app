@@ -305,7 +305,7 @@ export function townObjectInfo(g, townId, key) {
     case 'conv': {
       const names = [...new Set(st.convs.map((c) => Gm.CONVS[c.type].short))].join('・');
       title = `電鉄用の変換所（${names || '変換所'}・合計 ${kw(st.convKw)}）`;
-      text = '交流の電気を、路面電車・郊外電車が使う直流 600 V に変える設備。電鉄の需要はこの容量までしか届かず、変換の損失（電鉄 kW ÷ 効率 − 電鉄 kW）が交流側に足される。回転変流機は効率 90% 前後、水銀整流器は 95% 前後で保守も楽。';
+      text = `交流の電気を、路面電車・郊外電車が使う${Gm.tramVolt(g)}に変える設備。電鉄の需要はこの容量までしか届かず、変換の損失（電鉄 kW ÷ 効率 − 電鉄 kW）が交流側に足される。回転変流機は効率 90% 前後、水銀整流器は 95% 前後で保守も楽。`;
       break;
     }
     case 'fc': {
@@ -355,13 +355,13 @@ export function townObjectInfo(g, townId, key) {
       const note = st.tramDown
         ? 'いま架線の事故で止まっている。'
         : st.convActiveKw <= 0
-          ? '電鉄用の変換所（交流 → 直流 600 V）がないため走れない。'
+          ? `電鉄用の変換所（交流 → ${Gm.tramVolt(g)}）がないため走れない。`
           : tr && tr.nowKw > st.convActiveKw + 1e-6
             ? `変換所の容量（${kw(st.convActiveKw)}）が足りない。`
             : '';
       const trs = (g.loads || []).filter((l) => l.town === townId && l.type === 'tram' && l.train && !l.train.auto);
       const chopNote = trs.length ? `電車の制御装置：${[...new Set(trs.map((l) => l.train.modelId))].join('・')}（${trs.length} か所。チョッパの電車は銀の車体に赤い帯）。` : '';
-      text = `電鉄の需要（いま ${kw(tr?.nowKw || 0)}／契約 ${kw(tr?.maxKw || 0)}、直流 600 V）。朝 6〜8 時と夕方 16〜19 時に山があり、深夜 0〜4 時は運休。交流を直流 600 V に変える電鉄用の変換所が要る。${chopNote}${note}`;
+      text = `電鉄の需要（いま ${kw(tr?.nowKw || 0)}／契約 ${kw(tr?.maxKw || 0)}、${Gm.tramVolt(g)}）。朝 6〜8 時と夕方 16〜19 時に山があり、深夜 0〜4 時は運休。交流を直流に変える電鉄用の変換所が要る。${chopNote}${note}`;
       break;
     }
     case 'decor': {
