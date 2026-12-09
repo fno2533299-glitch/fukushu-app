@@ -3,7 +3,8 @@
 
 import { newEconDay, nodeOf, rnd, YEAR_DAYS } from './griddata.js';
 import { addReport, note } from './gridevents.js';
-import { netHz, spendBase } from './gridbuild.js';
+import { netHz } from './gridbuild.js';
+import { loadKw } from './gridnet.js';
 
 // ---- 定数（ゲームの値。正本は 試作/ポンプの相談_試作_v4.html MODEL-BEGIN〜MODEL-END） ----
 export const MACH_BASE = { Vl: 200, f0: 50, r1: 0.3, r2: 0.3, x50: 1.2, g0: 0.0075, b50: 0.03 };
@@ -26,8 +27,8 @@ export const MACH_POLES = [2, 4, 6];
 export const MACH_MAX_ASKS = 2; // 同時に持つ相談の上限
 export const MACH_ASK_HOURS = 14 * 24; // 相談の期限（14 日）
 export const MACH_MAX_MODELS = 20; // 型番の保存上限（系統ごと）
-export const MACH_FEE_K = 1; // 相談料 ＝ spendBase × 1
 export const MACH_REP_GAIN = 0.2; // 納めたときの町の信用 +0.2（上限 1）
+export const MACH_SPREAD_DAYS = 672; // 1.28.0 評判で同じ町の工場の入れ替えを 1 年（672 日）以内に早める
 export const MACH_APP_K = 1.1; // 申し込みの届きやすさ ×1.1（町ごとに 3 件まで）
 export const MACH_APP_CAP = 3;
 export const MACH_INV_KW_K = 0.8; // インバータ納品で工場の契約電力 ×0.8
@@ -610,6 +611,48 @@ function findTargetFactory(G, ask) {
   return facs.find((l) => !l.mach || l.mach.auto) || facs[0];
 }
 
+// 1.28.0 型番の前倒しの広まり：同じ町のほかの工場（標準品か、納めた型番より 15 年の電気代が高い型番）の次の入れ替えを 1 年以内に早める
+export function machSpreadTargets(G, townId, ev, fNet, exceptLd = null) {
+  const era = G?.era || 6;
+  const mine = ev?.yenDay != null ? ev.yenDay : null;
+  const out = [];
+  for (const ld of G?.loads || []) {
+    if (ld.type !== 'factory' || ld.town !== townId || ld === exceptLd) continue;
+    if (ld.mach && !ld.mach.auto && ld.mach.modelId) {
+      if (mine == null) continue;
+      const cur = (G.mach?.models || []).find((x) => x.id === ld.mach.modelId);
+      const r = cur ? evalModelForTown(cur, fNet, era) : null;
+      const curYen = r?.ev?.yenDay ?? cur?.yenDay;
+      if (curYen == null || !(curYen > mine + 1e-9)) continue;
+    }
+    out.push(ld);
+  }
+  return out;
+}
+export function spreadMachModel(G, townId, ev, fNet, exceptLd = null) {
+  const lim = G.t + MACH_SPREAD_DAYS * 24;
+  const hit = [];
+  for (const ld of machSpreadTargets(G, townId, ev, fNet, exceptLd)) {
+    if (ld.machNext != null && ld.machNext <= lim) continue;
+    ld.machNext = G.t + Math.max(24, Math.round(MACH_SPREAD_DAYS * 24 * machLifeRand(G, ld, 3)));
+    hit.push(ld);
+  }
+  return hit;
+}
+
+// 1.28.0 相談の画面の「見返り」：相談料・評判で入れ替わる工場の数・需給調整契約の調整できる分の増え
+export function machRewardPreview(G, askId, ev) {
+  const ask = (G?.mach?.asks || []).find((a) => a.id === askId);
+  if (!ask) return null;
+  const fNet = townMachHz(G, ask.town);
+  const ld = findTargetFactory(G, ask);
+  const lim = G.t + MACH_SPREAD_DAYS * 24;
+  const spread = ev?.pass ? machSpreadTargets(G, ask.town, ev, fNet, ld).filter((x) => !(x.machNext != null && x.machNext <= lim)).length : 0;
+  const now = drShare(G, ask.town);
+  const drAdd = drOpen(G) ? Math.min(DR_CAP, now + DR_STEP) - now : 0;
+  return { fee: Math.round(ev?.cost || 0), spread, drAdd, drOpen: drOpen(G) };
+}
+
 // 選んだ設計を工場に納める
 export function deliverMach(G, askId, rawD) {
   const m = ensureMach(G);
@@ -627,28 +670,33 @@ export function deliverMach(G, askId, rawD) {
   m.done += 1;
   m.byTown[ask.town] = (m.byTown[ask.town] || 0) + 1;
 
-  const fee = Math.round(spendBase(G) * MACH_FEE_K);
+  const fee = Math.round(ev.cost || 0); // 1.28.0 相談料＝納めた電動機の値段
   G.yen = (G.yen || 0) + fee;
   (G.econCur ||= newEconDay()).reward += fee;
-  G.rep[ask.town] = Math.min(1, (G.rep[ask.town] ?? 1) + MACH_REP_GAIN);
+  const rep0 = G.rep[ask.town] ?? 1;
+  G.rep[ask.town] = Math.min(1, rep0 + MACH_REP_GAIN);
+  const repUp = G.rep[ask.town] > rep0 + 1e-9;
 
   const ld = findTargetFactory(G, ask);
   if (ld) applyFactoryMach(G, ld, { modelId: ev.id, d: ev.d, fNet, auto: false });
+  const spread = spreadMachModel(G, ask.town, ev, fNet, ld);
+  const drNow = drOpen(G) ? drShare(G, ask.town) : 0;
 
   const tname = nodeOf(G, ask.town)?.name || ask.town;
   const fxParts = [
-    `相談料 +${fee.toLocaleString('ja-JP')} 円`,
-    '町の信用が上がった',
+    `相談料 +${fee.toLocaleString('ja-JP')} 円（電動機の値段）`,
+    repUp ? '町の信用が上がった' : '',
     ev.d.start === 'inv' ? '力率 0.95・契約電力 ×0.8・ちらつきなし' : ev.d.start === 'yd' ? '始動のちらつき 1/3' : '',
+    drNow > 0 ? `需給調整契約の調整できる分 ${Math.round(drNow * 100)}%` : '',
   ].filter(Boolean);
   note(G, `${tname}の工場に ${ev.id} を納めた（相談料 +${fee.toLocaleString('ja-JP')} 円）`);
   addReport(G, {
     title: `${tname}の工場に電動機を納めた`,
-    what: `型番 ${ev.id}（${ev.d.P}極・${MACH_START[ev.d.start].name}・${MACH_COND[ev.d.cond].name}・${MACH_SIZES[ev.d.size].kw} kW、${fNet} Hz）を納めた。${fxParts.join('／')}。`,
+    what: `型番 ${ev.id}（${ev.d.P}極・${MACH_START[ev.d.start].name}・${MACH_COND[ev.d.cond].name}・${MACH_SIZES[ev.d.size].kw} kW、${fNet} Hz）を納めた。${fxParts.join('／')}。${spread.length ? `評判を聞いて、${tname}の工場 ${spread.length} か所が 1 年以内に入れ替える。` : ''}`,
     units: ['denken3-kikai-U02', 'denken2-kikai-U02', 'machinery-2-U06'],
     ok: true,
   });
-  return { ok: true, id: ev.id, fee, town: ask.town, load: ld, ev };
+  return { ok: true, id: ev.id, fee, town: ask.town, load: ld, ev, spread: spread.length, repUp };
 }
 
 // おまかせ：標準品が入り、相談料・信用・系統への効き目はなし
@@ -664,3 +712,71 @@ export function deliverMachAuto(G, askId) {
   note(G, `${tname}の工場はおまかせ（標準品・見返りなし）で済ませた`);
   return { ok: true, town: ask.town, auto: true };
 }
+
+// ---- 1.28.0 需給調整契約（高度成長 E5 = era 6 から）。納めた件数 1 件ごとに町の工場の需要の 10%（上限 30%）を「調整できる分」にする。
+// 予備力が足りない時間に、その分だけ工場の需要を下げる（負荷遮断より先。停電に数えない・売電なし）。代わりに調整できる分の料金をふだんから 5% 割り引く
+// 史実：昭和 40 年代の特約料金制度 → 1979 年に需給調整契約（随時調整契約）。出典 RIETI DP 15-J-053
+export const DR_ERA = MACH_E5_ERA;
+export const DR_STEP = 0.1;
+export const DR_CAP = 0.3;
+export const DR_DISC = 0.05;
+export const DR_WHY = '需給がひっ迫したとき、電力会社の通告で大口の工場が使う量を抑え、代わりに料金を割り引く契約。昭和 40 年代の特約料金制度に始まり、1979 年に需給調整契約へ名前が変わった（出典 RIETI DP 15-J-053）';
+export const DR_RULE = '運転中の発電機の余力が需要 × 予備力の目標に届かない時間に、調整できる分だけ工場の需要を下げる（負荷遮断より先に効く。下げた分は停電に数えず、売電もない）。調整できる分の料金は、ふだんから 5% 割り引く';
+export const drOpen = (G) => (G?.era || 1) >= DR_ERA;
+export const drShare = (G, town) => Math.min(DR_CAP, DR_STEP * (G?.mach?.byTown?.[town] || 0));
+export const drOn = (G, town) => drOpen(G) && !!G?.dr?.towns?.[town] && drShare(G, town) > 0;
+export function townFactoryKw(G, town, t = G?.t || 0) {
+  let s = 0;
+  for (const ld of G?.loads || []) if (ld.town === town && ld.type === 'factory') s += loadKw(G, ld, t);
+  return s;
+}
+// 調整できる kW（契約していなくても、契約したらの値）
+export const drAbleKw = (G, town, t = G?.t || 0) => drShare(G, town) * townFactoryKw(G, town, t);
+export function ensureDr(G) {
+  if (!G) return null;
+  if (!G.dr || typeof G.dr !== 'object') G.dr = {};
+  if (!G.dr.towns || typeof G.dr.towns !== 'object') G.dr.towns = {};
+  if (!G.dr.stat || typeof G.dr.stat !== 'object') G.dr.stat = {};
+  if (!Array.isArray(G.dr.log)) G.dr.log = [];
+  return G.dr;
+}
+export const drContractTowns = (G) => Object.keys(G?.dr?.towns || {}).filter((n) => drOn(G, n));
+export function setDrContract(G, town, on) {
+  if (!drOpen(G)) return { ok: false, why: '需給調整契約は高度成長から' };
+  if (!(drShare(G, town) > 0)) return { ok: false, why: 'この町の工場に電動機を納めると結べる' };
+  const d = ensureDr(G);
+  if (on) d.towns[town] = true;
+  else delete d.towns[town];
+  return { ok: true, on: !!on };
+}
+// 1 時間ごとの記録（step から）。dr：町 → 下げた kW、disc：町 → 割り引いた円
+export function recordDrHour(G, t, dr, disc) {
+  const d = ensureDr(G);
+  const day = Math.floor(t / 24);
+  let lg = d.log[d.log.length - 1];
+  if (!lg || lg.d !== day) {
+    lg = { d: day, h: 0, kwh: 0, yen: 0 };
+    d.log.push(lg);
+    if (d.log.length > 14) d.log = d.log.slice(-14);
+  }
+  let any = false;
+  for (const [n, kw] of dr || []) {
+    if (!(kw > 1e-6)) continue;
+    any = true;
+    const st = (d.stat[n] ||= { h: 0, kwh: 0, yen: 0 });
+    st.h += 1;
+    st.kwh += kw;
+    lg.kwh += kw;
+  }
+  if (any) lg.h += 1;
+  for (const [n, y] of disc || []) {
+    if (!(y > 0)) continue;
+    (d.stat[n] ||= { h: 0, kwh: 0, yen: 0 }).yen += y;
+    lg.yen += y;
+  }
+  if (G.yr) {
+    if (any) G.yr.drH = (G.yr.drH || 0) + 1;
+    G.yr.drKwh = (G.yr.drKwh || 0) + [...(dr || [])].reduce((a, [, v]) => a + v, 0);
+  }
+}
+export const drDayLog = (G, day) => (G?.dr?.log || []).find((x) => x.d === day) || null;

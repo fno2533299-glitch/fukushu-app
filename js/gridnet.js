@@ -9,6 +9,7 @@ import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
+import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 
 // ---- 設備の状態 ----
@@ -799,7 +800,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const f0 = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
   res.hz = net.dc ? 0 : f0;
   const towns = net.nodes.filter((n) => dem.has(n));
-  const A = towns.reduce((s, n) => s + dem.get(n).a, 0);
+  let A = towns.reduce((s, n) => s + dem.get(n).a, 0);
   const F = towns.reduce((s, n) => s + dem.get(n).f, 0);
   res.load = A;
   res.f = F;
@@ -826,6 +827,36 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
   const units = online.map(mk);
   res.cap = units.reduce((s, u) => s + u.cap, 0);
+  // 1.28.0 需給調整契約：運転中（この時間に止まったものを除く）の発電機の余力が、需要 × 予備力の目標に届かない時間は、契約した町の工場の需要を調整できる分だけ下げる（負荷遮断より先）
+  res.dr = new Map();
+  res.drKw = 0;
+  const drAble = !net.dc && !o.noDr && A > 0
+    ? towns.filter((n) => drOn(G, n)).map((n) => {
+        const d = dem.get(n);
+        return [n, Math.max(0, Math.min(drAbleKw(G, n, t), d.genRemA ?? d.a, d.a))];
+      }).filter(([, v]) => v > 1e-6)
+    : [];
+  const drSumAble = drAble.reduce((s, [, v]) => s + v, 0);
+  // 調整できる分のうち use kW を、町ごとに調整できる分の割合で分けて下げる
+  const drUse = (use) => {
+    if (!(use > 1e-6) || !(drSumAble > 0)) return 0;
+    for (const [n, v] of drAble) res.dr.set(n, (res.dr.get(n) || 0) + (v / drSumAble) * use);
+    res.drKw += use;
+    A = Math.max(0, A - use);
+    return use;
+  };
+  if (drAble.length) {
+    const capAlive = units.reduce((s, u) => s + (o.trip?.has(u.p.id) ? 0 : u.cap), 0);
+    const k = (1 + (G.lossRatio || 0)) * (1 + reserve);
+    const short = A * k - capAlive; // 予備力の目標まで足りない kW（損失込み）
+    if (short > 1e-6) drUse(Math.min(drSumAble, short / k)); // 足りない分だけ（調整できる分まで）
+  }
+  const drK = (n) => {
+    const v = res.dr.get(n);
+    if (!v) return 1;
+    const a = dem.get(n).a;
+    return a > 1e-9 ? Math.max(0, 1 - v / a) : 1;
+  };
   const flowsFor = (out, served, pumpMap = null) => {
     const inj = new Map();
     const add = (n, p, q) => {
@@ -903,7 +934,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   const scale = F_eff > 0 ? A_eff / F_eff : 1;
   const all1 = () => 1;
-  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), all1).loss;
+  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), res.drKw > 0 ? drK : all1).loss;
   plan = dispatch(units, F_eff + est / Math.max(scale * scale, 1e-9));
   const ed = applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   if (ed) (res.lambda = ed.lambda), (res.ed = ed);
@@ -921,8 +952,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
   res.trippedInfo = units.filter((u) => o.trip?.has(u.p.id)).map((u) => ({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.kw, out: plan.out.get(u.p.id) || 0 }));
   const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
-  const R = A + fcOut - fcIn + est;
-  const dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
+  let R = A + fcOut - fcIn + est;
+  let dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
   const out = new Map(alive.map((u) => [u.p.id, plan.out.get(u.p.id)]));
   let ratio = 1;
   if (!alive.length) {
@@ -951,8 +982,17 @@ function runNet(G, lc, t, net, dem, fc, o) {
     ratio = Math.max(0, 1 - res.dim); // 足りない分は交流の網が受け持つ。どこからも来なければ、電圧の低下になる（solve）
   } else if (dP > 0) {
     for (const u of alive) u.head = Math.max(0, u.cap - out.get(u.p.id));
-    const freqLoad = Math.max(A, A_eff);
-    const fo = freqOutcome(alive, dP, freqLoad, f0);
+    let freqLoad = Math.max(A, A_eff);
+    let fo = freqOutcome(alive, dP, freqLoad, f0);
+    // 1.28.0 需給調整契約：負荷遮断になりそうなら、先に調整できる分の残りを下げる
+    if (fo.shed > 0 && drSumAble - res.drKw > 1e-6) {
+      const extra = drUse(Math.min(drSumAble - res.drKw, dP));
+      R -= extra;
+      dP -= extra;
+      freqLoad = Math.max(A, A_eff - extra);
+      if (dP > 0) fo = freqOutcome(alive, dP, freqLoad, f0);
+      else fo = { x: 0, x0: 0, up: alive.map(() => 0), shed: 0, black: false };
+    }
     res.x = -fo.x;
     res.x0 = fo.x0;
     res.shed = fo.shed;
@@ -1061,7 +1101,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
   }
   for (const n of towns) res.served.set(n, ratio);
-  const fin = flowsFor(out, (n) => res.served.get(n), res.pump);
+  const fin = flowsFor(out, (n) => res.served.get(n) * drK(n), res.pump);
   res.flows = fin.flows;
   res.subs = fin.subs;
   res.loss = fin.loss;
@@ -1532,7 +1572,9 @@ export function solve(G, lc, t, o = {}) {
     const totGot = (dg ? dg.a * gr : 0) + (ti ? ti.a * tr : 0);
     served.set(n, d.a > 0 ? Math.min(1, totGot / d.a) : 1);
   }
-  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum };
+  const dr = new Map(); // 1.28.0 町 → 需給調整契約で下げた kW
+  for (const r of acResults) for (const [n, v] of r.dr || []) dr.set(n, (dr.get(n) || 0) + v);
+  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum, dr };
 }
 
 // ---- 1.7.4 いま何が起きているか：届いていない原因・発電所が全開でない理由・網ごとの予備 ----

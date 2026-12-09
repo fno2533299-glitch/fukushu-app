@@ -17,7 +17,7 @@ import {
 import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
-import { expireMachAsks } from './gridconsult.js';
+import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
@@ -372,13 +372,15 @@ export function step(G, lc) {
   if (sol.hvdcLoss > 0) loss += sol.hvdcLoss;
   recordEconStep(G, lc, t, sol, ec);
   let rev = 0, demand = 0, served = 0, lostRev = 0;
+  const drDisc = new Map();
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
   for (const [n, d] of sol.dem) {
     const ratio = Math.min(1, sol.served.get(n) || 0);
     const gr = Math.min(1, sol.genServed?.get(n) || 0);
     const tr = Math.min(1, sol.tramServed?.get(n) || 0);
-    demand += d.a;
-    served += d.a * ratio;
+    const drKw = sol.dr?.get(n) || 0; // 1.28.0 需給調整契約で下げた分（停電に数えない・売電なし）
+    demand += d.a - drKw;
+    served += (d.a - drKw) * ratio;
     const sv = sol.src.get(n);
     // 1.7.4 dc・ac：直流・交流から届いた kW（直流の電圧の低下で済んだ分は直流に数える）。1.10.4 tramD・tramR：電鉄分
     last.towns[n] = { d: d.a, r: ratio, dc: Math.max(0, d.a * ratio - Math.min(d.a * ratio, sv?.ac || 0)), ac: Math.min(d.a * ratio, sv?.ac || 0), ...(d.tramA > 1e-6 ? { tramD: d.tramA, tramR: tr } : {}) };
@@ -402,7 +404,14 @@ export function step(G, lc) {
       const full = ld.type === 'tram' ? loadKw(G, ld, t) * kt : loadKw(G, ld, t) * kg;
       lostRev += Math.max(0, full - got) * LOADS[ld.type].rate * war * qn; // 1.26.0 届かなかった分の料金
     }
+    if (drKw > 0) rev -= drKw * gr * LOADS.factory.rate * war * qn;
+    if (drOn(G, n)) {
+      const disc = drAbleKw(G, n, t) * LOADS.factory.rate * war * DR_DISC; // 調整できる分の料金 −5%（ふだんから）
+      rev -= disc;
+      drDisc.set(n, disc);
+    }
   }
+  if (sol.dr?.size || drDisc.size) recordDrHour(G, t, sol.dr, drDisc);
   for (const n of Object.keys(G.rep)) G.rep[n] = Math.min(1, G.rep[n] + investK(G, n, INVEST_REP) / (24 * MONTH_DAYS)); // 1.8.2 町への投資で速く戻る
   // 1.10.0 使用制限で減らした量（kWh。ふだんの需要との差の合計。A は昼に減らして夜に足すので1日でほぼ 0）と移した量（A の昼に減らした分）
   if (restrictOn(G)) {

@@ -16,7 +16,7 @@ import {
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { runChgDaily, updateAutoGamma } from './gridecon.js';
-import { factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
+import { drDayLog, factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -402,6 +402,8 @@ export function daily(G, lc) {
     const fl = Object.keys(u.flowFc || {}).filter((r) => fh?.[r] != null).map((r) => `${FLOW_REGION_NAME[r]} 見込み ${pct(u.flowFc[r])} → 実際 ${pct(fh[r])}（${flowState(fh[r])}）`);
     if (fl.length) lines.push(`川の水：${fl.join('・')}`);
     lines.push(`燃料費 ${yenS(actual)}（${rival}なら ${yenS(auto)} の見込み・${diff > 0.5 ? `${yenS(diff)} 安い${best ? '・最高記録' : ''}` : diff < -0.5 ? `${yenS(-diff)} 高い` : '同じ'}）`);
+    const drl = drDayLog(G, u.day); // 1.28.0 需給調整契約で下げた量
+    if (drl && drl.kwh > 0.5) lines.push(`需給調整契約：工場の需要を ${drl.h} 時間・${Math.round(drl.kwh).toLocaleString('ja-JP')} kWh 下げた`);
     lines.push(`自動で足した ${added} 回${unserved > 0.5 ? `・足しても届かなかった ${Math.round(unserved).toLocaleString('ja-JP')} kWh` : ''}${shedH > 0 ? `・負荷遮断 ${shedH} 時間` : ''}${lost > 0.5 ? `・売れなかった料金 ${yenS(lost)}` : ''}`);
     let why = '';
     if (u.e != null && e > res + 1e-9) why = `実際は見込みより ${pct(e)} 多く、予備力 ${pct(res)} では足りなかった。${u.unlinked > 0 ? 'つながっていない火力は当日に足せない。' : '指令所とつながった火力を当日に足して立て直した。'}`;
