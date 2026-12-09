@@ -482,7 +482,7 @@ export function perfOf(units, best) {
 }
 
 // 学習の状況（レベル・時代・需要の上限・建設できるか・性能・設計図）。saved：性能の「これまでの最大値」（保存してある分）
-export function learning(logs, data, saved = {}) {
+export function learning(logs, data, saved = {}, achOpts = null) {
   const T = gridTables(data);
   const active = L.activeQuestions(data);
   const unitsOf = (q) => [q.unitId, ...(q.subUnitIds || [])];
@@ -536,7 +536,7 @@ export function learning(logs, data, saved = {}) {
     const papers = new Set(active.filter((q) => q.examItem && subjects.has(q.subjectId)).map((q) => L.paperKey(q.examItem)));
     blueprint[k] = T.blueprint[k].some((u) => examCorrect.has(u)) || [...papers].some((key) => scores.get(key) && scores.get(key).got >= 0.3 * scores.get(key).full);
   }
-  const level = L.levelInfo(L.coinTotals(L.coinEvents(logs, data)).total).level;
+  const level = L.levelInfo(L.coinTotals(L.coinEvents(logs, data, achOpts)).xp).level;
   const incidentQs = new Set(L.gameQuestions(data).map((q) => q.questionId));
   return { level, era: eraOf(level), mastered, dmax: dmaxOf(level, mastered), gate, gateM, perf, blueprint, incidentQs, tables: T };
 }

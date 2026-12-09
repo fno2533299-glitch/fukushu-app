@@ -97,9 +97,12 @@ export const albumCount = (rec) => ALBUM_IDS.filter((id) => rec.album[id]).lengt
 
 // ---- 系統で初めて起きたこと（節目）。いまの系統で成り立っているものの一覧（キー）----
 // era:n 時代 n に到達・acc:kW 受けた需要の合計がその値以上・noBlackYear 停電なしで1年（年の決算で届かなかった量が 0）・
-// line:種類 その線が開通・plant:種類 その発電所が運転開始・mission:n 史実モードのミッションを n 個達成・rd:1 研究開発が1段終わった・
+// line:種類 その線が開通（ac500 は 500 kV 運転）・plant:種類 その発電所が運転開始・conv/fc/hvdc/cable/reactor 変換と連系・
+// ctrl:n 指令所の段が n 以上・micro マイクロ波が開通・ed 経済負荷配分・hydroCo 水火力協調・ucWin 腕試しで勝つ・restrict 使用制限・
+// mach:n 工場か電鉄に n 回納めた・machSpread:5 型番が入っている工場と電鉄が 5 か所以上・tech:n 研究を n 個終えた・
+// gov 調速機の設定を変えた・relay 変圧器の保護リレーを付けた・mission:n 史実モードのミッションを n 個達成・rd:1 研究開発が1段終わった・
 // rd:max どれかの項目が最高の段・invest:max どれかの町への投資が最高の段・decor:n 記念の建物を n 個建てた（この系統で）・
-// hz2 50 Hz と 60 Hz の網を1つの系統に持った・island:n n 個目の系統（新しい島・別の地方）
+// hz2 50 Hz と 60 Hz の網を1つの系統に持った・island:n n 個目の系統（新しい島・別の地方）・firstLit:n 初めて電気が届いた町の数
 export const ACC_MILES = [1000, 10000, 100000, 1000000];
 export function milestones(G) {
   if (!G) return [];
@@ -110,7 +113,28 @@ export function milestones(G) {
   for (const v of ACC_MILES) if (acc >= v) out.push(`acc:${v}`);
   if ((G.years || []).some((y) => y.hours >= 24 * Gm.YEAR_DAYS * 0.99 && (y.unserved || 0) < 0.5)) out.push('noBlackYear');
   for (const k of ['ac66', 'ac110', 'ac154']) if (G.lines.some((l) => l.kind === k && l.readyAt <= t)) out.push(`line:${k}`);
-  for (const k of ['pond', 'bigCoal']) if (G.plants.some((p) => p.type === k && p.readyAt <= t)) out.push(`plant:${k}`);
+  if ((G.lines || []).some((l) => (l.kind === 'ac275' || l.runKv === 275) && l.readyAt <= t)) out.push('line:ac275');
+  if ((G.lines || []).some((l) => l.kind === 'ac500' && l.readyAt <= t && (l.runKv || 500) >= 500)) out.push('line:ac500');
+  for (const k of ['pond', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'dam', 'pumped']) if (G.plants.some((p) => p.type === k && p.readyAt <= t)) out.push(`plant:${k}`);
+  if ((G.convs || []).some((c) => c.readyAt <= t)) out.push('conv');
+  if ((G.fcs || []).some((f) => f.readyAt <= t)) out.push('fc');
+  if ((G.hvdcs || []).some((h) => h.readyAt <= t)) out.push('hvdc');
+  if ((G.lines || []).some((l) => (l.cableKm || 0) > 0 && l.readyAt <= t) || (G.hvdcs || []).some((h) => (h.cableKm || 0) > 0 && h.readyAt <= t)) out.push('cable');
+  if ((G.lines || []).some((l) => l.readyAt <= t && Gm.optOn(l, 'reactor', t))) out.push('reactor');
+  const cStage = Gm.ctrlStage(G, t);
+  for (let n = 1; n <= Math.min(cStage, Gm.CTRL_MAX); n++) out.push(`ctrl:${n}`);
+  if ((G.links || []).some((k) => k.readyAt <= t)) out.push('micro');
+  if (G.ctrl?.dispatch === 'econ' || (G.edDays || 0) > 0) out.push('ed');
+  if (G.ctrl?.hydroCo) out.push('hydroCo');
+  if (G.ucBest && (G.ucBest.diff || 0) > 0) out.push('ucWin');
+  if (G.restrictUsed || G.restrict) out.push('restrict');
+  const machDone = G.mach?.done || 0;
+  for (const n of [1, 10]) if (machDone >= n) out.push(`mach:${n}`);
+  if ((G.loads || []).filter((ld) => (ld.type === 'factory' && ld.mach && !ld.mach.auto && ld.mach.modelId) || (ld.type === 'tram' && ld.train && !ld.train.auto && ld.train.modelId)).length >= 5) out.push('machSpread:5');
+  const techDone = Object.values(G.tech || {}).filter((v) => v && !v.migrated).length;
+  for (const n of [1, 10]) if (techDone >= n) out.push(`tech:${n}`);
+  if ((G.plants || []).some((p) => p.readyAt <= t && p.type !== 'nuclear' && Gm.PLANTS[p.type]?.ac && p.gov && (p.gov.mode === 'limit' || Math.abs((p.gov.droop ?? 0.05) - 0.05) > 1e-6))) out.push('gov');
+  if ((G.subs || []).some((s) => s.readyAt <= t && Object.keys(Gm.SUB_OPTS).some((k) => Gm.optOn(s, k, t)))) out.push('relay');
   const ms = Object.keys(G.missions?.done || {}).length;
   for (const n of [1, 4, 8]) if (ms >= n) out.push(`mission:${n}`);
   if ((G.rd?.done || 0) >= 1) out.push('rd:1');

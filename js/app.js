@@ -25,6 +25,7 @@ const S = {
   view: null, // いま出している画面（'grid'＝系統。時間が進んだら描き直すため）
   sumRead: {}, // 1.9.0：単元のまとめを開いた記録（kv summaryRead。{ unitId: { at, revision, via, count } }）
   quota: null, // 1.22.0：毎日の宝箱（kv quota。{ start, chests }）
+  pendingGridAch: [], // 1.30.0：系統の画面で達成した実績（次の結果画面に出す）
   updateBand: null, // 1.10.5：新しい版を初めて開いたとき、ホームに出す帯の版（× か押すと null）
 };
 
@@ -197,26 +198,33 @@ function ctx(extra = {}) {
 // ---- 通貨・レベル・称号・カード（1.4.0） ----
 
 const num = (n) => Number(n).toLocaleString('ja-JP');
-const walletNow = () => L.wallet(S.logs, S.data, S.gacha, L.coinEvents(S.logs, S.data, S.quota));
+const achOpts = () => ({ gridRecord: S.gridRec, quota: S.quota, cards: S.cards, collection: S.collection, gachaLog: S.gacha });
+const walletNow = () => L.wallet(S.logs, S.data, S.gacha, L.coinEvents(S.logs, S.data, achOpts()));
 const RARITY_STARS = { 1: '★', 2: '★★', 3: '★★★' };
+
+async function queueGridAch(id) {
+  if (!id || S.pendingGridAch.includes(id)) return;
+  S.pendingGridAch = [...S.pendingGridAch, id];
+  await db.putKV('pendingGridAch', S.pendingGridAch);
+}
 
 // 称号とカードの覚醒を記録から判定し、新しく手に入ったものを保存する（一度入ったら消えない）
 async function syncCollection() {
   const got = { titles: [], awakened: [] };
   if (!S.cards || !S.data) return got;
   const col = S.collection;
-  const dates = L.titleDates(S.cards.titles, { logs: S.logs, data: S.data, gachaLog: S.gacha, cards: S.cards, gridRecord: S.gridRec });
-  for (const [id, d] of dates) {
-    if (col.titles[id]) continue;
-    col.titles[id] = d;
-    got.titles.push(S.cards.titles.find((t) => t.titleId === id));
-  }
   const prog = L.questionProgress(S.logs);
   for (const id of L.ownedCards(S.gacha).keys()) {
     const card = cardById(id);
     if (!card || col.awakened[id] || !L.canAwaken(card, S.data, prog)) continue;
     col.awakened[id] = today();
     got.awakened.push(card);
+  }
+  const dates = L.titleDates(S.cards.titles, { logs: S.logs, data: S.data, gachaLog: S.gacha, cards: S.cards, gridRecord: S.gridRec, quota: S.quota, collection: col });
+  for (const [id, d] of dates) {
+    if (col.titles[id]) continue;
+    col.titles[id] = d;
+    got.titles.push(S.cards.titles.find((t) => t.titleId === id));
   }
   if (got.titles.length || got.awakened.length) await db.putKV('collection', col);
   return got;
@@ -473,7 +481,7 @@ function home() {
   const total = L.activeQuestions(S.data).length;
   const todayLogs = S.logs.filter((l) => L.localDate(new Date(l.answeredAt)) === today());
   const g = L.groupProgress(L.activeQuestions(S.data), L.questionProgress(S.logs));
-  const ach = L.achievements(S.logs, S.data);
+  const ach = L.achievements(S.logs, S.data, achOpts());
   const ready = [...L.masteryReadyByUnit(ctx()).values()].reduce((a, b) => a + b, 0);
   show(
     `${a2hsBandHtml()}${updateBandHtml()}
@@ -1019,7 +1027,7 @@ function triviaTab() {
 }
 
 function achievementsTab() {
-  const list = L.achievements(S.logs, S.data);
+  const list = L.achievements(S.logs, S.data, achOpts());
   const fmt = (d) => d.split('-').map(Number).join('/');
   const detail = (a) => {
     const p = a.progress;
@@ -1027,18 +1035,61 @@ function achievementsTab() {
     if (a.id === 'gap30') return `いちばん長くあけて正解：${p.have}日`;
     if (a.id === 'unit-mastered') return `いちばん近い単元：${esc(subjectOf(unitSubjectId(p.unitId))?.name)}「${esc(shortName(unitName(p.unitId)))}」 ${p.have}/${p.need}`;
     if (a.id === 'subject-touched') return `いちばん近い科目：${esc(subjectOf(p.subjectId)?.name)} ${p.have}/${p.need}単元`;
+    if (a.id === 'subject-all') return `いちばん近い科目：${esc(subjectOf(p.subjectId)?.name)} ${p.have}/${p.need}問`;
+    if (a.id === 'day-3subjects') return `いちばん多い日：${p.have} / ${p.need}科目`;
+    if (a.id === 'subjects-5' || a.id === 'all-touched') return `${p.have} / ${p.need}科目`;
     return `${p.have} / ${p.need}`;
   };
+  const achRow = (a) => `<div class="ach ${a.achievedAt ? '' : 'yet'}">
+    <span class="ic">${esc(a.icon)}</span>
+    <span><b>${esc(a.name)}</b><small>${a.achievedAt ? `${esc(a.desc)} ・ ${fmt(a.achievedAt)}` : detail(a)}</small>${a.progress ? `<span class="bar"><i class="bm" style="width:${Math.min(100, (a.progress.have / a.progress.need) * 100)}%"></i></span>` : ''}</span>
+  </div>`;
+  const seriesRow = (key, items) => {
+    const done = items.filter((a) => a.achievedAt);
+    const last = done[done.length - 1] || null;
+    const next = items.find((a) => !a.achievedAt) || null;
+    const head = last || items[0];
+    const bar = next?.progress ? `<span class="bar"><i class="bm" style="width:${Math.min(100, (next.progress.have / next.progress.need) * 100)}%"></i></span>` : '';
+    const sub = last
+      ? next
+        ? `${esc(last.desc)} ・ 次は ${esc(next.name)}（${next.progress.have} / ${next.progress.need}）`
+        : `すべて達成（${done.length} / ${items.length}） ・ ${fmt(last.achievedAt)}`
+      : `次は ${esc(next.name)}（${next.progress ? `${next.progress.have} / ${next.progress.need}` : esc(next.desc)}）`;
+    return `<details class="achseries">
+      <summary class="ach ${last ? '' : 'yet'}">
+        <span class="ic">${esc(head.icon)}</span>
+        <span><b>${esc(last ? last.name : `${L.ACH_SERIES[key] || key}（まだ）`)}</b><small>${sub}</small>${bar}</span>
+        <span class="achchev">${done.length}/${items.length} ▾</span>
+      </summary>
+      <div class="achseries-body">${items.map(achRow).join('')}</div>
+    </details>`;
+  };
+  const renderItems = (catId, items) => {
+    if (catId !== 'count') return items.map(achRow).join('');
+    const seenSeries = new Set();
+    const out = [];
+    for (const a of items) {
+      if (!a.series) {
+        out.push(achRow(a));
+        continue;
+      }
+      if (seenSeries.has(a.series)) continue;
+      seenSeries.add(a.series);
+      out.push(seriesRow(a.series, items.filter((x) => x.series === a.series)));
+    }
+    return out.join('');
+  };
+  const groups = L.ACH_CATEGORIES.map((c) => {
+    const items = list.filter((a) => a.cat === c.id);
+    if (!items.length) return '';
+    const done = items.filter((a) => a.achievedAt).length;
+    return `<details class="card achgroup"${done < items.length ? ' open' : ''}>
+      <summary class="spread"><b>${esc(c.name)}</b><span class="small">達成 ${done} / ${items.length} <span class="achchev">▾</span></span></summary>
+      <div class="achlist">${renderItems(c.id, items)}</div>
+    </details>`;
+  }).join('');
   return {
-    html: `<p class="note center">達成 ${list.filter((a) => a.achievedAt).length} / ${list.length}</p>
-    <section class="card">${list
-      .map(
-        (a) => `<div class="ach ${a.achievedAt ? '' : 'yet'}">
-          <span class="ic">${esc(a.icon)}</span>
-          <span><b>${esc(a.name)}</b><small>${a.achievedAt ? `${esc(a.desc)} ・ ${fmt(a.achievedAt)}` : detail(a)}</small>${a.progress ? `<span class="bar"><i class="bm" style="width:${Math.min(100, (a.progress.have / a.progress.need) * 100)}%"></i></span>` : ''}</span>
-        </div>`,
-      )
-      .join('')}</section>`,
+    html: `<p class="note center">達成 ${list.filter((a) => a.achievedAt).length} / ${list.length}</p>${groups}`,
   };
 }
 
@@ -1146,16 +1197,18 @@ async function drawGacha(paid) {
     toast('入荷待ちです');
     return recordScreen('card');
   }
+  const hadAch = new Set(L.achievements(S.logs, S.data, achOpts()).filter((a) => a.achievedAt).map((a) => a.id));
   // 先に保存してから演出を出す（途中でアプリを閉じても、引いたカードは残る）
   S.gacha.push({ gachaId: uid(), at: new Date().toISOString(), cardId: card.cardId, paid, coins: paid === 'coin' ? L.COIN.gacha : 0 });
   await db.putKV('gachaLog', S.gacha);
   const got = await syncCollection();
+  const newAch = L.achievements(S.logs, S.data, achOpts()).filter((a) => a.achievedAt && !hadAch.has(a.id));
   recordScreen('card');
-  revealCard(card, got);
+  revealCard(card, got, newAch);
 }
 
 // 引いたときの演出：カードが裏返り、レア度で光り方が変わる（1〜2秒。演出ありでは少し派手に）
-function revealCard(card, got) {
+function revealCard(card, got, newAch = []) {
   const awakened = !!S.collection.awakened[card.cardId];
   const ov = document.createElement('div');
   ov.className = `gacha r${card.rarity}`;
@@ -1164,6 +1217,7 @@ function revealCard(card, got) {
       <p class="rs">${RARITY_STARS[card.rarity] || ''}</p>
       <p class="gname">${esc(card.name)}</p>
       ${awakened ? '<p class="gnote">はじめから覚醒している！</p>' : ''}
+      ${newAch.map((a) => `<p class="gnote">実績「${esc(a.name)}」を達成（+${num(a.coin)}コイン）</p>`).join('')}
       ${got.titles.map((t) => `<p class="gnote">称号「${esc(t.name)}」を手に入れた</p>`).join('')}
       <div class="actions"><button class="btn" data-close>閉じる</button><button class="btn primary" data-view>カードを見る</button></div>
     </div>`;
@@ -1798,8 +1852,15 @@ async function endSession(message = '') {
   await db.put('sessions', ss.rec);
   const n = (r) => ss.results.filter((x) => x.result === r).length;
 
+  const quotaBefore = S.quota ? { ...S.quota, chests: (S.quota.chests || []).map((c) => ({ ...c })) } : null;
+  const colBefore = { titles: { ...S.collection.titles }, awakened: { ...S.collection.awakened } };
+  // 通貨・レベル・称号・覚醒・毎日の宝箱（1.4.0・1.22.0）
+  const addedChests = await syncQuotaNow();
+  const got = await syncCollection();
   // マップの変化と「今回のよかったこと」（設計図 1.8）
-  const sum = L.sessionSummary(S.logs.filter((l) => l.sessionId !== ss.sessionId), S.logs, S.data, S.settings);
+  const afterOpts = achOpts();
+  const beforeOpts = { ...afterOpts, quota: quotaBefore, collection: colBefore };
+  const sum = L.sessionSummary(S.logs.filter((l) => l.sessionId !== ss.sessionId), S.logs, S.data, S.settings, afterOpts, beforeOpts);
   const unitLabel = (u) => `${subjectOf(unitSubjectId(u))?.name}「${shortName(unitName(u))}」`;
   const goods = [];
   if (sum.recovered) goods.push(['k1', '✓', `前に間違えた${sum.recovered}問に正解した`]);
@@ -1809,14 +1870,20 @@ async function endSession(message = '') {
   sum.examGains.forEach((r) =>
     goods.push(['k4', '点', `${r.examName} ${r.subject}（${r.year}年）で +${r.gain}点 → ${r.got >= r.pass ? (r.goal ? '目標に到達！' : '合格点に到達！') : `${r.goal ? '目標' : '合格'}まであと${r.pass - r.got}点`}`]),
   );
-  // 継続日数の節目（3・7・14・30・100日）は1行にまとめる（実績と重ねて出さない）
+  // 継続日数の節目（3・7・14・30・100・365日）は1行にまとめる（実績と重ねて出さない）
   if (sum.streakMilestone) goods.push(['k6', '続', `${sum.streakMilestone}日続けて解いた！`, 'milestone']);
   sum.newAchievements
     .filter((a) => !(sum.streakMilestone && a.id.startsWith('streak-')))
     .forEach((a) => goods.push(['k5', '★', `実績「${a.name}」を達成`]));
-  // 通貨・レベル・称号・覚醒・毎日の宝箱（1.4.0・1.22.0）
-  const got = await syncCollection();
-  const addedChests = await syncQuotaNow();
+  const pendingGrid = (S.pendingGridAch || []).filter((id) => !sum.newAchievements.some((a) => a.id === id));
+  if (S.pendingGridAch?.length) {
+    S.pendingGridAch = [];
+    await db.putKV('pendingGridAch', []);
+  }
+  for (const id of pendingGrid) {
+    const a = L.ACHIEVEMENTS.find((x) => x.id === id);
+    if (a) goods.push(['k5', '★', `実績「${a.name}」を達成（動く系統）`]);
+  }
   ss.newChests = addedChests.map((c) => L.chestKey(c));
   ss.openedChests = [];
   const changes = sum.changes.slice(0, 4);
@@ -2508,6 +2575,8 @@ async function load() {
   S.gridRec = all.gridRecord || null; // 1.8.2 系統の記録（gridui.js が整える）
   S.sumRead = all.summaryRead || {}; // 1.9.0 単元のまとめを開いた記録
   S.quota = L.restoreQuota(all.quota, today()); // 1.22.0 毎日の宝箱（なければ今日から開始）
+  const pga = await db.getKV('pendingGridAch');
+  S.pendingGridAch = Array.isArray(pga) ? pga : [];
   if (!all.quota?.start) await db.putKV('quota', S.quota);
   S.preview = null;
   await checkUpdated();
@@ -2535,7 +2604,7 @@ document.addEventListener('visibilitychange', () => {
 
 GU.init({
   S, db, show, on, esc, rich, toast, num, uid, fx, playNotes, primeAudio, figureHtml, bindFigureZoom, reportDialog,
-  subjectOf, unitName, unitSubjectId, shortName, startUnit, syncCollection,
+  subjectOf, unitName, unitSubjectId, shortName, startUnit, syncCollection, achOpts, queueGridAch,
   walletNow: () => walletNow(),
   home: () => home(),
 });

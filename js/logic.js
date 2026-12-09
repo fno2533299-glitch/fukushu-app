@@ -778,7 +778,7 @@ export function masteryReadyByUnit(ctx) {
 
 // ---- 継続日数：1問以上回答した日（端末の日付）が何日続いているか。1日でも空くと0に戻る ----
 
-export const STREAK_MILESTONES = [3, 7, 14, 30, 100];
+export const STREAK_MILESTONES = [3, 7, 14, 30, 100, 365];
 
 // current：今日まで（今日まだ解いていなければ昨日まで）続いている日数。best：これまでの最長
 export function streakInfo(logs, today) {
@@ -793,42 +793,154 @@ export function streakInfo(logs, today) {
   return { current: gap === 0 || gap === 1 ? run : 0, best, todayDone: gap === 0 };
 }
 
-// coin：達成したときにもらえる通貨（1.4.0。重い実績ほど多い）
-const STREAK_COIN = { 3: 3000, 7: 5000, 14: 6000, 30: 8000, 100: 10000 };
+export const ACH_CATEGORIES = [
+  { id: 'learn', name: '学び方' },
+  { id: 'exam', name: '外部試験' },
+  { id: 'keep', name: '続け方' },
+  { id: 'card', name: 'カード' },
+  { id: 'grid', name: '動く系統' },
+  { id: 'count', name: '数の節目' },
+];
+export const ACH_SERIES = { mastered: '定着', trivia: '豆知識', streak: '連続' };
+
+// coin：達成したときにもらえる通貨（1.4.0・1.30.0。重い実績ほど多い）
+const STREAK_COIN = { 3: 3000, 7: 5000, 14: 6000, 30: 8000, 100: 10000, 365: 20000 };
+const MASTERED_MILESTONES = [
+  [10, '10', '定着10問', '定着している問題が10問', 5000],
+  [50, '50', '定着50問', '定着している問題が50問', 8000],
+  [100, '100', '定着100問', '定着している問題が100問', 10000],
+  [300, '300', '定着 300 問', '定着している問題が 300 問', 15000],
+  [1000, '1000', '定着 1,000 問', '定着している問題が 1,000 問', 30000],
+];
 export const ACHIEVEMENTS = [
-  { id: 'first-correct', icon: '初', name: 'はじめての正解', desc: '1問正解する', coin: 3000 },
-  { id: 'first-mastered', icon: '定', name: 'はじめての定着', desc: '7日以上あけて解いても正解できた', coin: 3000 },
-  { id: 'first-exam', icon: '試', name: '試験レベルにはじめて正解', desc: '試験レベルの問題に正解する', coin: 3000 },
-  { id: 'overcome', icon: '克', name: '苦手を克服', desc: '2回以上間違えた問題が定着した', coin: 5000 },
-  { id: 'gap30', icon: '30', name: '30日あけても正解', desc: '正解のあと、30日以上あけて解いても正解', coin: 5000 },
-  { id: 'unit-mastered', icon: '全', name: '単元をまるごと定着', desc: '2問以上ある単元で、すべてが定着', coin: 5000 },
-  { id: 'subject-touched', icon: '科', name: '1科目の全単元に手を付ける', desc: 'ある科目のすべての単元で1問以上解いた', coin: 5000 },
-  { id: 'mastered-10', icon: '10', name: '定着10問', desc: '定着している問題が10問', need: 10, coin: 5000 },
-  { id: 'mastered-50', icon: '50', name: '定着50問', desc: '定着している問題が50問', need: 50, coin: 8000 },
-  { id: 'mastered-100', icon: '100', name: '定着100問', desc: '定着している問題が100問', need: 100, coin: 10000 },
-  { id: 'exam-10', icon: '試', name: '試験レベルを10問定着', desc: '定着している試験レベルの問題が10問', need: 10, coin: 8000 },
-  { id: 'trivia-50', icon: '豆', name: '豆知識を50個集める', desc: '解いた問題の豆知識が50個', need: 50, coin: 5000 },
-  { id: 'trivia-100', icon: '豆', name: '豆知識を100個集める', desc: '解いた問題の豆知識が100個', need: 100, coin: 8000 },
-  ...STREAK_MILESTONES.map((n) => ({ id: `streak-${n}`, icon: `${n}日`, name: `${n}日連続`, desc: `${n}日続けて解いた`, need: n, coin: STREAK_COIN[n] })),
+  // 学び方
+  { id: 'first-correct', cat: 'learn', icon: '初', name: 'はじめての正解', desc: '1問正解する', coin: 3000 },
+  { id: 'first-mastered', cat: 'learn', icon: '定', name: 'はじめての定着', desc: '7日以上あけて解いても正解できた', coin: 3000 },
+  { id: 'first-exam', cat: 'learn', icon: '試', name: '試験レベルにはじめて正解', desc: '試験レベルの問題に正解する', coin: 3000 },
+  { id: 'steps-solo', cat: 'learn', icon: '自', name: '段階問題をひとりで', desc: '段階問題のある問題に、誘導なしで初めて正解', coin: 5000 },
+  { id: 'overcome', cat: 'learn', icon: '克', name: '苦手を克服', desc: '2回以上間違えた問題が定着した', coin: 5000 },
+  { id: 'gap30', cat: 'learn', icon: '30', name: '30日あけても正解', desc: '正解のあと、30日以上あけて解いても正解', coin: 5000 },
+  { id: 'day-3subjects', cat: 'learn', icon: '3科', name: '3 科目の日', desc: '1 日に 3 科目以上で正解した', need: 3, coin: 3000 },
+  { id: 'subjects-5', cat: 'learn', icon: '5科', name: '5 科目に定着', desc: '5 科目で、定着した問題が 1 問以上ある', need: 5, coin: 5000 },
+  { id: 'unit-mastered', cat: 'learn', icon: '全', name: '単元をまるごと定着', desc: '2問以上ある単元で、すべてが定着', coin: 5000 },
+  { id: 'subject-touched', cat: 'learn', icon: '科', name: '1科目の全単元に手を付ける', desc: 'ある科目のすべての単元で1問以上解いた', coin: 5000 },
+  { id: 'all-touched', cat: 'learn', icon: '全科', name: 'ぜんぶの科目に手を付ける', desc: '出題中のすべての科目で 1 問以上解いた', coin: 8000 },
+  { id: 'subject-all', cat: 'learn', icon: '完', name: '1 科目まるごと定着', desc: 'ある科目の出題中の問題がすべて定着', coin: 20000 },
+  // 外部試験
+  { id: 'exam-pass', cat: 'exam', icon: '合', name: '合格点に届いた', desc: '外部試験の回・科目で、取れる点が初めて合格点に届いた', coin: 10000 },
+  { id: 'exam-q-100', cat: 'exam', icon: '100', name: '外部試験を 100 問定着', desc: '外部試験の問題が 100 問定着', need: 100, coin: 10000 },
+  // 続け方
+  { id: 'chest-7', cat: 'keep', icon: '箱', name: '宝箱 7 個', desc: '毎日の宝箱を合わせて 7 個もらった', need: 7, coin: 3000 },
+  { id: 'chest-30', cat: 'keep', icon: '箱', name: '宝箱 30 個', desc: '毎日の宝箱を合わせて 30 個もらった', need: 30, coin: 8000 },
+  { id: 'chest-week', cat: 'keep', icon: '週', name: '週の宝箱', desc: '週の宝箱をはじめてもらった', coin: 3000 },
+  { id: 'comeback', cat: 'keep', icon: '戻', name: 'おかえり', desc: '7 日以上あけたあと、また解いた', coin: 3000 },
+  // カード（カードのデータがないときは一覧に出さない）
+  { id: 'awake-1', cat: 'card', icon: '覚', name: 'はじめての覚醒', desc: 'カードが 1 枚覚醒した', coin: 3000 },
+  { id: 'awake-10', cat: 'card', icon: '覚', name: '覚醒 10 枚', desc: 'カードが 10 枚覚醒した', need: 10, coin: 8000 },
+  { id: 'series-1', cat: 'card', icon: '揃', name: 'シリーズをそろえる', desc: 'カードのシリーズを 1 つそろえた', coin: 8000 },
+  // 動く系統
+  { id: 'grid-era-3', cat: 'grid', gridKey: 'era:3', icon: '正', name: '大正へ', desc: '時代が大正に進んだ', coin: 3000 },
+  { id: 'grid-era-4', cat: 'grid', gridKey: 'era:4', icon: '昭', name: '昭和前期へ', desc: '時代が昭和前期に進んだ', coin: 5000 },
+  { id: 'grid-era-5', cat: 'grid', gridKey: 'era:5', icon: '復', name: '戦後復興へ', desc: '時代が戦後復興に進んだ', coin: 8000 },
+  { id: 'grid-era-6', cat: 'grid', gridKey: 'era:6', icon: '高', name: '高度成長へ', desc: '時代が高度成長に進んだ', coin: 10000 },
+  { id: 'grid-noblack', cat: 'grid', gridKey: 'noBlackYear', icon: '灯', name: '停電なしの 1 年', desc: '届かなかった電力が 0 の 1 年', coin: 8000 },
+  { id: 'grid-uc', cat: 'grid', gridKey: 'ucWin', icon: '計', name: '腕試しで勝つ', desc: '起動停止計画の腕試しで、比べる相手より安く運転した', coin: 5000 },
+  { id: 'grid-mach', cat: 'grid', gridKey: 'mach:1', icon: '機', name: '相談に応える', desc: '工場（電鉄）の相談に応えて機器を納めた', coin: 3000 },
+  { id: 'grid-tech', cat: 'grid', gridKey: 'tech:1', icon: '研', name: 'はじめての研究', desc: '研究をはじめて終えた', coin: 3000 },
+  { id: 'grid-inc-50', cat: 'grid', icon: '事', name: '事故の問題 50 問', desc: '事故の問題に 50 問正解した', need: 50, coin: 8000 },
+  // 数の節目
+  ...MASTERED_MILESTONES.map(([n, icon, name, desc, coin]) => ({ id: `mastered-${n}`, cat: 'count', series: 'mastered', icon, name, desc, need: n, coin })),
+  { id: 'exam-10', cat: 'count', icon: '試', name: '試験レベルを10問定着', desc: '定着している試験レベルの問題が10問', need: 10, coin: 8000 },
+  { id: 'trivia-50', cat: 'count', series: 'trivia', icon: '豆', name: '豆知識を50個集める', desc: '解いた問題の豆知識が50個', need: 50, coin: 5000 },
+  { id: 'trivia-100', cat: 'count', series: 'trivia', icon: '豆', name: '豆知識を100個集める', desc: '解いた問題の豆知識が100個', need: 100, coin: 8000 },
+  ...STREAK_MILESTONES.map((n) => ({ id: `streak-${n}`, cat: 'count', series: 'streak', icon: `${n}日`, name: `${n}日連続`, desc: `${n}日続けて解いた`, need: n, coin: STREAK_COIN[n] })),
 ];
 
+export function normAchOpts(extra) {
+  if (!extra) return {};
+  if (Array.isArray(extra.chests) && !('quota' in extra) && !('gridRecord' in extra) && !('cards' in extra) && !('collection' in extra)) {
+    return { quota: extra };
+  }
+  return extra;
+}
+
+function createExamTracker(data, active) {
+  const papers = new Map();
+  for (const ex of data?.exams || []) {
+    for (const p of ex.papers || []) {
+      papers.set(paperKey({ examId: ex.examId, ...p }), { examId: ex.examId, subject: p.subject, pass: p.pass, full: p.full, goal: p.goal === true, caps: p.caps || null, raw: new Map(), got: 0, best: 0 });
+    }
+  }
+  const examQ = new Map(active.filter((q) => q.examItem && papers.has(paperKey(q.examItem))).map((q) => [q.questionId, q.examItem]));
+  const lastOk = new Map();
+  return {
+    papers,
+    step(l) {
+      const e = examQ.get(l.questionId);
+      if (!e || isAssisted(l)) return null;
+      const key = paperKey(e);
+      const r = papers.get(key);
+      const ok = l.result === '正解';
+      if (ok !== !!lastOk.get(l.questionId)) {
+        r.raw.set(e.blank, (r.raw.get(e.blank) || 0) + (ok ? e.points : -e.points));
+        r.got = cappedSum(r.raw, r.caps); // 1.14.4 caps の上限（examScores と同じ）
+      }
+      lastOk.set(l.questionId, ok);
+      const newBest = r.full > 0 && r.got / r.full > r.best;
+      if (newBest) r.best = r.got / r.full;
+      return { r, key, newBest };
+    },
+  };
+}
+
+// シリーズがすべてそろった最初の日（非 retired カードが 1 枚以上あるシリーズ）
+function firstSeriesCompleteDate(cards, gachaLog = []) {
+  if (!cards?.cards?.length || !cards?.series?.length) return null;
+  const membersBySeries = new Map();
+  for (const s of cards.series) {
+    const ms = (cards.cards || []).filter((c) => c.seriesId === s.seriesId && !c.retired);
+    if (ms.length) membersBySeries.set(s.seriesId, ms);
+  }
+  if (!membersBySeries.size) return null;
+  const owned = new Set();
+  for (const g of [...gachaLog].sort((a, b) => (a.at || '').localeCompare(b.at || ''))) {
+    if (!g.cardId) continue;
+    owned.add(g.cardId);
+    for (const ms of membersBySeries.values()) {
+      if (ms.every((c) => owned.has(c.cardId))) return localDate(new Date(g.at));
+    }
+  }
+  return null;
+}
+
 // 実績ごとに、達成日（記録を古い順にたどって最初に条件を満たした日）と、未達成なら途中経過を返す
-export function achievements(logs, data) {
+// opts = { gridRecord, quota, cards, collection, gachaLog }
+export function achievements(logs, data, extra = {}) {
+  const opts = normAchOpts(extra);
   const qById = new Map((data?.questions || []).map((q) => [q.questionId, q]));
+  const gameOnly = gameOnlySubjectIds(data);
   const active = activeQuestions(data);
   const activeIds = new Set(active.map((q) => q.questionId));
   const unitTotal = new Map();
+  const subjectTotal = new Map();
   const subjectUnits = new Map();
   for (const q of active) {
     unitTotal.set(q.unitId, (unitTotal.get(q.unitId) || 0) + 1);
+    subjectTotal.set(q.subjectId, (subjectTotal.get(q.subjectId) || 0) + 1);
     if (!subjectUnits.has(q.subjectId)) subjectUnits.set(q.subjectId, new Set());
     subjectUnits.get(q.subjectId).add(q.unitId);
   }
   const touchedUnits = new Map([...subjectUnits.keys()].map((s) => [s, new Set()]));
+  const touchedSubjects = new Set();
   const unitMastered = new Map([...unitTotal.keys()].map((u) => [u, new Set()]));
+  const subjectMastered = new Map([...subjectTotal.keys()].map((s) => [s, new Set()]));
   const mastered = new Set();
   const examMastered = new Set();
+  const examItemMastered = new Set();
   const trivia = new Set();
+  const daySubj = new Map();
+  let bestDaySubj = 0;
+  const ex = createExamTracker(data, active);
   const got = {};
   let date;
   let streakDay = null, streakRun = 0, streakBest = 0;
@@ -837,6 +949,7 @@ export function achievements(logs, data) {
   const prog = questionProgress(logs, (l, p) => {
     date = localDate(new Date(l.answeredAt));
     if (date !== streakDay) {
+      if (streakDay && daysBetween(streakDay, date) >= 7) hit('comeback');
       streakRun = streakDay && daysBetween(streakDay, date) === 1 ? streakRun + 1 : 1;
       streakBest = Math.max(streakBest, streakRun);
       streakDay = date;
@@ -847,12 +960,23 @@ export function achievements(logs, data) {
     if (l.result === '正解' && !isAssisted(l)) {
       hit('first-correct');
       if (q.level === '試験') hit('first-exam');
+      if (q.steps) hit('steps-solo');
       if (p.maxGap >= 30) hit('gap30');
+      if (!gameOnly.has(q.subjectId)) {
+        if (!daySubj.has(date)) daySubj.set(date, new Set());
+        const ds = daySubj.get(date);
+        ds.add(q.subjectId);
+        bestDaySubj = Math.max(bestDaySubj, ds.size);
+        if (ds.size >= 3) hit('day-3subjects');
+      }
     }
+    const er = ex.step(l);
+    if (er && !er.r.goal && er.r.got >= er.r.pass) hit('exam-pass');
     if (!activeIds.has(q.questionId)) return;
     if (q.trivia) trivia.add(q.questionId);
     touchedUnits.get(q.subjectId).add(q.unitId);
-    for (const set of [mastered, unitMastered.get(q.unitId), ...(q.level === '試験' ? [examMastered] : [])]) {
+    touchedSubjects.add(q.subjectId);
+    for (const set of [mastered, unitMastered.get(q.unitId), subjectMastered.get(q.subjectId), ...(q.level === '試験' ? [examMastered] : []), ...(q.examItem ? [examItemMastered] : [])]) {
       if (p.mastered) set.add(q.questionId);
       else set.delete(q.questionId);
     }
@@ -862,28 +986,78 @@ export function achievements(logs, data) {
     }
     if (unitTotal.get(q.unitId) >= 2 && unitMastered.get(q.unitId).size === unitTotal.get(q.unitId)) hit('unit-mastered');
     if (touchedUnits.get(q.subjectId).size === subjectUnits.get(q.subjectId).size) hit('subject-touched');
-    for (const n of [10, 50, 100]) if (mastered.size >= n) hit(`mastered-${n}`);
+    if (subjectUnits.size >= 2 && touchedSubjects.size === subjectUnits.size) hit('all-touched');
+    const curMasteredSubj = [...subjectMastered.values()].filter((s) => s.size >= 1).length;
+    if (curMasteredSubj >= 5) hit('subjects-5');
+    if (subjectTotal.get(q.subjectId) >= 1 && subjectMastered.get(q.subjectId).size === subjectTotal.get(q.subjectId)) hit('subject-all');
+    for (const [n] of MASTERED_MILESTONES) if (mastered.size >= n) hit(`mastered-${n}`);
     if (examMastered.size >= 10) hit('exam-10');
+    if (examItemMastered.size >= 100) hit('exam-q-100');
     for (const n of [50, 100]) if (trivia.size >= n) hit(`trivia-${n}`);
   });
 
+  // 宝箱（1.22.0 quota.chests）
+  const chests = opts.quota?.chests || [];
+  const dayChests = chests.filter((c) => c.kind === 'day' && c.date).map((c) => c.date).sort();
+  const weekChests = chests.filter((c) => c.kind === 'week' && c.date).map((c) => c.date).sort();
+  if (dayChests.length >= 7) got['chest-7'] = dayChests[6];
+  if (dayChests.length >= 30) got['chest-30'] = dayChests[29];
+  if (weekChests.length >= 1) got['chest-week'] = weekChests[0];
+
+  // カード（読み込んでいるときだけ判定・一覧に出す）
+  let awakeDates = [];
+  if (opts.cards) {
+    awakeDates = Object.values(opts.collection?.awakened || {}).filter(Boolean).sort();
+    if (awakeDates.length >= 1) got['awake-1'] = awakeDates[0];
+    if (awakeDates.length >= 10) got['awake-10'] = awakeDates[9];
+    const serDate = firstSeriesCompleteDate(opts.cards, opts.gachaLog);
+    if (serDate) got['series-1'] = serDate;
+  }
+
+  // 動く系統（gridRecord.firsts と系統の事故の正解数）
+  const firsts = opts.gridRecord?.firsts || {};
+  for (const a of ACHIEVEMENTS) {
+    if (a.gridKey && firsts[a.gridKey]) got[a.id] = firsts[a.gridKey];
+  }
+  const incOkDates = logs
+    .filter((l) => l.result === '正解' && String(l.questionId).startsWith(`${GRID_SUBJECT}-`))
+    .map((l) => localDate(new Date(l.answeredAt)))
+    .sort();
+  if (incOkDates.length >= 50) got['grid-inc-50'] = incOkDates[49];
+
   // 未達成の実績の途中経過
   const best = (entries) => entries.sort((a, b) => b.have / b.need - a.have / a.need)[0] || null;
+  const curMasteredSubj = [...subjectMastered.values()].filter((s) => s.size >= 1).length;
   const progress = {
     gap30: { have: Math.max(0, ...[...prog.values()].map((p) => p.maxGap)), need: 30 },
+    'day-3subjects': { have: bestDaySubj, need: 3 },
+    'subjects-5': { have: curMasteredSubj, need: 5 },
     'unit-mastered': best([...unitTotal].filter(([, t]) => t >= 2).map(([u, t]) => ({ unitId: u, have: unitMastered.get(u).size, need: t }))),
     'subject-touched': best([...subjectUnits].map(([s, us]) => ({ subjectId: s, have: touchedUnits.get(s).size, need: us.size }))),
+    'all-touched': subjectUnits.size >= 2 ? { have: touchedSubjects.size, need: subjectUnits.size } : null,
+    'subject-all': best([...subjectTotal].filter(([, t]) => t >= 1).map(([s, t]) => ({ subjectId: s, have: subjectMastered.get(s).size, need: t }))),
     'exam-10': { have: examMastered.size, need: 10 },
+    'exam-q-100': { have: examItemMastered.size, need: 100 },
+    'chest-7': { have: dayChests.length, need: 7 },
+    'chest-30': { have: dayChests.length, need: 30 },
+    'awake-10': { have: awakeDates.length, need: 10 },
+    'grid-inc-50': { have: incOkDates.length, need: 50 },
   };
-  for (const n of [10, 50, 100]) progress[`mastered-${n}`] = { have: mastered.size, need: n };
+  for (const [n] of MASTERED_MILESTONES) progress[`mastered-${n}`] = { have: mastered.size, need: n };
   for (const n of [50, 100]) progress[`trivia-${n}`] = { have: trivia.size, need: n };
   for (const n of STREAK_MILESTONES) progress[`streak-${n}`] = { have: streakBest, need: n };
 
-  return ACHIEVEMENTS.map((a) => ({ ...a, achievedAt: got[a.id] || null, progress: got[a.id] ? null : progress[a.id] || null }));
+  return ACHIEVEMENTS.filter((a) => a.cat !== 'card' || !!opts.cards).map((a) => ({
+    ...a,
+    achievedAt: got[a.id] || null,
+    progress: got[a.id] ? null : progress[a.id] || null,
+  }));
 }
 
 // 結果画面：セッション前の記録（before）と後の記録（after）を比べる
-export function sessionSummary(before, after, data, settings) {
+export function sessionSummary(before, after, data, settings, extra = {}, beforeExtra = extra) {
+  const opts = normAchOpts(extra);
+  const bOpts = normAchOpts(beforeExtra);
   const pb = questionProgress(before);
   const pa = questionProgress(after);
   const prev = new Set(before.map((l) => l.logId));
@@ -911,8 +1085,8 @@ export function sessionSummary(before, after, data, settings) {
     if (shadeLevel(gb) !== shadeLevel(ga)) changes.push({ unitId: u, before: gb, after: ga });
   }
 
-  const had = new Set(achievements(before, data).filter((a) => a.achievedAt).map((a) => a.id));
-  const newAchievements = achievements(after, data).filter((a) => a.achievedAt && !had.has(a.id));
+  const had = new Set(achievements(before, data, bOpts).filter((a) => a.achievedAt).map((a) => a.id));
+  const newAchievements = achievements(after, data, opts).filter((a) => a.achievedAt && !had.has(a.id));
 
   // 外部試験の点が増えた年度・科目
   const eb = new Map(examScores(data, before).map((r) => [r.key, r]));
@@ -925,8 +1099,8 @@ export function sessionSummary(before, after, data, settings) {
   const streak = day ? streakInfo(after, day) : null;
   const streakMilestone = streak ? STREAK_MILESTONES.find((n) => sb < n && streak.current >= n) || null : null;
   // 通貨（このセットでもらった分の内訳）とレベル（1.4.0。宝箱は経験値に入れないため bonus を除いた xp で判定）
-  const cb2 = coinTotals(coinEvents(before, data));
-  const ca2 = coinTotals(coinEvents(after, data));
+  const cb2 = coinTotals(coinEvents(before, data, bOpts));
+  const ca2 = coinTotals(coinEvents(after, data, opts));
   const coins = Object.fromEntries(Object.keys(ca2).map((k) => [k, Math.max(0, ca2[k] - cb2[k])]));
   const level = { before: levelInfo(cb2.xp).level, after: levelInfo(ca2.xp).level };
   return { recovered: recovered.length, mastered, unlocks, changes, newAchievements, examGains, streak, streakMilestone, coins, level };
@@ -1110,7 +1284,8 @@ export const COIN = { correct: 100, mastered: 1000, examPerPoint: 100, gacha: 10
 // 通貨をもらったできごと（日付の順）。kind：correct（問題ごとに1日1回）／mastered（定着になった回答ごと）／
 // exam（examItem のある問題に初めて正解。配点×100）／achievement（実績の coin）／quota（毎日の宝箱）／quotaWeek（週の宝箱）
 // 誘導つきの回答（1.7.0）：元の問題に正解したら correct は同じようにもらえる。exam・mastered は誘導なしの回答だけ
-export function coinEvents(logs, data, quota = null) {
+export function coinEvents(logs, data, extra = null) {
+  const opts = normAchOpts(extra);
   const qById = new Map((data?.questions || []).map((q) => [q.questionId, q]));
   const ev = [];
   const correctDay = new Set();
@@ -1133,10 +1308,10 @@ export function coinEvents(logs, data, quota = null) {
     if (p.mastered && !was.get(l.questionId)) ev.push({ kind: 'mastered', amount: COIN.mastered, date, questionId: l.questionId });
     was.set(l.questionId, p.mastered);
   });
-  for (const a of achievements(logs, data)) {
+  for (const a of achievements(logs, data, opts)) {
     if (a.achievedAt && a.coin) ev.push({ kind: 'achievement', amount: a.coin, date: a.achievedAt, achievementId: a.id });
   }
-  for (const c of quota?.chests || []) {
+  for (const c of opts.quota?.chests || []) {
     if (!c.openedAt) continue;
     ev.push({
       kind: c.kind === 'week' ? 'quotaWeek' : 'quota',
@@ -1206,21 +1381,23 @@ export const HIDDEN_KEYS = ['midnight', 'idk3ThenCorrect'];
 // examPass・examScore は examPrefix（試験 ID の頭。'denken3-' など）と subject（科目名）で絞れる（試験 ID が増えても壊れない）。
 //   examScore：{ examPrefix, subject?, ratio }（その試験のどれかの回・科目で、満点の ratio 以上）
 //   1.14.4 examPass は goal（目標）の回・科目を数えない。どちらも取れる点は caps の上限を付けて数える
-export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gridRecord = null }) {
+export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gridRecord = null, quota = null, collection = null }) {
   const res = new Map();
   const list = (titles || []).filter((t) => t?.titleId && t.condition && !t.retired);
   if (!list.length) return res;
+  const achOpts = { gridRecord, quota, cards, collection, gachaLog };
   const of = (type) => list.filter((t) => t.condition.type === type);
   const set = (t, d) => d && !res.has(t.titleId) && res.set(t.titleId, d);
 
   if (of('achievement').length) {
-    const got = new Map(achievements(logs, data).map((a) => [a.id, a.achievedAt]));
+    const got = new Map(achievements(logs, data, achOpts).map((a) => [a.id, a.achievedAt]));
     for (const t of of('achievement')) set(t, got.get(t.condition.achievementId));
   }
   if (of('level').length) {
     let sum = 0;
     const reached = [];
-    for (const e of coinEvents(logs, data)) {
+    for (const e of coinEvents(logs, data, achOpts)) {
+      if (e.kind === 'quota' || e.kind === 'quotaWeek') continue;
       sum += e.amount;
       for (let lv = levelInfo(sum).level; lv >= 1 && !reached[lv]; lv--) reached[lv] = e.date;
     }
@@ -1239,17 +1416,10 @@ export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gr
       return { t, ids: new Set(active.filter((q) => units.has(q.unitId)).map((q) => q.questionId)) };
     })
     .filter((u) => u.ids.size > 0);
-  const papers = new Map();
-  for (const ex of data?.exams || []) {
-    for (const p of ex.papers || []) {
-      papers.set(paperKey({ examId: ex.examId, ...p }), { examId: ex.examId, subject: p.subject, pass: p.pass, full: p.full, goal: p.goal === true, caps: p.caps || null, raw: new Map(), got: 0, best: 0 });
-    }
-  }
+  const ex = createExamTracker(data, active);
   // 1.8.2 回・科目ごとの合格した日と、満点に対する割合の最高（日付の順）
   const paperPass = new Map(), paperRatio = [];
-  const examQ = new Map(active.filter((q) => q.examItem && papers.has(paperKey(q.examItem))).map((q) => [q.questionId, q.examItem]));
   const mastered = new Set();
-  const lastOk = new Map();
   const idk = new Map();
   let passDate = null, midnight = null, idk3 = null;
   questionProgress(logs, (l, p) => {
@@ -1259,19 +1429,12 @@ export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gr
     for (const u of unitTitles) {
       if (!res.has(u.t.titleId) && u.ids.has(l.questionId) && [...u.ids].every((id) => mastered.has(id))) set(u.t, date);
     }
-    const e = examQ.get(l.questionId);
-    if (e && !isAssisted(l)) {
-      const r = papers.get(paperKey(e));
-      const ok = l.result === '正解';
-      if (ok !== !!lastOk.get(l.questionId)) {
-        r.raw.set(e.blank, (r.raw.get(e.blank) || 0) + (ok ? e.points : -e.points));
-        r.got = cappedSum(r.raw, r.caps); // 1.14.4 caps の上限（examScores と同じ）
-      }
-      lastOk.set(l.questionId, ok);
+    const er = ex.step(l);
+    if (er) {
       // 1.14.4 goal の行（目標）は合格ではないので examPass に数えない
-      if (!r.goal && !passDate && r.got >= r.pass) passDate = date;
-      if (!r.goal && r.got >= r.pass && !paperPass.has(paperKey(e))) paperPass.set(paperKey(e), date);
-      if (r.full > 0 && r.got / r.full > r.best) (r.best = r.got / r.full), paperRatio.push({ r, ratio: r.best, date });
+      if (!er.r.goal && !passDate && er.r.got >= er.r.pass) passDate = date;
+      if (!er.r.goal && er.r.got >= er.r.pass && !paperPass.has(er.key)) paperPass.set(er.key, date);
+      if (er.newBest) paperRatio.push({ r: er.r, ratio: er.r.best, date });
     }
     if (!midnight && new Date(l.answeredAt).getHours() < 4) midnight = date;
     if (l.result === 'わからない') idk.set(l.questionId, (idk.get(l.questionId) || 0) + 1);
@@ -1281,7 +1444,7 @@ export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gr
   for (const t of of('examPass')) {
     const c = t.condition;
     if (!c.examPrefix && !c.subject) set(t, passDate);
-    else set(t, [...paperPass].filter(([k]) => fit(papers.get(k), c)).map(([, d]) => d).sort()[0]);
+    else set(t, [...paperPass].filter(([k]) => fit(ex.papers.get(k), c)).map(([, d]) => d).sort()[0]);
   }
   for (const t of of('examScore')) {
     const c = t.condition;

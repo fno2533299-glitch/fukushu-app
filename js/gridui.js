@@ -71,9 +71,9 @@ export function yenShort(v) {
 // 学習の状況（記録が変わったときだけ計算し直す）。本番の系統の分
 export function learningReal() {
   const { S } = A;
-  const key = `${S.logs.length}|${S.data?.importedAt}|${S.data?.questions.length}|${S.gridMode}`;
+  const key = `${S.logs.length}|${S.data?.importedAt}|${S.data?.questions.length}|${S.gridMode}|${Object.keys(S.gridRec?.firsts || {}).length}|${S.quota?.chests?.length || 0}|${Object.keys(S.collection?.awakened || {}).length}|${S.gacha?.length || 0}`;
   // 1.8.0：性能の上乗せの最大値は両モードで共通（2つの系統の大きいほう）
-  if (!U.lcCache || U.lcCache.key !== key) U.lcCache = { key, lc: Gm.learning(S.logs, S.data, Gm.maxPerf(S.grid?.perfMax, S.gridOther?.perfMax)) };
+  if (!U.lcCache || U.lcCache.key !== key) U.lcCache = { key, lc: Gm.learning(S.logs, S.data, Gm.maxPerf(S.grid?.perfMax, S.gridOther?.perfMax), A.achOpts?.()) };
   return U.lcCache.lc;
 }
 // 開発者モード・デモの学習の状況の元（デモは問題データを使わない）
@@ -110,31 +110,53 @@ export function rec() {
   if (!S.gridRec || S.gridRec.v !== 1 || !S.gridRec.album) S.gridRec = Rc.normalizeRec(S.gridRec);
   return S.gridRec;
 }
+const GRID_ACH_BY_KEY = new Map(L.ACHIEVEMENTS.filter((a) => a.gridKey).map((a) => [a.gridKey, a]));
 let recBusy = false;
+let recAgain = false;
 export async function recordNow() {
   const S = A.S;
-  if (!S.grid || recBusy) return;
+  if (!S.grid) return;
+  if (recBusy) {
+    recAgain = true;
+    return;
+  }
   recBusy = true;
   try {
-    const r = rec();
-    const imp = Rc.importPast(r, [S.grid, S.gridOther], todayStr());
-    const fresh = Rc.recordGrid(r, S.grid, todayStr());
-    // 建てた設備の種類の絵（詳細の見出し・建設で出る）と、いまの時代までの時代の絵（時代の演出・上の帯）
-    const t = S.grid.t;
-    const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) || (S.grid.hvdcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`])];
-    const pics = ids.filter((id) => Rc.seePic(r, id, todayStr())).length;
-    if (imp || fresh.length || pics) await recSaved();
+    do {
+      recAgain = false;
+      const r = rec();
+      const hadKeys = new Set(Object.keys(r.firsts || {}));
+      const imp = Rc.importPast(r, [S.grid, S.gridOther], todayStr());
+      const fresh = Rc.recordGrid(r, S.grid, todayStr());
+      const freshOther = S.gridOther ? Rc.recordGrid(r, S.gridOther, todayStr()) : [];
+      // 建てた設備の種類の絵（詳細の見出し・建設で出る）と、いまの時代までの時代の絵（時代の演出・上の帯）
+      const t = S.grid.t;
+      const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) || (S.grid.hvdcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`])];
+      const pics = ids.filter((id) => Rc.seePic(r, id, todayStr())).length;
+      const allFresh = [...fresh, ...freshOther];
+      const newGridAch = [...new Set(allFresh.filter((k) => !hadKeys.has(k) && GRID_ACH_BY_KEY.has(k)).map((k) => GRID_ACH_BY_KEY.get(k)))];
+      if (imp || allFresh.length || pics) await recSaved(newGridAch, imp);
+    } while (recAgain);
   } finally {
     recBusy = false;
   }
 }
-// 保存して、新しく手に入った称号を知らせる
-async function recSaved() {
+// 保存して、新しく手に入った称号・実績を知らせる
+async function recSaved(newGridAch = [], imp = false) {
+  U.lcCache = null;
   await A.db.putKV('gridRecord', rec());
   const got = await A.syncCollection();
   for (const t of got?.titles || []) {
     if (onGrid()) band(`称号「${t.name}」を手に入れた`);
     else A.toast(`称号「${t.name}」を手に入れた`);
+  }
+  const started = onGrid() || !!document.querySelector('#app header');
+  if (!imp && started) {
+    for (const a of newGridAch) {
+      await A.queueGridAch?.(a.id);
+      if (onGrid()) band(`実績「${a.name}」を達成（+${A.num(a.coin)}コイン）`);
+      else A.toast(`実績「${a.name}」を達成（+${A.num(a.coin)}コイン）`);
+    }
   }
 }
 // 絵に出会った（演出・見出しで実際に出たとき）。本番の系統のときだけ
@@ -143,7 +165,10 @@ export function seen(id) {
   if (Rc.seePic(rec(), id, todayStr())) recSaved();
 }
 // いま出している系統を保存する（開発者モードでは kv「gridDev」）
-export const save = () => store.save();
+export async function save() {
+  await store.save();
+  if (!DEV.on && A?.S.grid) await recordNow();
+}
 export const onGrid = () => A.S.view === 'grid' && !!document.querySelector('.gscreen');
 const idle = () => onGrid() && !document.querySelector('.modal, .goverlay, .gfreqov');
 

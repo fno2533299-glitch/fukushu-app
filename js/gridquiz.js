@@ -190,6 +190,7 @@ async function answerIncident(inc, q, order, choiceId) {
     const log = { logId: A.uid(), questionId: q.questionId, sessionId: gridSession.sessionId, questionRevision: q.revision, answeredAt: now.toISOString(), result, selectedChoiceId: choiceId };
     rec = { log, state: L.nextReviewState(S.states[q.questionId], q.questionId, result, now, S.settings.intervals), session: gridSession };
   }
+  const hadInc50 = !DEV.on && correct ? !!L.achievements(S.logs, S.data, A.achOpts?.()).find((a) => a.id === 'grid-inc-50')?.achievedAt : true;
   const saved = rec ? store.answer(rec) : null;
   const repair0 = g.acc.repair;
   const text = Gm.resolveIncident(g, inc.id, correct);
@@ -230,7 +231,16 @@ async function answerIncident(inc, q, order, choiceId) {
   tutEv('inc:answer');
   await saved;
   await save();
-  if (rec) await A.syncCollection();
+  if (rec) {
+    await A.syncCollection();
+    if (!hadInc50) {
+      const inc50 = L.achievements(S.logs, S.data, A.achOpts?.()).find((a) => a.id === 'grid-inc-50');
+      if (inc50?.achievedAt) {
+        await A.queueGridAch?.(inc50.id);
+        A.toast(`実績「${inc50.name}」を達成（+${A.num(inc50.coin)}コイン）`);
+      }
+    }
+  }
 }
 
 // ---- 1.5.2 チュートリアル：案内の文字だけ。押す場所だけを明るくし（スポットライト）、近くに吹き出し ----
