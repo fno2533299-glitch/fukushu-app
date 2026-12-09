@@ -1484,6 +1484,54 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gtownsvg .tdecor.tdkd .gd-win, .gtownsvg .tdecor.tdkd .gd-signl { stroke: #25304d; }
 .gtownsvg .tdecor.tdkd .gd-sign, .gtownsvg .tdecor.tdkd .gd-neon1, .gtownsvg .tdecor.tdkd .gd-neon2 { fill: #353a4d; }
 @keyframes tblink { 0% { opacity: 1; } 100% { opacity: .25; } }
+/* 1.33.0 記念の建物の絵（町を見るだけ。試作 v1 の案）：昼は何も付かない・夕方と夜は .tglow・停電は .tdkd */
+.gtownsvg .tdecor .dw { fill: #9fb7cc; }
+.gtownsvg .tdecor .dwd { fill: #7f98ad; }
+.gtownsvg .tdecor .dbulb { fill: #e8e2cc; }
+.gtownsvg .tdecor .dhalo { opacity: 0; transition: opacity .4s; }
+.gtownsvg .tdecor .dred { fill: #a33; }
+.gtownsvg .tdecor .dface { fill: #f4f1e6; }
+.gtownsvg .tdecor .dchase { fill: #d9cfa8; }
+.gtownsvg .tdecor .dneon { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.gtownsvg .tdecor .dnp { stroke: #b98aa0; }
+.gtownsvg .tdecor .dnc { stroke: #8fb0bb; }
+.gtownsvg .tdecor .dny { stroke: #c7b98a; }
+.gtownsvg .tdecor .djet { fill: none; stroke: #cfeeff; stroke-width: 1.6; stroke-dasharray: 3 3; animation: tdflow .6s linear infinite; }
+.gtownsvg .tdecor .dpool { fill: #6fb6e0; }
+.gtownsvg .tdecor .dspot { opacity: 0; }
+.gtownsvg .tdecor .dmhand { transform-origin: 56px 181px; animation: tdrot 60s linear infinite; }
+.gtownsvg .tdecor .dballoon { animation: tdbob 4s ease-in-out infinite; }
+.gtownsvg .tdecor.tglow .dw { fill: #ffd36b; }
+.gtownsvg .tdecor.tglow .dwd { fill: #ffc95a; }
+.gtownsvg .tdecor.tglow .dbulb { fill: #fff1a8; }
+.gtownsvg .tdecor.tglow .dhalo { opacity: .95; }
+.gtownsvg .tdecor.tglow .dred { fill: #ff2a1a; animation: tdblink 1.6s steps(2) infinite; }
+.gtownsvg .tdecor.tglow .dface { fill: #fff4c0; }
+.gtownsvg .tdecor.tglow .dchase { fill: #fff1a8; animation: tdchase 1.2s linear infinite; }
+.gtownsvg .tdecor.tglow .dnp { stroke: #ff4fb0; }
+.gtownsvg .tdecor.tglow .dnc { stroke: #4fe0ff; }
+.gtownsvg .tdecor.tglow .dny { stroke: #ffe066; }
+.gtownsvg .tdecor.tglow .dneon { filter: url(#tdglow); animation: tdflick 3.3s infinite; }
+.gtownsvg .tdecor.tglow .djet { stroke: #9fe8ff; }
+.gtownsvg .tdecor.tglow .dpool { fill: #2f7fb8; }
+.gtownsvg .tdecor.tglow .dspot { opacity: .35; }
+.gtownsvg .tdecor.tdkd .dw { fill: #25304d; }
+.gtownsvg .tdecor.tdkd .dwd { fill: #1d263d; }
+.gtownsvg .tdecor.tdkd .dbulb, .gtownsvg .tdecor.tdkd .dchase { fill: #3a4058; }
+.gtownsvg .tdecor.tdkd .dred { fill: #3a2a30; }
+.gtownsvg .tdecor.tdkd .dface { fill: #5b6070; }
+.gtownsvg .tdecor.tdkd .dneon { stroke: #3a3f52; }
+.gtownsvg .tdecor.tdkd .djet { stroke: #6a8aa0; }
+.gtownsvg .tdecor.tdkd .dpool { fill: #2a3c55; }
+@keyframes tdflow { to { stroke-dashoffset: -6; } }
+@keyframes tdrot { to { transform: rotate(360deg); } }
+@keyframes tdbob { 50% { transform: translateY(-3px); } }
+@keyframes tdblink { 50% { opacity: .25; } }
+@keyframes tdchase { 0%, 60% { opacity: 1; } 70%, 100% { opacity: .2; } }
+@keyframes tdflick { 0%, 48%, 52%, 100% { opacity: 1; } 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) {
+  .gtownsvg .tdecor .djet, .gtownsvg .tdecor .dmhand, .gtownsvg .tdecor .dballoon, .gtownsvg .tdecor .dred, .gtownsvg .tdecor .dchase, .gtownsvg .tdecor .dneon { animation: none !important; }
+}
 /* 店先の電飾（段 4 から）・提灯・大売り出し */
 .gtownsvg .tgarl circle { fill: #4a4f60; }
 .gtownsvg .tlit .tgarl circle { fill: #ffe27a; }

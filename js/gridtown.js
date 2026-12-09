@@ -403,22 +403,127 @@ const crowdCls = (c) => `tcrowd${c?.stop ? ' tcstop' : ''}${c?.head ? ' tchead' 
 export const DECOR_SLOT = 112, DECOR_X0 = 906, DECOR_SC = 6;
 export const townSceneW = (n) => 900 + (n > 0 ? n * DECOR_SLOT + 18 : 0);
 export const decorPlaces = (decors) => decors.map((d, i) => ({ ...d, x: DECOR_X0 + i * DECOR_SLOT + DECOR_SLOT / 2 }));
-// 町を見るだけに足す灯り（記念碑の脇の灯り・噴水の照明・百貨店の屋上の灯り）
-const DECOR_EXTRA = {
-  monument: '<path class="gd-post" d="M-5.4 6V0.6M5.4 6V0.6"/><circle class="gd-lamp" cx="-5.4" cy="0" r="1"/><circle class="gd-lamp" cx="5.4" cy="0" r="1"/>',
-  fountain: '<circle class="gd-lamp" cx="-4.4" cy="4.6" r=".8"/><circle class="gd-lamp" cx="0" cy="5.4" r=".8"/><circle class="gd-lamp" cx="4.4" cy="4.6" r=".8"/>',
-  depart: '<circle class="gd-lamp" cx="-4.4" cy="-7.8" r=".7"/><circle class="gd-lamp" cx="-1.6" cy="-7.8" r=".7"/><circle class="gd-lamp" cx="1.2" cy="-7.8" r=".7"/>',
+// 1.33.0 町を見るの記念の建物の絵（家・商店と同じ描き方。見本 試作/町を見る_記念の建物_試作_v1.html の案）
+// 幅 112（DECOR_SLOT）の枠で、中心 x = 56・地面 y = 300 で描く。地図のアイコン（gridart.js の DECOR_SHAPE）はそのまま
+// クラスは町を見るのほかの建物（.twin・.tbulb）とぶつからないよう d で始め、CSS は .tdecor の下に限る
+const dr = (x, y, w, h, c, e = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${c.startsWith('.') ? `class="${c.slice(1)}"` : `fill="${c}"`} ${e}/>`;
+const dwins = (x0, y, n, dx, w, h, c = '.dw') => Array.from({ length: n }, (_, i) => dr(x0 + i * dx, y, w, h, c, 'rx="1"')).join('');
+const darch = (x, y, w, h, c = '.dw') => `<path d="M${x} ${y + h}V${y + w / 2}A${w / 2} ${w / 2} 0 0 1 ${x + w} ${y + w / 2}V${y + h}Z" class="${c.slice(1)}"/>`;
+const dhalo = (cx, cy, rad) => `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="url(#tdhl)" class="dhalo"/>`;
+export const DECOR_TOWN_DEFS = `<radialGradient id="tdhl"><stop offset="0" stop-color="#ffd36b" stop-opacity=".55"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>
+    <radialGradient id="tdhb"><stop offset="0" stop-color="#8fe3ff" stop-opacity=".7"/><stop offset="1" stop-color="#8fe3ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="tdsp" x2="0" y2="1"><stop offset="0" stop-color="#fff6c8" stop-opacity="0"/><stop offset="1" stop-color="#fff6c8" stop-opacity=".9"/></linearGradient>
+    <filter id="tdglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+export const DECOR_TOWN = {
+  lamps() {
+    let s = dr(2, 292, 108, 8, '#b9ab8f') + Array.from({ length: 9 }, (_, i) => `<path d="M${8 + i * 12} 292v8" stroke="#9c8f74" stroke-width=".8"/>`).join('');
+    s += '<ellipse cx="56" cy="296" rx="52" ry="5" fill="url(#tdhl)" class="dhalo"/>';
+    for (const x of [18, 56, 94]) {
+      s += dhalo(x, 232, 22) + `<path d="M${x - 4} 292h8l-1.5-6h-5z" fill="#2f3440"/><path d="M${x} 287V238" stroke="#2f3440" stroke-width="2.4"/><path d="M${x - 9} 240q9-6 18 0" stroke="#2f3440" stroke-width="1.8" fill="none"/><path d="M${x} 238v-6" stroke="#2f3440" stroke-width="1.4"/>` +
+        `<circle cx="${x - 9}" cy="234" r="4.2" class="dbulb" stroke="#2f3440" stroke-width=".8"/><circle cx="${x + 9}" cy="234" r="4.2" class="dbulb" stroke="#2f3440" stroke-width=".8"/><circle cx="${x}" cy="228" r="3.4" class="dbulb" stroke="#2f3440" stroke-width=".8"/><path d="M${x} 224.6v-3" stroke="#2f3440" stroke-width="1.2"/>`;
+    }
+    s += '<g fill="#6b4a36"><rect x="31" y="282" width="14" height="2.4"/><rect x="31" y="277" width="14" height="2"/><rect x="32" y="284" width="1.6" height="6"/><rect x="42.4" y="284" width="1.6" height="6"/></g>';
+    return s;
+  },
+  monument() {
+    return '<polygon points="50,282 62,282 78,176 34,176" fill="url(#tdsp)" class="dspot"/>' + dr(20, 290, 72, 10, '#a59f90') + dr(28, 282, 56, 8, '#b8b2a4') + dr(36, 275, 40, 7, '#c4beb0') +
+      '<path d="M47 275L49 202L56 190L63 202L65 275Z" fill="#cfc9bb" stroke="#8f8878" stroke-width="1"/><path d="M56 190L63 202L65 275L56 275Z" fill="#b3ad9f"/>' + dr(50, 222, 12, 22, '#8a7a58', 'rx="1"') + '<path d="M52.5 227h7M52.5 231h7M52.5 235h7M52.5 239h5" stroke="#e9dcc3" stroke-width="1"/>' +
+      '<g stroke="#4a4f5c" stroke-width="1.6"><path d="M10 300v-12M102 300v-12"/></g><path d="M10 289q10 6 10 0M92 289q10 6 10 0" stroke="#6a6f7c" stroke-width="1" fill="none"/>' +
+      dhalo(14, 282, 14) + dhalo(98, 282, 14) + '<circle cx="10" cy="286" r="3" class="dbulb"/><circle cx="102" cy="286" r="3" class="dbulb"/>';
+  },
+  clock() {
+    let s = dr(36, 196, 40, 104, '#9a4a32');
+    for (let y = 202; y < 300; y += 6) s += `<path d="M36 ${y}h40" stroke="#7d3a26" stroke-width=".6" opacity=".6"/>`;
+    s += dr(33, 244, 46, 4, '#e9dcc3') + dr(33, 194, 46, 4, '#e9dcc3') + darch(44, 206, 8, 18) + darch(60, 206, 8, 18) + darch(44, 252, 8, 16) + darch(60, 252, 8, 16) + '<path d="M49 300V286a7 7 0 0 1 14 0V300Z" fill="#4a3424"/>';
+    s += dr(32, 166, 48, 30, '#e9dcc3') + dhalo(56, 181, 24) + '<circle cx="56" cy="181" r="12" class="dface" stroke="#5b4630" stroke-width="1.4"/>';
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      s += `<path d="M${(56 + Math.sin(a) * 9.5).toFixed(1)} ${(181 - Math.cos(a) * 9.5).toFixed(1)}L${(56 + Math.sin(a) * 11).toFixed(1)} ${(181 - Math.cos(a) * 11).toFixed(1)}" stroke="#333" stroke-width="${i % 3 ? 0.7 : 1.4}"/>`;
+    }
+    s += '<path d="M56 181l-4 -5" stroke="#222" stroke-width="1.6"/><g class="dmhand"><path d="M56 181V171" stroke="#222" stroke-width="1"/></g><circle cx="56" cy="181" r="1.2" fill="#222"/>';
+    s += '<path d="M28 166L56 132L84 166Z" fill="#5c9a84" stroke="#3f6f5e" stroke-width="1"/><path d="M56 132L84 166H56Z" fill="#4c8571"/><path d="M56 132v-12" stroke="#5b4630" stroke-width="1.4"/><circle cx="56" cy="119" r="2" fill="#c9a43a"/>';
+    return s;
+  },
+  fountain() {
+    let s = '';
+    for (const x of [12, 100]) s += dr(x - 2, 262, 4, 38, '#6b4a36') + `<circle cx="${x}" cy="252" r="13" fill="#4f7d4a"/><circle cx="${x - 7}" cy="260" r="9" fill="#5a8a52"/><circle cx="${x + 6}" cy="258" r="10" fill="#466f42"/>`;
+    s += '<ellipse cx="56" cy="292" rx="42" ry="9" fill="#a59f90"/><ellipse cx="56" cy="291" rx="38" ry="6" class="dpool"/><ellipse cx="56" cy="288" rx="36" ry="10" fill="url(#tdhb)" class="dhalo"/>';
+    s += dr(52, 262, 8, 30, '#c4beb0') + '<ellipse cx="56" cy="262" rx="18" ry="4.5" fill="#b8b2a4"/><ellipse cx="56" cy="261" rx="15" ry="2.6" class="dpool"/>' + dr(54, 244, 4, 18, '#c4beb0') + '<ellipse cx="56" cy="244" rx="9" ry="2.6" fill="#b8b2a4"/>';
+    s += '<path class="djet" d="M56 243V226"/><path class="djet" d="M56 228q-6-4-8 15M56 228q6-4 8 15"/><path class="djet" d="M47 245q-6 4-12 16M65 245q6 4 12 16"/><path class="djet" d="M38 262q-8 6-12 26M74 262q8 6 12 26"/>';
+    s += '<g fill="#6b4a36"><rect x="24" y="286" width="10" height="2"/><rect x="78" y="286" width="10" height="2"/></g>';
+    return s;
+  },
+  station() {
+    let s = dr(6, 250, 100, 50, '#a5533a') + dr(6, 262, 100, 3, '#efe6d2') + dr(6, 250, 100, 3, '#efe6d2');
+    s += '<path d="M4 250L14 240H98L108 250Z" fill="#4a4f5c"/>' + dr(38, 226, 36, 74, '#b05c42') + '<path d="M34 226L56 206L78 226Z" fill="#4a4f5c"/>' + dr(38, 236, 36, 3, '#efe6d2') + dhalo(56, 220, 16) + '<circle cx="56" cy="220" r="6.5" class="dface" stroke="#5b4630" stroke-width="1"/><path d="M56 220v-4M56 220h3" stroke="#222" stroke-width=".9"/>';
+    s += darch(11, 268, 7, 14) + darch(22, 268, 7, 14) + darch(84, 268, 7, 14) + darch(95, 268, 7, 14) + darch(43, 242, 7, 13) + darch(62, 242, 7, 13);
+    s += dr(48, 256, 16, 9, '#2b3a55', 'rx="1"') + '<text x="56" y="263.4" font-size="7.5" fill="#fff" text-anchor="middle" font-weight="700">駅</text>';
+    s += dr(32, 274, 48, 4, '#3b3f4d') + '<path d="M36 278v22M76 278v22" stroke="#3b3f4d" stroke-width="1.6"/>' + dr(46, 280, 20, 20, '.dwd') + '<path d="M56 280v20" stroke="#4a3424" stroke-width="1"/>';
+    return s;
+  },
+  cinema() {
+    let s = '<path d="M16 300V214H30V206H48V198H64V206H82V214H96V300Z" fill="#d8c49a"/><path d="M16 300V214H30V206H48V198H56V300Z" fill="#e2d0a8"/>';
+    s += dr(48, 170, 16, 30, '#7a1f2a', 'rx="2"') + '<text x="56" y="182" font-size="9" fill="#fff4c0" text-anchor="middle" font-weight="700">映</text><text x="56" y="194" font-size="9" fill="#fff4c0" text-anchor="middle" font-weight="700">画</text>';
+    s += dhalo(56, 254, 40) + dr(10, 246, 92, 16, '#8b1e1e', 'rx="2"') + '<text x="56" y="258" font-size="10" fill="#fff" text-anchor="middle" font-weight="700" letter-spacing="2">電気館</text>';
+    for (let i = 0; i < 15; i++) {
+      const x = 13 + i * 6.1;
+      s += `<circle cx="${x.toFixed(1)}" cy="244" r="1.6" class="dchase" style="animation-delay:${((i % 4) * 0.3).toFixed(1)}s"/><circle cx="${x.toFixed(1)}" cy="264" r="1.6" class="dchase" style="animation-delay:${(((i + 2) % 4) * 0.3).toFixed(1)}s"/>`;
+    }
+    s += dr(20, 270, 16, 22, '#3d6fa8') + dr(22, 272, 12, 10, '#f0c040') + dr(76, 270, 16, 22, '#a83d6f') + dr(78, 272, 12, 10, '#7fd0e0') + dr(44, 272, 24, 28, '.dwd') + '<path d="M56 272v28" stroke="#5b4630"/>' + dr(38, 286, 6, 14, '#6b4a36') + dwins(24, 222, 3, 8, 5, 10) + dwins(66, 222, 3, 8, 5, 10);
+    return s;
+  },
+  depart() {
+    let s = '<g class="dballoon"><path d="M88 160V142" stroke="#555" stroke-width=".6"/><circle cx="88" cy="132" r="10" fill="#d33b2c"/><path d="M84 124q4-3 8 0" stroke="#fff" stroke-width="1" fill="none" opacity=".6"/>' + dr(84, 142, 8, 18, '#fff', 'stroke="#c33" stroke-width=".8"') + '<text x="88" y="149" font-size="5.5" text-anchor="middle" fill="#c33" font-weight="700">大</text><text x="88" y="156" font-size="5.5" text-anchor="middle" fill="#c33" font-weight="700">売</text></g>';
+    s += dr(12, 170, 88, 130, '#d9cdb5') + dr(9, 165, 94, 6, '#bfb196') + dr(30, 154, 30, 11, '#cfc2a6') + '<path d="M24 165V144" stroke="#555" stroke-width="1"/><path d="M24 144h10l-2 3 2 3h-10z" fill="#2f6d8f"/>' + dhalo(45, 152, 14) + dr(32, 156, 26, 6, '#8b1e1e') + dwins(34, 157, 4, 6, 3.5, 4, '.dbulb');
+    for (let f = 0; f < 4; f++) s += dr(12, 177 + f * 23, 88, 1.5, '#bfb196') + dwins(17, 181 + f * 23, 7, 12, 8, 13);
+    s += '<path d="M12 268h88l-4 7H16z" fill="#c33"/>' + Array.from({ length: 8 }, (_, i) => `<path d="M${17 + i * 11} 268l-1.2 7h5.5l1.2-7z" fill="#fff"/>`).join('') + dr(16, 278, 26, 20, '.dwd') + dr(70, 278, 26, 20, '.dwd') + dr(48, 280, 16, 20, '#4a3424') + '<path d="M56 280v20" stroke="#2a2018"/>';
+    return s;
+  },
+  tvtower() {
+    const leg = (a) => `<path d="M${56 + a * 36} 300C${56 + a * 30} 250 ${56 + a * 10} 200 ${56 + a * 5} 170" stroke="#c8432f" stroke-width="2.4" fill="none"/>`;
+    let s = leg(-1) + leg(1);
+    const lv = [[288, 34], [270, 28], [250, 22], [230, 16.5], [210, 12], [190, 8]];
+    for (let i = 0; i < lv.length; i++) {
+      const [y, w] = lv[i];
+      s += `<path d="M${56 - w} ${y}H${56 + w}" stroke="${i % 2 ? '#eee' : '#c8432f'}" stroke-width="1.6"/>`;
+      if (i < lv.length - 1) {
+        const [y2, w2] = lv[i + 1];
+        s += `<path d="M${56 - w} ${y}L${56 + w2} ${y2}M${56 + w} ${y}L${56 - w2} ${y2}" stroke="#c8432f" stroke-width=".9"/>`;
+      }
+    }
+    s += dhalo(56, 180, 22) + dr(38, 174, 36, 14, '#e8e2d4', 'rx="2"') + dwins(41, 177, 6, 5.2, 3.6, 6) + '<path d="M36 174h40M36 188h40" stroke="#8a8f9c" stroke-width="1.2"/>';
+    s += '<path d="M51 174L53 124H59L61 174" stroke="#c8432f" stroke-width="1.6" fill="none"/>';
+    for (let y = 168; y > 124; y -= 8) s += `<path d="M52 ${y}L60 ${y - 8}M60 ${y}L52 ${y - 8}" stroke="${(y / 8) % 2 ? '#eee' : '#c8432f'}" stroke-width=".8"/>`;
+    s += dr(46, 140, 20, 6, '#e8e2d4', 'rx="1.5"') + dwins(48, 141.5, 4, 4.4, 2.6, 3) + '<path d="M56 124V94" stroke="#8a8f9c" stroke-width="1.4"/><circle cx="56" cy="93" r="2" class="dred"/><circle cx="51" cy="140" r="1.4" class="dred"/><circle cx="61" cy="140" r="1.4" class="dred"/><circle cx="38" cy="174" r="1.4" class="dred"/><circle cx="74" cy="174" r="1.4" class="dred"/>';
+    return s;
+  },
+  neon() {
+    let s = dr(4, 226, 36, 74, '#5a5266') + dr(38, 206, 38, 94, '#4c5a6a') + dr(74, 234, 34, 66, '#6a5a50');
+    s += dwins(9, 236, 3, 10, 6, 8) + dwins(9, 252, 3, 10, 6, 8) + dwins(43, 214, 3, 11, 6, 8) + dwins(43, 230, 3, 11, 6, 8) + dwins(79, 244, 3, 9, 5, 8);
+    s += dr(6, 282, 32, 18, '.dwd') + dr(40, 282, 34, 18, '.dwd') + dr(76, 282, 30, 18, '.dwd');
+    s += dr(28, 212, 12, 40, '#2a2530', 'rx="2"') + '<text x="34" y="226" font-size="9" text-anchor="middle" class="dneon dnp" stroke-width="1" font-weight="700">喫</text><text x="34" y="243" font-size="9" text-anchor="middle" class="dneon dnp" stroke-width="1" font-weight="700">茶</text>';
+    s += dr(64, 192, 12, 52, '#2a2530', 'rx="2"') + '<text x="70" y="206" font-size="9" text-anchor="middle" class="dneon dnc" stroke-width="1" font-weight="700">洋</text><text x="70" y="222" font-size="9" text-anchor="middle" class="dneon dnc" stroke-width="1" font-weight="700">食</text><path d="M66 228h8M66 232h8" class="dneon dny" stroke-width="1.2"/>';
+    s += dr(78, 252, 28, 14, '#2a2530', 'rx="3"') + '<path d="M82 262q4-7 8 0t8 0" class="dneon dny" stroke-width="1.4"/><circle cx="102" cy="259" r="2" class="dneon dnp" stroke-width="1.2"/>';
+    s += '<path d="M8 272h26M42 270q15-8 30 0" class="dneon dnc" stroke-width="1.4"/>';
+    return s;
+  },
 };
+// 押せる範囲の上端（テレビ塔は y = 92 まで、時計塔・百貨店・電気館も高い）
+const DECOR_TOP = { tvtower: 86, clock: 114, depart: 118, cinema: 164, monument: 172 };
 export function decorTownSvg(st) {
   if (!st.decors.length) return '';
   const cls = st.decorState === 'glow' ? ' tglow' : st.decorState === 'dark' ? ' tdkd' : '';
   return decorPlaces(st.decors)
     .map((d) => {
       const D = Gm.DECOR[d.kind];
+      const draw = DECOR_TOWN[d.kind];
+      const top = DECOR_TOP[d.kind] ?? 190;
+      const body = draw
+        ? `<g transform="translate(${d.x - DECOR_SLOT / 2} 0)">${draw()}</g>`
+        : `<circle cx="${d.x}" cy="262" r="58" fill="url(#thalo)" class="tdhalo"/><g transform="translate(${d.x} ${(302 - 6.2 * DECOR_SC).toFixed(1)}) scale(${DECOR_SC})">${Art.DECOR_SHAPE[d.kind] || ''}</g>`; // DECOR_TOWN にない種類は地図の形を 6 倍
       return `<g data-k="decor" data-did="${d.id}" data-dec="${d.kind}" class="tobj tdecor gdecor d-${d.kind}${cls}">
-        <rect x="${d.x - 54}" y="190" width="108" height="140" fill="transparent"/>
-        <circle cx="${d.x}" cy="262" r="58" fill="url(#thalo)" class="tdhalo"/>
-        <g transform="translate(${d.x} ${(302 - 6.2 * DECOR_SC).toFixed(1)}) scale(${DECOR_SC})">${Art.DECOR_SHAPE[d.kind] || ''}${DECOR_EXTRA[d.kind] || ''}</g>
+        <rect x="${d.x - 54}" y="${top}" width="108" height="${330 - top}" fill="transparent"/>
+        ${body}
         <text x="${d.x}" y="318" text-anchor="middle" font-size="10.5" fill="#fff">${D ? D.name : ''}</text>
       </g>`;
     })
@@ -633,6 +738,7 @@ export function townSvgHtml(st) {
     <linearGradient id="tsk" x2="0" y2="1"><stop data-sk0 offset="0" stop-color="${s0}"/><stop data-sk1 offset="1" stop-color="${s1}"/></linearGradient>
     <clipPath id="tclip"><rect width="${W}" height="380"/></clipPath>
     <radialGradient id="thalo"><stop offset="0" stop-color="#ffd36b" stop-opacity=".5"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>
+    ${st.decors.length ? DECOR_TOWN_DEFS : ''}
   </defs>
   <rect width="${W}" height="380" fill="url(#tsk)"/>
   <g data-stars style="display:${N && !storm ? '' : 'none'}">${Array.from({ length: 24 }, (_, i) => `<circle cx="${(i * 137 + 19) % W}" cy="${(i * 53 + 11) % 115 + 8}" r="${i % 3 ? 0.8 : 1.3}" fill="#fff" opacity=".7"/>`).join('')}</g>
