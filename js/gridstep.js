@@ -185,13 +185,13 @@ export function step(G, lc) {
       }
       if (p.type === 'pond') {
         const maxS = p.kw * POND_HOURS;
-        const raw = p.store + p.kw * flowFactor(G, t) * (POND_HOURS / 24) - o;
+        const raw = p.store + p.kw * flowFactor(G, t, p) * (POND_HOURS / 24) - o;
         const sp = Math.max(0, raw - maxS);
         if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
         p.store = Math.max(0, Math.min(maxS, raw));
       } else if (p.type === 'dam') {
         const maxS = p.kw * DAM_HOURS;
-        const raw = p.store + p.kw * flowFactor(G, t) * 0.4 - o;
+        const raw = p.store + p.kw * flowFactor(G, t, p) * 0.4 - o;
         const sp = Math.max(0, raw - maxS);
         if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
         p.store = Math.max(0, Math.min(maxS, raw));

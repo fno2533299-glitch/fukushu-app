@@ -11,7 +11,7 @@ import {
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, loadKw, nodeIdOf, P, plantReady, plantVNode, RESTRICT,
-  RESTRICT_ERA, restrictOn, townForecast, townVNode,
+  RESTRICT_ERA, restrictOn, townForecast, townVNode, flowDaily, FLOW_REGION_NAME, flowState,
 } from './gridnet.js';
 import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
@@ -372,6 +372,7 @@ export function startEvent(G, lc, key, o = {}) {
 export function daily(G, lc) {
   const t = G.t;
   const day = Math.floor(t / 24);
+  flowDaily(G, t); // 1.27.0 川の流量：その日の雨と R
   // 1.10.2 日ごとの電力・収支の記録（30日分）と、赤字の知らせ（5.3）
   if (G.econCur?.h > 0) {
     G.econDays = [...(G.econDays || []), G.econCur].slice(-30);
@@ -396,6 +397,10 @@ export function daily(G, lc) {
     const rival = u.rival === 'cdt' ? '計算機（総合自動給電）' : '指令所の手順';
     const lines = [];
     if (u.e != null) lines.push(`見込みと実際：実際の需要は見込みより ${pct(Math.abs(e))} ${e >= 0 ? '多かった' : '少なかった'}（この日の外れ幅は ±${pct(u.w || 0)}）・選んだ予備力 ${pct(res)}`);
+    // 1.27.0 川の水：見込み（採用した日の前の倍率のまま）→ 実際
+    const fh = (G.flow?.hist || []).find((x) => x.d === u.day);
+    const fl = Object.keys(u.flowFc || {}).filter((r) => fh?.[r] != null).map((r) => `${FLOW_REGION_NAME[r]} 見込み ${pct(u.flowFc[r])} → 実際 ${pct(fh[r])}（${flowState(fh[r])}）`);
+    if (fl.length) lines.push(`川の水：${fl.join('・')}`);
     lines.push(`燃料費 ${yenS(actual)}（${rival}なら ${yenS(auto)} の見込み・${diff > 0.5 ? `${yenS(diff)} 安い${best ? '・最高記録' : ''}` : diff < -0.5 ? `${yenS(-diff)} 高い` : '同じ'}）`);
     lines.push(`自動で足した ${added} 回${unserved > 0.5 ? `・足しても届かなかった ${Math.round(unserved).toLocaleString('ja-JP')} kWh` : ''}${shedH > 0 ? `・負荷遮断 ${shedH} 時間` : ''}${lost > 0.5 ? `・売れなかった料金 ${yenS(lost)}` : ''}`);
     let why = '';

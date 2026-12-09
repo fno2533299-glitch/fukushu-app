@@ -198,7 +198,9 @@ export function townSceneState(g, townId) {
         ? 'heat'
         : Gm.evOn(g, 'cold', t)
           ? 'cold'
-          : 'clear';
+          : townRain(g, townId, t)
+            ? 'rain'
+            : 'clear';
   const lineAlert = !!line && (line.downUntil > t || line.c1Until > t || (g.incidents || []).some((i) => i.line === line.id));
   const subAlert = subs.some((s) => s.downUntil > t || (g.incidents || []).some((i) => i.sub === s.id));
   const convAlert = convs.some((c) => c.downUntil > t || (g.incidents || []).some((i) => i.conv === c.id));
@@ -375,7 +377,14 @@ export function townObjectInfo(g, townId, key) {
 }
 
 // ---- 空の色（時刻＋出来事） ----
+// 1.27.0 その町の地域が雨の日（雪国の冬は雪のまま。降らせない）
+export function townRain(g, townId, t = g.t) {
+  const reg = Gm.flowRegionOf(g, townId);
+  if (!g.flow?.[reg]?.rain || g.flow.day !== Math.floor(t / 24)) return false;
+  return !(reg === 'snow' && Gm.seasonOf(t) === 3);
+}
 export function skyColors(nightLvl, weather) {
+  if (weather === 'rain') return nightLvl >= 1 ? ['#10172a', '#232f48'] : nightLvl === 0.5 ? ['#3c4660', '#8a8fa3'] : ['#5f7590', '#a9b8c8'];
   if (weather === 'storm') return nightLvl >= 1 ? ['#0c1222', '#1d283f'] : ['#2d3c52', '#5b6d82'];
   if (weather === 'snow') return nightLvl >= 1 ? ['#121b33', '#2a3754'] : ['#7a94b0', '#c8d6e6'];
   if (weather === 'heat' && nightLvl < 1) return nightLvl === 0.5 ? ['#5e3552', '#f09454'] : ['#4e8fd6', '#f2d9b3'];
@@ -671,6 +680,11 @@ export function townSvgHtml(st) {
     (_, i) => `<line x1="${(i * 41 + 11) % 900}" y1="${(i * 23) % 220}" x2="${((i * 41 + 11) % 900) - 12}" y2="${((i * 23) % 220) + 26}" stroke="#b8d0ec" stroke-width="1.4" opacity=".7" class="trainf" style="animation-delay:-${(i * 0.19).toFixed(2)}s"/>`,
   ).join('')}</g>`;
 
+  s += `<g data-rain style="display:${st.weather === 'rain' ? '' : 'none'}" pointer-events="none">${Array.from(
+    { length: 14 },
+    (_, i) => `<line x1="${(i * 67 + 23) % 900}" y1="${(i * 31) % 220}" x2="${((i * 67 + 23) % 900) - 8}" y2="${((i * 31) % 220) + 20}" stroke="#c6d6ea" stroke-width="1.1" opacity=".55" class="trainl" style="animation-delay:-${(i * 0.23).toFixed(2)}s"/>`,
+  ).join('')}</g>`;
+
   // 停電バナー
   const msg = !st.hasLoad ? '' : st.black || st.rate <= 0.001 ? '全域停電：町じゅうが止まっている' : st.rate < 0.999 ? '一部が停電：暗い建物・止まった機械がある' : '';
   s += `<text data-banner x="450" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#ff8a7a" style="display:${msg ? '' : 'none'}">${msg}</text>`;
@@ -726,6 +740,8 @@ export function patchTownSvg(svg, st) {
   if (sn) sn.style.display = snow ? '' : 'none';
   const sr = svg.querySelector('[data-storm]');
   if (sr) sr.style.display = storm ? '' : 'none';
+  const rn = svg.querySelector('[data-rain]');
+  if (rn) rn.style.display = st.weather === 'rain' ? '' : 'none';
   for (const b of st.buildings) {
     const el = svg.querySelector(`[data-bid="${b.id}"]`);
     if (!el) continue;

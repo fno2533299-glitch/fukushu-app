@@ -70,9 +70,60 @@ export function pumpedEff(p, lc = null, G = null) {
   const [lo, hi] = PUMPED_EFF;
   return p?.proto ? lo : lo + (hi - lo) * perfNow(G, lc, 'pumped');
 }
-export function flowFactor(G, t) {
+// ---- 1.27.0 川の流量の日ごとの揺れ（ゲームの値）：地域（地点の tags に snow があれば雪国、なければ太平洋側）ごとに R を持ち、
+// 毎日 0 時に R ← R × 0.6 ＋（雨なら 0.25〜0.75）。その日の倍率＝季節の基本 ×（0.7 ＋ R）× 渇水 ----
+export const FLOW_REGIONS = ['pac', 'snow'];
+export const FLOW_REGION_NAME = { pac: '太平洋側', snow: '雪国' };
+export const FLOW_BASE = { pac: [1.0, 1.1, 1.0, 0.6], snow: [1.3, 0.9, 1.0, 0.7] }; // 春・夏（梅雨・台風）・秋・冬
+export const FLOW_RAIN = { pac: [0.3, 0.4, 0.3, 0.15], snow: [0.3, 0.35, 0.3, 0.3] }; // 雨の確率
+export const FLOW_R0 = 0.3;
+export const FLOW_WHY = '雨の日は川の水が増え、晴れが続くと減る。雪国は春に雪解けで増える。流れ込み式はたくわえられないので、その日の水しか使えない';
+export const FLOW_STATE_WHY = 'ここでは倍率 1.3 以上を豊水、0.9〜1.3 を平水、0.6〜0.9 を低水、0.6 未満を渇水とした（ゲームの区切り。本来の流況は、1 年のうち 95・185・275・355 日はそれを下回らない流量で決める）';
+export const flowRegionOf = (G, site) => (nodeOf(G, site)?.tags || []).includes('snow') ? 'snow' : 'pac';
+export const flowR = (G, reg) => (G?.flow?.[reg]?.R ?? FLOW_R0);
+// 渇水の出来事を除いたその日の倍率
+export const flowDayK = (G, reg, t, R = flowR(G, reg)) => FLOW_BASE[reg][seasonOf(t)] * (0.7 + R);
+export function flowDroughtK(G, t) {
   const drought = evOn(G, 'drought', t);
-  return [1.3, 1.0, 0.9, 0.6][seasonOf(t)] * (drought ? (drought.eased ? 0.55 : 0.4) : 1);
+  return drought ? (drought.eased ? 0.55 : 0.4) : 1;
+}
+export function flowFactor(G, t, p = null) {
+  const reg = p?.site ? flowRegionOf(G, p.site) : 'pac';
+  return flowDayK(G, reg, t) * flowDroughtK(G, t);
+}
+// 流況の言葉（ゲームの区切り）
+export const flowState = (k) => (k >= 1.3 ? '豊水' : k >= 0.9 ? '平水' : k >= 0.6 ? '低水' : '渇水');
+// 種と日と地域から決まる 0〜1（読み込み直しても同じ）
+function flowHash(G, day, salt) {
+  let h = ((G?.seed ?? 1) ^ Math.imul(day + 7, 2246822519) ^ Math.imul(salt, 3266489917)) | 0;
+  h = (h + 0x6d2b79f5) | 0;
+  let x = Math.imul(h ^ (h >>> 15), 1 | h);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+}
+// 1 日に 1 回（0 時）：地域ごとに雨を決めて R を更新し、直近 14 日の倍率を記録する
+export function flowDaily(G, t = G.t) {
+  const day = Math.floor(t / 24);
+  G.flow ||= {};
+  if (G.flow.day === day) return;
+  const sn = seasonOf(t);
+  const dk = flowDroughtK(G, t);
+  const rec = { d: day };
+  FLOW_REGIONS.forEach((reg, i) => {
+    const prev = G.flow[reg] || { R: FLOW_R0, rain: false };
+    const rain = flowHash(G, day, 11 + i * 2) < FLOW_RAIN[reg][sn];
+    const R = prev.R * 0.6 + (rain ? 0.25 + 0.5 * flowHash(G, day, 12 + i * 2) : 0);
+    G.flow[reg] = { R: Math.round(R * 1e4) / 1e4, rain };
+    rec[reg] = Math.round(flowDayK(G, reg, t) * dk * 1000) / 1000;
+  });
+  G.flow.day = day;
+  G.flow.hist = [...(G.flow.hist || []), rec].slice(-14);
+}
+// 今ある水力（流れ込み・調整池・ダム）の地域
+export function hydroRegions(G) {
+  const set = new Set();
+  for (const p of G.plants || []) if (['ror', 'pond', 'dam'].includes(p.type)) set.add(flowRegionOf(G, p.site));
+  return FLOW_REGIONS.filter((r) => set.has(r));
 }
 // この1時間に出せる最大（水力は流量しだい。調整池式は池の水まで。揚水は池の水×往復効率）。1.10.0 周波数をそろえる工事の間は 8 割まで
 export function capNow(G, p, t, forCommit = false, lc = null) {
@@ -84,7 +135,7 @@ function capRaw(G, p, t, forCommit, lc = null) {
     const eff = pumpedEff(p, lc, G);
     return Math.min(p.kw, (p.store || 0) * eff);
   }
-  const f = flowFactor(G, t);
+  const f = flowFactor(G, t, p);
   if (p.type === 'ror') return p.kw * Math.min(1, f);
   if (p.type === 'dam') {
     const inflow = p.kw * f * 0.4;
