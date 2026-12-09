@@ -123,6 +123,10 @@ export function supplyPanel(g, lc) {
   ];
   const econBody = `${econSummaryHtml(g, lc)}${unitsToggle('sup-q-econ', econUnits)}`;
 
+  // 1.27.0 川の水（水力があるときだけ）
+  const regs = Gm.hydroRegions(g);
+  const riverSec = regs.length ? sec('sup-river', '川の水', regs.map((r) => `${Gm.FLOW_REGION_NAME[r]} ${Gm.flowState(Gm.flowDayK(g, r, g.t) * Gm.flowDroughtK(g, g.t))}`).join('・'), riverHtml(g, regs)) : '';
+
   // 6. 今年の発電の割合
   const curMix = Mn.genMixOf(g.yr);
   const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
@@ -148,6 +152,7 @@ export function supplyPanel(g, lc) {
       ${sec('sup-freq', '周波数', freqSum, freqBody, freqClsSum)}
       ${sec('sup-sys', '供給力と予備力', sysSum, sysBody, sysCls)}
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}
+      ${riverSec}
       ${mixSec}
       ${devSec}`,
     bind: ({ onAll, root }) => {
@@ -464,4 +469,27 @@ export function devSupplyHtml(g, lc) {
     <p class="spread grow"><span>返済</span><b>−${yen(d.loan)}</b></p>
     <p class="spread grow"><span>利益</span><b class="${d.profit < 0 ? 'gneg' : ''}">${yen(d.profit)}</b></p>
     <h3>発電所ごとの出力・効率</h3>${rows || '<p class="note">発電所がありません</p>'}</div>`;
+}
+
+// 1.27.0 川の水：直近 14 日の流量の倍率（地域ごと、1＝平水の線）
+const RIVER_COLOR = { pac: 'var(--ghydro)', snow: '#7a5bd0' };
+function riverHtml(g, regs) {
+  const hist = (g.flow?.hist || []).slice(-14);
+  const todayK = (r) => Gm.flowDayK(g, r, g.t) * Gm.flowDroughtK(g, g.t);
+  const now = regs.map((r) => `<p class="small"><span class="gdot" style="background:${RIVER_COLOR[r]}"></span>${Gm.FLOW_REGION_NAME[r]}：今日 <b>${Math.round(todayK(r) * 100)}%</b>（${Gm.flowState(todayK(r))}${g.flow?.[r]?.rain ? '・雨' : ''}）</p>`).join('');
+  let chart = '<p class="small muted">1日進むごとに、直近 14 日の川の水がたまります。</p>';
+  if (hist.length >= 2) {
+    const W = 320, H = 110, PL = 34, PR = 8, PT = 10, PB = 18;
+    const PW = W - PL - PR, PH = H - PT - PB;
+    const yMax = Math.max(1.6, ...hist.flatMap((h) => regs.map((r) => h[r] || 0))) * 1.05;
+    const X = (i) => PL + (hist.length === 1 ? 0 : (i / (hist.length - 1)) * PW);
+    const Y = (v) => PT + PH - (v / yMax) * PH;
+    const ticks = [0, 0.5, 1, 1.5].filter((v) => v <= yMax);
+    const grid = ticks.map((v) => `<line x1="${PL}" x2="${W - PR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" ${v === 1 ? 'stroke-dasharray="4 3" stroke-width="1.4"' : ''}/><text x="${PL - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" class="gedax">${Math.round(v * 100)}%</text>`).join('');
+    const lines = regs.map((r) => `<path d="${hist.map((h, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(h[r] || 0).toFixed(1)}`).join(' ')}" fill="none" stroke="${RIVER_COLOR[r]}" stroke-width="2"/>`).join('');
+    const xl = `<text x="${PL}" y="${H - 4}" class="gedax">${hist.length}日前</text><text x="${W - PR}" y="${H - 4}" text-anchor="end" class="gedax">今日</text>`;
+    chart = `<svg class="gedchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="直近 14 日の川の水">${grid}${lines}${xl}</svg>
+      <p class="small gedleg">${regs.map((r) => `<span><i style="background:${RIVER_COLOR[r]}"></i>${Gm.FLOW_REGION_NAME[r]}</span>`).join('')}<span>点線＝100%（平水）</span></p>`;
+  }
+  return `${now}${chart}${subSec('sup-river-exp', '説明', '', `<p class="small">${Gm.FLOW_WHY}。</p><p class="small">${Gm.FLOW_STATE_WHY}。</p>`)}`;
 }

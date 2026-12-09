@@ -2150,3 +2150,7 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gc.\31 { background: var(--idk-bg); border-color: transparent; }
 .gc.\31 span { color: var(--idk); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .rdrow.gflash { animation: none; outline: 2px solid var(--primary); } }
+
+/* 1.27.0 川の水 */
+.gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.gtownsvg .trainl { animation: train 1.1s linear infinite; }

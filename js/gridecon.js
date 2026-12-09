@@ -6,7 +6,7 @@ import {
   cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
 import {
-  capNow, commitNet, roughPickIds, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
+  capNow, commitNet, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
   P, plantEff, plantReady,
 } from './gridnet.js';
 import {
@@ -326,7 +326,7 @@ export function applyEconDispatch(G, lc, t, net, units, plan, reach) {
 }
 
 export function hydroInflow(G, p, t) {
-  const f = flowFactor(G, t);
+  const f = flowFactor(G, t, p);
   return p.type === 'dam' ? p.kw * f * 0.4 : p.kw * f * (POND_HOURS / 24);
 }
 
@@ -915,6 +915,7 @@ export function adoptUcPlan(G, lc, day, rows, res = null) {
   G.ucPlan = {
     day, rows: cleanRows, res: R, w, e, rival: ucRival(G), unlinked,
     autoFuel: autoEval.totalFuel, userFuelEst: userEval.totalFuel, autoTotal: autoEval.total, userTotal: userEval.total,
+    flowFc: Object.fromEntries(hydroRegions(G).map((r) => [r, Math.round(flowDayK(G, r, day * 24) * flowDroughtK(G, G.t) * 1000) / 1000])), // 1.27.0 見込みは今日の川の水のまま
     peakFc: Math.max(0, ...ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0))), autoAdded: 0,
   };
   return { ucPlan: G.ucPlan, autoEval, userEval };
