@@ -5,7 +5,7 @@ import {
   convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
   LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantGov, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
 } from './griddata.js';
-import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS } from './gridevents.js';
+import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
@@ -225,6 +225,7 @@ export function loadKw(G, ld, t, raw = false) {
   const dr = evOn(G, 'drought', t);
   if (dr?.eased) k *= 0.9;
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
+  if (G.townEv?.length) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
   return ld.kw * k;
 }
 // ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。

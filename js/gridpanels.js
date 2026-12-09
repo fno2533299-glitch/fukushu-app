@@ -41,6 +41,7 @@ export function summaryPanel() {
 function waitingHtml(g) {
   const incs = g.incidents.map((i) => `<li class="gng">事故：${A.esc(Gm.INCIDENTS[i.key].title)}（対処待ち。あと ${Math.max(0, i.deadline - g.t)}時間）</li>`);
   const evs = g.events.filter((e) => e.until > g.t).map((e) => `<li>出来事：${A.esc(Gm.EVENTS[e.key].name)}（${A.esc(Gm.EVENTS[e.key].text)}。あと${Mn.hoursText(e.until - g.t)}）</li>`);
+  for (const e of (g.townEv || []).filter((x) => Gm.townEvEnd(x) > g.t)) evs.push(`<li>出来事：${A.esc(Gm.nodeOf(g, e.town)?.name || '')}で${A.esc(Gm.TOWN_EVENTS[e.key].name)}（${A.esc(Gm.TOWN_EVENTS[e.key].fx)}）</li>`); // 1.31.0
   if (!incs.length && !evs.length) return '';
   return `<ul class="gnotes gwait">${incs.join('')}${evs.join('')}</ul>${incs.length ? '<button class="btn primary" data-golist2>一覧で対処を選ぶ</button>' : ''}`;
 }

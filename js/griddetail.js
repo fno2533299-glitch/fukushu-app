@@ -17,7 +17,7 @@ import {
   plantState, plantWhy, sheet, stateOf, subOptDialog, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
-import { bindSpend, decorRowHtml, investRow } from './gridmanage.js';
+import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
 import { T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
@@ -400,6 +400,7 @@ export function nodePanel(g, lc, id) {
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
     h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + drTownHtml(g, id, loads));
     if (Gm.townActive(g, n) && Gm.nodeOpen(g, n)) {
+      h += bustleLine(g, id); // 1.31.0 賑わいの段
       h += dSec('invest', '町への投資', `${Gm.investLevel(g, id)}／${Gm.INVEST_MAX}段`, investRow(g, id));
       h += dSec('decor', '記念の建物', `${Gm.decorsOf(g, id).length}／${Gm.DECOR_MAX}`, decorRowHtml(g, id));
     }

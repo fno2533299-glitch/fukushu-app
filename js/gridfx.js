@@ -150,6 +150,7 @@ const CHIP_ICON = {
   restrict: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l-4-5"/><path d="M15 5h4M17 3v4"/>', // 1.10.0 使用制限
   hzwork: '<path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/><path d="M19 4l3 3-3 3"/>', // 1.10.0 周波数をそろえる工事
   debt: '<path d="M6 4l6 8 6-8M12 12v8M7 13h10M7 17h10"/>', // 1.10.2 借入れ返済中
+  townev: '<path d="M12 2v3M8 5h8"/><path d="M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0z"/><path d="M7 12h10M12 20v2"/>', // 1.31.0 夏祭り・大売り出し
   mach: '<path d="M4 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 4v-4H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M8 10h8M8 13h5"/>', // 1.18.0 工場の相談
 };
 function chipIcon(c) {
@@ -175,6 +176,7 @@ function chipTap(c) {
   if (c.kind === 'hzwork') return openSel('node', c.node, true); // 1.10.0 周波数をそろえる工事：その地点の詳細
   if (c.kind === 'debt') return togglePanel('manage'); // 1.10.2 借入れの返済中は経営のパネル
   if (c.kind === 'mach') return openConsultListFromGrid(); // 1.18.0 工場の相談一覧
+  if (c.kind === 'townev') return openSel('node', c.node, true); // 1.31.0 町の出来事：その町の詳細
   if (c.kind !== 'ev') return togglePanel('supply');
   const e = Gm.evOn(G(), c.key);
   if (!e) return;

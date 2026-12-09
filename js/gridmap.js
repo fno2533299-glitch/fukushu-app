@@ -11,7 +11,7 @@ import * as Mc from './mapcanvas.js';
 import * as Tw from './gridtown.js';
 import { U } from './gridstate.js';
 import {
-  A, bindDock, DEV, dockHtml, eraName, fullH, G, halfH, kw, learningNow, onGrid, pct, pic, PIC, seen, setPanel, sheetFull, sheetMode,
+  A, bindDock, DEV, dockHtml, eraName, fullH, G, halfH, kw, learningNow, onGrid, pct, pic, PIC, picSrc, seen, setPanel, sheetFull, sheetMode,
   syncSheet,
 } from './gridui.js';
 import { mapAnimOn, markOf, marks, still, terrainOn, waveOf } from './gridfx.js';
@@ -108,7 +108,7 @@ export function renderTownView(first) {
     svg.addEventListener('click', (e) => {
       const obj = e.target.closest('[data-k]');
       if (!obj) return;
-      townObjectSheet(U.townView, obj.dataset.k);
+      townObjectSheet(U.townView, obj.dataset.k, obj.dataset.did || null);
     });
     const info = tv.querySelector('[data-towninfo]');
     bindOutlook(info);
@@ -130,9 +130,15 @@ export function renderTownView(first) {
     }
   }
 }
-function townObjectSheet(townId, key) {
+// 1.31.0 記念の建物の絵（G74〜G81。絵がまだない種類は、地図の形を大きく）
+function decorPicHtml(kind) {
+  const src = picSrc(PIC[`decor_${kind}`]);
+  if (src) return `<span class="gpic wide"><img src="${src}" alt=""></span>`;
+  return `<span class="gpic wide gdecbig"><svg viewBox="-12 -11 24 18.5" aria-hidden="true"><g class="gdecor d-${kind}">${Art.DECOR_SHAPE[kind] || ''}</g></svg></span>`;
+}
+function townObjectSheet(townId, key, sub = null) {
   const g = G();
-  const info = Tw.townObjectInfo(g, townId, key);
+  const info = Tw.townObjectInfo(g, townId, key, sub);
   if (!info) return;
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
@@ -140,7 +146,7 @@ function townObjectSheet(townId, key) {
   const showModels = key === 'factory' && (g.era || 1) >= Gm.MACH_MIN_ERA;
   sheet(
     `<h2>${A.esc(info.title)}</h2>
-    ${info.pic ? pic(info.pic, 'wide') : ''}
+    ${info.decorKind ? decorPicHtml(info.decorKind) : info.pic ? pic(info.pic, 'wide') : ''}
     <p>${A.esc(info.text)}</p>
     ${ask ? `<p><button class="btn primary gwide" data-openconsult="${A.esc(ask.id)}">相談を見る（あと ${Math.max(1, Math.ceil((ask.until - g.t) / 24))} 日）</button></p>` : ''}
     ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}

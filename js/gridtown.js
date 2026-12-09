@@ -188,6 +188,13 @@ export function townSceneState(g, townId) {
   const buildings = townBuildings(g, townId);
   const darks = darkSet(buildings, hasLoad ? rate : 0);
   const decors = Gm.decorsOf(g, townId);
+  // 1.31.0 賑わいの段・町の出来事・記念の建物の灯り（停電・届く割合が半分より下で消える）
+  const bustle = Gm.bustleOf(g, townId);
+  const tev = Gm.townEvAt(g, townId, t);
+  const tevLive = !!tev && Gm.townEvLive(tev, t);
+  const decorDark = !hasLoad || black || rate < 0.5;
+  const decorState = nightLvl > 0 ? (decorDark ? 'dark' : 'glow') : 'day';
+  const W = townSceneW(decors.length);
 
   // 出来事と事故
   const weather = Gm.evOn(g, 'snowstorm', t)
@@ -213,6 +220,17 @@ export function townSceneState(g, townId) {
   const hasCool = !!demandBy.cool;
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
+  const crowd = crowdOf({
+    stage: hasLoad ? bustle.stage : 1,
+    h,
+    era,
+    black: hasLoad && (black || rate < 0.5),
+    night: nightLvl > 0,
+    rain: weather === 'rain' || weather === 'storm',
+    sale: tev?.key === 'sale' && tevLive,
+    matsuri: tev?.key === 'matsuri' && tevLive,
+    fireworks: tev?.key === 'matsuri' && tevLive && h === 20 && !black,
+  });
 
   // 流れの速さ（その町へ入る量に応じて 0.5〜1.8s）
   const flowKw = servedNow;
@@ -231,6 +249,8 @@ export function townSceneState(g, townId) {
     decors.map((d) => d.kind).join(','),
     ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
     hasAsk ? 'ask' : '',
+    `b${hasLoad ? bustle.stage : 1}`,
+    tev ? tev.key : '',
   ].join('|');
 
   return {
@@ -279,12 +299,131 @@ export function townSceneState(g, townId) {
     coolRunning,
     hasAsk,
     ctrl,
+    bustle,
+    tev,
+    tevLive,
+    decorState,
+    crowd,
+    W,
     structKey,
   };
 }
 
+// ---- 1.31.0 人と乗り物（賑わいの段で数が決まる。動くものは 1 画面 12 個まで。「動きを減らす」の設定では CSS で止まる）----
+export const CROWD_MAX = 12;
+const PEOPLE_N = [0, 0, 2, 4, 6, 8]; // 段 → 人
+const VEH_N = [0, 0, 1, 2, 3, 4]; // 段 → 乗り物
+export const FIREWORKS_N = 3;
+// 時代の乗り物（明治＝人力車、大正＝自転車、昭和前期＝乗合バス、戦後復興＝オート三輪、高度成長＝自家用車とトラック）
+export function vehKindsOf(era) {
+  if (era <= 2) return ['rickshaw'];
+  if (era === 3) return ['bike'];
+  if (era === 4) return ['bus'];
+  if (era === 5) return ['trike'];
+  return ['car', 'truck'];
+}
+// 時刻の流れ（電鉄の需要の形とそろえる）：6〜9 時は右（駅・工場の側）へ、10〜15 時は商店のまわり、16〜19 時は左（家の側）へ、22〜5 時は 1〜2 人だけ
+export function crowdMode(h) {
+  if (h >= 22 || h <= 5) return 'late';
+  if (h >= 6 && h <= 9) return 'right';
+  if (h >= 10 && h <= 15) return 'shop';
+  if (h >= 16 && h <= 19) return 'left';
+  return 'eve';
+}
+export function crowdOf({ stage = 1, h = 12, era = 1, black = false, night = false, rain = false, sale = false, matsuri = false, fireworks = false } = {}) {
+  const mode = crowdMode(h);
+  let people = PEOPLE_N[stage] || 0;
+  let veh = VEH_N[stage] || 0;
+  if (mode === 'late' && !matsuri) {
+    people = people ? (stage >= 3 ? 2 : 1) : 0;
+    veh = Math.min(veh, 1);
+  }
+  if (sale || matsuri) people += 2; // 大売り出し・夏祭りは人が増える
+  const fw = fireworks ? FIREWORKS_N : 0;
+  veh = Math.min(veh, CROWD_MAX - fw);
+  people = Math.max(0, Math.min(people, CROWD_MAX - fw - veh));
+  const kinds = vehKindsOf(era);
+  const vehs = Array.from({ length: veh }, (_, i) => kinds[i % kinds.length]);
+  const stop = !!black; // 停電：人は止まり、乗り物は灯りなしでゆっくり
+  const head = !!night && !black;
+  const key = [mode, people, vehs.join(','), stop ? 's' : '', head ? 'h' : '', rain ? 'r' : '', fw, sale ? 'sale' : '', matsuri ? 'mat' : ''].join('|');
+  return { mode, people, vehs, fireworks: fw, stop, head, umbrella: !!rain, key, total: people + veh + fw };
+}
+const PED_COLORS = ['#c0504d', '#4f81bd', '#9bbb59', '#8064a2', '#f79646', '#4bacc6', '#d4a017', '#7f6a5a', '#c06090', '#5a8f6a'];
+function personSvg(i, umbrella) {
+  const c = PED_COLORS[i % PED_COLORS.length];
+  return `<circle cy="-16" r="3.3" fill="#f1d3b3"/><path d="M-3.2 -12.5 H3.2 V-4 H-3.2Z" fill="${c}"/><path d="M-1.6 -4 L-2.4 0 M1.6 -4 L2.4 0" stroke="#3a3328" stroke-width="1.6" stroke-linecap="round"/>${umbrella ? `<path d="M-8 -21 Q0 -30 8 -21Z" fill="${PED_COLORS[(i + 3) % PED_COLORS.length]}"/><path d="M0 -21 V-12" stroke="#3a3328" stroke-width="1"/>` : ''}`;
+}
+// 乗り物の形（右向き・車輪の下が y=0）。前照灯（thead）は夜だけ出す
+const headL = (x, y) => `<path class="thead" d="M${x} ${y} l46 -9 v18 Z" fill="#ffeaa0" opacity=".42"/><circle class="theadb" cx="${x}" cy="${y}" r="2.2"/>`;
+const VEH_SHAPE = {
+  rickshaw: `<circle cx="-4" cy="-10" r="10" fill="none" stroke="#3a2c20" stroke-width="2"/><path d="M-4 -10 V-20 M-14 -22 H4 V-12 H-14Z" stroke="#3a2c20" stroke-width="1.6" fill="#7a2e24"/><path d="M4 -14 L26 -10" stroke="#3a2c20" stroke-width="1.8"/><circle cx="29" cy="-24" r="3.2" fill="#f1d3b3"/><path d="M26 -20 H32 V-11 H26Z" fill="#2c3e66"/><path d="M27.5 -11 L26 0 M30.5 -11 L33 0" stroke="#3a3328" stroke-width="1.6"/>${headL(34, -16)}`,
+  bike: `<circle cx="-10" cy="-6" r="6" fill="none" stroke="#2a2f3a" stroke-width="1.6"/><circle cx="10" cy="-6" r="6" fill="none" stroke="#2a2f3a" stroke-width="1.6"/><path d="M-10 -6 L-2 -16 H8 L10 -6 M-2 -16 L0 -6" stroke="#8a2f2f" stroke-width="1.6" fill="none"/><circle cx="-1" cy="-30" r="3.2" fill="#f1d3b3"/><path d="M-4 -26 H2 V-17 H-4Z" fill="#4f6a8f"/>${headL(14, -14)}`,
+  bus: `<rect x="-32" y="-30" width="64" height="25" rx="5" fill="#d9a441"/><rect x="-32" y="-14" width="64" height="5" fill="#8f5f1f"/>${[-26, -14, -2, 10].map((x) => `<rect x="${x}" y="-26" width="9" height="8" rx="1" class="tvwin"/>`).join('')}<rect x="22" y="-26" width="7" height="12" rx="1" class="tvwin"/><circle cx="-18" cy="-5" r="5" fill="#222"/><circle cx="18" cy="-5" r="5" fill="#222"/>${headL(32, -11)}`,
+  trike: `<rect x="-26" y="-20" width="30" height="12" fill="#6d7f5b"/><path d="M4 -8 V-24 H16 L22 -14 V-8Z" fill="#4f8a4f"/><rect x="8" y="-21" width="7" height="6" class="tvwin"/><circle cx="-16" cy="-5" r="5" fill="#222"/><circle cx="16" cy="-5" r="5" fill="#222"/>${headL(22, -11)}`,
+  car: `<path d="M-22 -6 V-14 Q-20 -16 -12 -16 L-6 -24 H8 L14 -16 Q22 -16 22 -12 V-6Z" fill="#3c6fb0"/><path d="M-4 -22 H6 L10 -16 H-8Z" class="tvwin"/><circle cx="-12" cy="-5" r="4.5" fill="#222"/><circle cx="12" cy="-5" r="4.5" fill="#222"/>${headL(22, -11)}`,
+  truck: `<rect x="-30" y="-30" width="38" height="24" fill="#d8d8d0" stroke="#8a8a80" stroke-width="1"/><path d="M8 -6 V-24 H20 L27 -15 V-6Z" fill="#c0504d"/><rect x="12" y="-22" width="8" height="6" class="tvwin"/><circle cx="-18" cy="-5" r="5" fill="#222"/><circle cx="16" cy="-5" r="5" fill="#222"/>${headL(27, -11)}`,
+};
+// 人の並べ方（モードごとに出発の位置と動き方を変える。位置は建物の並びの上）
+function pedPlace(mode, i, n, shopXs, W) {
+  const spread = (a, b) => a + ((b - a) * (i + 0.5)) / Math.max(1, n);
+  if (mode === 'right') return { x: Math.round(spread(240, 560)), cls: 'tpr', dur: 18 + (i % 3) * 4 };
+  if (mode === 'left') return { x: Math.round(spread(560, Math.min(W, 900) - 20)), cls: 'tpl', dur: 18 + (i % 3) * 4 };
+  if (mode === 'shop' && shopXs.length) return { x: Math.round(shopXs[i % shopXs.length] + ((i * 23) % 50) - 25), cls: 'tps', dur: 5 + (i % 4) };
+  if (mode === 'late') return { x: Math.round(spread(300, 820)), cls: 'tps', dur: 12 + i * 3 };
+  return { x: Math.round(spread(260, 860)), cls: 'tps', dur: 7 + (i % 4) * 2 };
+}
+export function crowdSvg(st, placed = layoutBuildings(st.buildings)) {
+  const c = st.crowd;
+  if (!c) return '';
+  const shopXs = placed.filter((b) => b.kind === 'shop').map((b) => b.x + b.w / 2);
+  let s = '';
+  for (let i = 0; i < c.people; i++) {
+    const p = pedPlace(c.mode, i, c.people, shopXs, st.W || 900);
+    const y = 322 + (i % 2) * 6;
+    s += `<g transform="translate(${p.x} ${y})"><g class="tped ${p.cls}" style="animation-duration:${p.dur}s;animation-delay:-${((i * 2.7) % p.dur).toFixed(1)}s">${personSvg(i, c.umbrella)}</g></g>`;
+  }
+  c.vehs.forEach((k, j) => {
+    const right = j % 2 === 0;
+    const dur = (20 + (j % 3) * 4) * (c.stop ? 2.5 : 1);
+    const x0 = right ? -90 : (st.W || 900) + 90;
+    s += `<g transform="translate(${x0} 352)"><g class="tveh ${right ? 'tvr' : 'tvl'}" style="animation-duration:${dur}s;animation-delay:-${((j * 7.3) % dur).toFixed(1)}s"><g transform="scale(${right ? 1 : -1} 1)">${VEH_SHAPE[k] || ''}</g></g></g>`;
+  });
+  if (c.fireworks) {
+    s += [180, 430, 680].map((x, i) => `<g transform="translate(${x + i * 40} ${70 + (i % 2) * 30})"><g class="tfw" style="animation-delay:-${(i * 0.9).toFixed(1)}s">${Array.from({ length: 12 }, (_, a) => `<path d="M0 0 L${(Math.cos((a * Math.PI) / 6) * 26).toFixed(1)} ${(Math.sin((a * Math.PI) / 6) * 26).toFixed(1)}" stroke="${['#ffd36b', '#ff7b9c', '#8fe3ff'][i]}" stroke-width="2" stroke-linecap="round"/>`).join('')}</g></g>`).join('');
+  }
+  return s;
+}
+const crowdCls = (c) => `tcrowd${c?.stop ? ' tcstop' : ''}${c?.head ? ' tchead' : ''}`;
+
+// ---- 1.31.0 記念の建物：手前の通りの並び（建物の並びの右に、記念の建物の分の場所を先に取って景色を広げる）----
+export const DECOR_SLOT = 112, DECOR_X0 = 906, DECOR_SC = 6;
+export const townSceneW = (n) => 900 + (n > 0 ? n * DECOR_SLOT + 18 : 0);
+export const decorPlaces = (decors) => decors.map((d, i) => ({ ...d, x: DECOR_X0 + i * DECOR_SLOT + DECOR_SLOT / 2 }));
+// 町を見るだけに足す灯り（記念碑の脇の灯り・噴水の照明・百貨店の屋上の灯り）
+const DECOR_EXTRA = {
+  monument: '<path class="gd-post" d="M-5.4 6V0.6M5.4 6V0.6"/><circle class="gd-lamp" cx="-5.4" cy="0" r="1"/><circle class="gd-lamp" cx="5.4" cy="0" r="1"/>',
+  fountain: '<circle class="gd-lamp" cx="-4.4" cy="4.6" r=".8"/><circle class="gd-lamp" cx="0" cy="5.4" r=".8"/><circle class="gd-lamp" cx="4.4" cy="4.6" r=".8"/>',
+  depart: '<circle class="gd-lamp" cx="-4.4" cy="-7.8" r=".7"/><circle class="gd-lamp" cx="-1.6" cy="-7.8" r=".7"/><circle class="gd-lamp" cx="1.2" cy="-7.8" r=".7"/>',
+};
+export function decorTownSvg(st) {
+  if (!st.decors.length) return '';
+  const cls = st.decorState === 'glow' ? ' tglow' : st.decorState === 'dark' ? ' tdkd' : '';
+  return decorPlaces(st.decors)
+    .map((d) => {
+      const D = Gm.DECOR[d.kind];
+      return `<g data-k="decor" data-did="${d.id}" data-dec="${d.kind}" class="tobj tdecor gdecor d-${d.kind}${cls}">
+        <rect x="${d.x - 54}" y="190" width="108" height="140" fill="transparent"/>
+        <circle cx="${d.x}" cy="262" r="58" fill="url(#thalo)" class="tdhalo"/>
+        <g transform="translate(${d.x} ${(302 - 6.2 * DECOR_SC).toFixed(1)}) scale(${DECOR_SC})">${Art.DECOR_SHAPE[d.kind] || ''}${DECOR_EXTRA[d.kind] || ''}</g>
+        <text x="${d.x}" y="318" text-anchor="middle" font-size="10.5" fill="#fff">${D ? D.name : ''}</text>
+      </g>`;
+    })
+    .join('');
+}
+
 // 1.4 物を押したときの説明（ゲームの値を入れる）
-export function townObjectInfo(g, townId, key) {
+export function townObjectInfo(g, townId, key, sub = null) {
   const st = townSceneState(g, townId);
   const base = TOWN_OBJECTS[key];
   if (!base) return null;
@@ -365,10 +504,17 @@ export function townObjectInfo(g, townId, key) {
       break;
     }
     case 'decor': {
-      const names = st.decors.map((d) => Gm.DECOR[d.kind]?.name).filter(Boolean).join('・');
-      title = names ? `記念の建物（${names}）` : '記念の建物';
-      text = '収益で建てた町の飾り。性能や需要は変えず、町の景色をにぎやかにする。';
-      break;
+      // 1.31.0 押した建物 1 つの名前・建てた日・賑わいの点（と史実）
+      const d = st.decors.find((x) => x.id === sub) || st.decors[0];
+      const D = d && Gm.DECOR[d.kind];
+      if (!D) {
+        text = '収益で建てた町の飾り。町の賑わいの点になる。';
+        break;
+      }
+      title = D.name;
+      const day = Math.floor(d.at / 24) % Gm.SEASON_DAYS + 1;
+      text = `ゲームの ${Gm.yearOf(d.at) + 1}年目 ${Gm.SEASONS[Gm.seasonOf(d.at)]}${day}日に建てた。賑わい ＋${Gm.decorPts(d.kind)} 点（記念の建物は町で合わせて ${Gm.BUSTLE_DECOR_MAX} 点まで。いまの町は 賑わい 段 ${st.bustle.stage}）。夕方と夜は光り、停電すると消える。${D.fact ? `史実：${D.fact}。` : ''}`;
+      return { key, title, text, units: base.units, pic: null, decorKind: d.kind };
     }
     case 'ctrl': {
       const S = Gm.CTRL_STAGES[st.ctrl?.stage || 0];
@@ -399,12 +545,12 @@ export function skyColors(nightLvl, weather) {
 }
 
 // 1.10.4 電鉄（架線・電車・線路）。hasTram が真のときだけ描く
-export function tramSvg({ running = false, night = false, chop = false } = {}) {
+export function tramSvg({ running = false, night = false, chop = false, w = 900 } = {}) {
   const wins = [22, 48, 74, 100]
     .map((x) => `<rect x="${x}" y="302" width="20" height="12" rx="1.5" data-tramwin fill="${running ? '#ffd36b' : '#25304d'}"/>`)
     .join('');
   return `<g class="ttram tobj" data-k="tram">
-    <path d="M0 262 H900" stroke="#c9cfdb" stroke-width="1"/>
+    <path d="M0 262 H${w}" stroke="#c9cfdb" stroke-width="1"/>
     <g data-tramcar class="${running ? 'ttram-run' : ''}" style="${running ? '' : 'transform:translateX(360px)'}">
       <path d="M70 296 L92 263" stroke="#2a2f3a" stroke-width="2.5"/>
       <circle cx="92" cy="263" r="4.5" fill="#bfe3ff" class="tspark" data-tramspark style="display:${running ? '' : 'none'}"/>
@@ -413,7 +559,7 @@ export function tramSvg({ running = false, night = false, chop = false } = {}) {
       ${wins}
       <circle cx="38" cy="334" r="6" fill="#222"/><circle cx="112" cy="334" r="6" fill="#222"/>
     </g>
-    <path d="M0 340 H900" stroke="#6b5a42" stroke-width="3"/>
+    <path d="M0 340 H${w}" stroke="#6b5a42" stroke-width="3"/>
   </g>`;
 }
 
@@ -464,6 +610,7 @@ const winRect = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${
 
 // ---- 案1 の SVG 生成 ----
 export function townSvgHtml(st) {
+  const W = st.W || 900;
   const [s0, s1] = skyColors(st.nightLvl, st.weather);
   const N = st.nightLvl > 0;
   const snow = st.weather === 'snow';
@@ -473,20 +620,20 @@ export function townSvgHtml(st) {
 
   let s = `<defs>
     <linearGradient id="tsk" x2="0" y2="1"><stop data-sk0 offset="0" stop-color="${s0}"/><stop data-sk1 offset="1" stop-color="${s1}"/></linearGradient>
+    <clipPath id="tclip"><rect width="${W}" height="380"/></clipPath>
     <radialGradient id="thalo"><stop offset="0" stop-color="#ffd36b" stop-opacity=".5"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="900" height="380" fill="url(#tsk)"/>
-  <g data-stars style="display:${N && !storm ? '' : 'none'}">${Array.from({ length: 24 }, (_, i) => `<circle cx="${(i * 137 + 19) % 900}" cy="${(i * 53 + 11) % 115 + 8}" r="${i % 3 ? 0.8 : 1.3}" fill="#fff" opacity=".7"/>`).join('')}</g>
-  <path data-hills d="M0 212 L120 154 L230 202 L360 146 L520 206 L660 152 L780 192 L900 162 V300 H0Z" fill="${N ? '#1a2242' : '#8fb3c9'}" opacity=".8"/>
-  <rect data-ground y="300" width="900" height="80" fill="${N ? '#2a2418' : '#7a6448'}"/>
-  <rect data-road y="300" width="900" height="6" fill="${snow ? '#dde7f2' : N ? '#3b3322' : '#9b8462'}"/>
-  <text x="890" y="372" text-anchor="end" font-size="11" fill="#fff" opacity=".6">地面の下（接地）</text>`;
+  <rect width="${W}" height="380" fill="url(#tsk)"/>
+  <g data-stars style="display:${N && !storm ? '' : 'none'}">${Array.from({ length: 24 }, (_, i) => `<circle cx="${(i * 137 + 19) % W}" cy="${(i * 53 + 11) % 115 + 8}" r="${i % 3 ? 0.8 : 1.3}" fill="#fff" opacity=".7"/>`).join('')}</g>
+  <path data-hills d="M0 212 L120 154 L230 202 L360 146 L520 206 L660 152 L780 192 L900 162${W > 900 ? ` L${W} 190` : ''} V300 H0Z" fill="${N ? '#1a2242' : '#8fb3c9'}" opacity=".8"/>
+  <rect data-ground y="300" width="${W}" height="80" fill="${N ? '#2a2418' : '#7a6448'}"/>
+  <rect data-road y="300" width="${W}" height="6" fill="${snow ? '#dde7f2' : N ? '#3b3322' : '#9b8462'}"/>
+  <text x="${W - 10}" y="372" text-anchor="end" font-size="11" fill="#fff" opacity=".6">地面の下（接地）</text>`;
 
-  // 記念の建物（版B）があれば遠景の丘の前に並べる
-  if (st.decors.length) {
-    s += `<g data-k="decor">${st.decors
-      .map((d, i) => `<g transform="translate(${295 + i * 110},200) scale(2.1)">${Art.DECOR_SHAPE[d.kind] || ''}</g>`)
-      .join('')}</g>`;
+  // 1.31.0 町の出来事：夏祭りの提灯（夜は灯る）
+  if (st.tev?.key === 'matsuri') {
+    const xs = Array.from({ length: 12 }, (_, i) => 262 + i * ((Math.min(W, 900) - 300) / 11));
+    s += `<g class="tlanterns${N && !st.black ? ' tlit' : ''}" pointer-events="none"><path d="M${xs[0]} 232 ${xs.slice(1).map((x, i) => `Q${(x + xs[i]) / 2} 244 ${x} 232`).join(' ')}" stroke="#3a2c20" stroke-width="1" fill="none"/>${xs.map((x, i) => `<ellipse cx="${(x + (xs[i + 1] ?? x + 50)) / 2}" cy="244" rx="5" ry="7" class="tlant"/>`).slice(0, 11).join('')}</g>`;
   }
 
   // 入ってくる線（あれば）
@@ -574,7 +721,7 @@ export function townSvgHtml(st) {
   }
 
   // 電柱・配電線・柱上変圧器・接地
-  const poles = [255, 465, 680, 875];
+  const poles = [255, 465, 680, 875, ...(W > 900 ? [W - 24] : [])];
   const wireStart = st.subs.length ? 'M208 212 Q232 198 255 196' : 'M255 196';
   const wireD = `${wireStart} ${poles.slice(1).map((x) => `L${x} 196`).join(' ')}`;
   s += `<path d="${wireD}" stroke="#c9cfdb" stroke-width="1.4" fill="none"/>
@@ -596,6 +743,8 @@ export function townSvgHtml(st) {
 
   // 建物（時代で形を少し変える：E4 以上は平屋根ビルや大きな工場）
   const modern = st.era >= 4;
+  const stage = st.hasLoad ? st.bustle?.stage || 1 : 1; // 1.31.0 段 3 から看板の灯り、段 4 から店先の電飾
+  const sale = st.tev?.key === 'sale'; // 1.31.0 年末の大売り出しの飾り
   for (const b of placed) {
     const bs = buildingStatus(st, b);
     const cls = `tobj tb ${bs.lit ? 'tlit' : 'tdark'}${bs.run ? ' trun' : ''}`;
@@ -628,6 +777,9 @@ export function townSvgHtml(st) {
         <rect x="${x + 2}" y="224" width="88" height="78" fill="${modern ? '#687082' : '#8a765c'}"/>
         <rect x="${x - 1}" y="216" width="94" height="9" fill="${snow ? '#dce7f2' : '#2b2433'}" data-roof/>
         <rect x="${x + 12}" y="232" width="68" height="13" rx="3" class="tsign"/>
+        ${stage >= 3 ? `<circle cx="${x + 8}" cy="238" r="2.6" class="tbulb"/><circle cx="${x + 84}" cy="238" r="2.6" class="tbulb"/>` : ''}
+        ${stage >= 4 ? `<g class="tgarl">${Array.from({ length: 8 }, (_, i) => `<circle cx="${x + 6 + i * 11.4}" cy="${227 + (i % 2) * 2}" r="1.9"/>`).join('')}</g>` : ''}
+        ${sale ? `<g class="tsale"><path d="M${x + 4} 248 H${x + 88}" stroke="#c0392b" stroke-width="5" stroke-dasharray="7 7"/><path d="M${x + 4} 248 H${x + 88}" stroke="#fff" stroke-width="5" stroke-dasharray="7 7" stroke-dashoffset="7"/><path d="M${x + 88} 212 V196 L${x + 102} 200 L${x + 88} 204" fill="#c0392b" stroke="#5a4630" stroke-width="1"/></g>` : ''}
         ${b.cut
           ? `<rect x="${x + 8}" y="252" width="48" height="46" class="troom"/>
              <g transform="translate(${x + 32} 276)"><circle r="11" fill="#6b7793"/><g class="tgear"><path d="M0 -9 V9 M-9 0 H9 M-6 -6 L6 6 M-6 6 L6 -6" stroke="#d7dce8" stroke-width="2.2"/></g></g>
@@ -671,22 +823,26 @@ export function townSvgHtml(st) {
     }
   }
 
+  // 1.31.0 記念の建物（手前の通り）と、人と乗り物（電車より奥）
+  s += decorTownSvg(st);
+  s += `<g data-crowd data-ck="${st.crowd?.key || ''}" class="${crowdCls(st.crowd)}" clip-path="url(#tclip)" pointer-events="none">${crowdSvg(st, placed)}</g>`;
+
   // 1.10.4 電鉄（架線と路面電車）
-  if (st.hasTram) s += tramSvg({ running: st.tramRunning, night: N, chop: st.tramChop });
+  if (st.hasTram) s += tramSvg({ running: st.tramRunning, night: N, chop: st.tramChop, w: W });
 
   // 天気の層（大雪・台風）
   s += `<g data-snow style="display:${snow ? '' : 'none'}" pointer-events="none">${Array.from(
     { length: 22 },
-    (_, i) => `<circle cx="${(i * 43 + 17) % 900}" cy="${(i * 29) % 260}" r="${i % 2 ? 2 : 3}" fill="#fff" opacity=".8" class="tsnowf" style="animation-delay:-${(i * 0.37).toFixed(2)}s"/>`,
+    (_, i) => `<circle cx="${(i * 43 + 17) % W}" cy="${(i * 29) % 260}" r="${i % 2 ? 2 : 3}" fill="#fff" opacity=".8" class="tsnowf" style="animation-delay:-${(i * 0.37).toFixed(2)}s"/>`,
   ).join('')}</g>`;
   s += `<g data-storm style="display:${storm ? '' : 'none'}" pointer-events="none">${Array.from(
     { length: 24 },
-    (_, i) => `<line x1="${(i * 41 + 11) % 900}" y1="${(i * 23) % 220}" x2="${((i * 41 + 11) % 900) - 12}" y2="${((i * 23) % 220) + 26}" stroke="#b8d0ec" stroke-width="1.4" opacity=".7" class="trainf" style="animation-delay:-${(i * 0.19).toFixed(2)}s"/>`,
+    (_, i) => `<line x1="${(i * 41 + 11) % W}" y1="${(i * 23) % 220}" x2="${((i * 41 + 11) % W) - 12}" y2="${((i * 23) % 220) + 26}" stroke="#b8d0ec" stroke-width="1.4" opacity=".7" class="trainf" style="animation-delay:-${(i * 0.19).toFixed(2)}s"/>`,
   ).join('')}</g>`;
 
   s += `<g data-rain style="display:${st.weather === 'rain' ? '' : 'none'}" pointer-events="none">${Array.from(
     { length: 14 },
-    (_, i) => `<line x1="${(i * 67 + 23) % 900}" y1="${(i * 31) % 220}" x2="${((i * 67 + 23) % 900) - 8}" y2="${((i * 31) % 220) + 20}" stroke="#c6d6ea" stroke-width="1.1" opacity=".55" class="trainl" style="animation-delay:-${(i * 0.23).toFixed(2)}s"/>`,
+    (_, i) => `<line x1="${(i * 67 + 23) % W}" y1="${(i * 31) % 220}" x2="${((i * 67 + 23) % W) - 8}" y2="${((i * 31) % 220) + 20}" stroke="#c6d6ea" stroke-width="1.1" opacity=".55" class="trainl" style="animation-delay:-${(i * 0.23).toFixed(2)}s"/>`,
   ).join('')}</g>`;
 
   // 停電バナー
@@ -701,6 +857,10 @@ export function patchTownSvg(svg, st) {
   if (svg.dataset.sk !== st.structKey) {
     svg.dataset.sk = st.structKey;
     svg.innerHTML = townSvgHtml(st);
+    const W = st.W || 900; // 1.31.0 記念の建物の分だけ景色を広げる
+    svg.setAttribute('viewBox', `0 0 ${W} 380`);
+    if (svg.style) svg.style.width = `${W}px`;
+    svg.classList?.toggle('twide', W > 900);
     return true;
   }
   const [s0, s1] = skyColors(st.nightLvl, st.weather);
@@ -754,6 +914,18 @@ export function patchTownSvg(svg, st) {
     el.classList.toggle('tdark', !bs.lit);
     el.classList.toggle('trun', bs.run);
     if (bs.gs) el.style.setProperty('--gs', bs.gs);
+  }
+  // 1.31.0 記念の建物の灯り・提灯・人と乗り物（数や流れが変わったときだけ描き直す）
+  svg.querySelectorAll('[data-dec]').forEach((el) => {
+    el.classList.toggle('tglow', st.decorState === 'glow');
+    el.classList.toggle('tdkd', st.decorState === 'dark');
+  });
+  svg.querySelector('.tlanterns')?.classList.toggle('tlit', N && !st.black);
+  const cr = svg.querySelector('[data-crowd]');
+  if (cr && cr.dataset.ck !== (st.crowd?.key || '')) {
+    cr.dataset.ck = st.crowd?.key || '';
+    cr.setAttribute('class', crowdCls(st.crowd));
+    cr.innerHTML = crowdSvg(st);
   }
   const bn = svg.querySelector('[data-banner]');
   if (bn) {

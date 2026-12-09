@@ -14,7 +14,7 @@ import {
   addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
   newMissions, note, oosDisturb, raise,
 } from './gridevents.js';
-import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
+import { bustleAll, bustleRateK, deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
@@ -375,6 +375,7 @@ export function step(G, lc) {
   let rev = 0, demand = 0, served = 0, lostRev = 0;
   const drDisc = new Map();
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
+  const bustle = bustleAll(G); // 1.31.0 賑わいの段で売電の単価が上がる（段 2〜5 で ×1.01〜1.04。電鉄も含む）
   for (const [n, d] of sol.dem) {
     const ratio = Math.min(1, sol.served.get(n) || 0);
     const gr = Math.min(1, sol.genServed?.get(n) || 0);
@@ -398,7 +399,7 @@ export function step(G, lc) {
     const ft = loadsN.filter((ld) => ld.type === 'tram').reduce((a, ld) => a + loadKw(G, ld, t), 0);
     const kg = fg > 0 ? (d.genA ?? d.a) / fg : 0;
     const kt = ft > 0 ? (d.tramA || 0) / ft : 0;
-    const qn = quality.get(n) || 1;
+    const qn = (quality.get(n) || 1) * bustleRateK(bustle.get(n));
     for (const ld of loadsN) {
       const got = ld.type === 'tram' ? loadKw(G, ld, t) * kt * tr : loadKw(G, ld, t) * kg * gr;
       rev += got * LOADS[ld.type].rate * war * qn;

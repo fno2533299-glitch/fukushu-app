@@ -7,13 +7,13 @@ import * as Ms from './gridmission.js';
 import {
   buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
-  nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
+  nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, loadKw, nodeIdOf, P, plantReady, plantVNode, RESTRICT,
   RESTRICT_ERA, restrictOn, townForecast, townVNode, flowDaily, FLOW_REGION_NAME, flowState,
 } from './gridnet.js';
-import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
+import { acComponent, bustleAll, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { runChgDaily, updateAutoGamma } from './gridecon.js';
 import { drDayLog, factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
@@ -295,6 +295,54 @@ export const EVENTS = {
   priceWar: { name: '電力戦', days: 60, text: '競争で料金が 20% 下がる' },
   drought: { name: '渇水', days: 30, text: '水力の出力が 4 割に落ちる' },
 };
+// ---- 1.31.0 町の出来事：賑わいの段 3 以上の町のうち 1 つで、前の日に決まる（予備力の見出し・腕試しの見込みにも入る）。答える問題はない
+export const TOWN_EVENTS = {
+  matsuri: { name: '夏祭り', days: 1, types: ['lamp', 'home'], h0: 18, h1: 23, k: 1.1, fx: '夜の需要 +10%' },
+  sale: { name: '年末の大売り出し', days: 3, types: ['shop'], h0: 10, h1: 19, k: 1.1, fx: '町の動力 +10%' },
+};
+export const TOWN_EV_STAGE = 3;
+export const townEvEnd = (e) => e.from + 24 * (TOWN_EVENTS[e.key]?.days || 1);
+// その町で、その時刻の日にある出来事（時間の区切りは見ない）
+export const townEvAt = (G, town, t = G.t) => (G?.townEv || []).find((e) => e.town === town && t >= e.from && t < townEvEnd(e)) || null;
+// その町の出来事が今の時刻に効いているか（夏祭りは 18〜23 時、大売り出しは 10〜19 時）
+export function townEvLive(e, t) {
+  const E = e && TOWN_EVENTS[e.key];
+  if (!E || t < e.from || t >= townEvEnd(e)) return false;
+  const h = ((t % 24) + 24) % 24;
+  return h >= E.h0 && h <= E.h1;
+}
+// 需要の倍率（loadKw から）
+export function townEvK(G, ld, t) {
+  const e = townEvAt(G, ld.town, t);
+  return e && TOWN_EVENTS[e.key].types.includes(ld.type) && townEvLive(e, t) ? TOWN_EVENTS[e.key].k : 1;
+}
+// 夏祭りの日（夏の何日目）：年ごとに決まった日（乱数は使わない）
+export const matsuriDay = (y) => 50 + ((y * 41) % 80);
+export function townEvCandidates(G) {
+  const out = [];
+  for (const [id, b] of bustleAll(G)) {
+    const n = nodeOf(G, id);
+    if (b.stage >= TOWN_EV_STAGE && n?.town && G.loads.some((l) => l.town === id && l.kw > 0)) out.push(id);
+  }
+  return out.sort();
+}
+// 1 日に 1 回（0 時）：明日の出来事を決める。夏祭りは夏に 1 回、大売り出しは冬の最後の 3 日間
+export function scheduleTownEvents(G, t = G.t) {
+  const day = Math.floor(t / 24);
+  G.townEv = (G.townEv || []).filter((e) => townEvEnd(e) > t);
+  const s = seasonOf(t), ds = day % SEASON_DAYS, y = yearOf(t);
+  const key = s === 1 && ds === matsuriDay(y) - 1 ? 'matsuri' : s === 3 && ds === SEASON_DAYS - 4 ? 'sale' : null;
+  if (!key) return null;
+  const towns = townEvCandidates(G);
+  if (!towns.length) return null;
+  const town = towns[y % towns.length];
+  const ev = { key, town, from: (day + 1) * 24, at: t };
+  G.townEv.push(ev);
+  const E = TOWN_EVENTS[key];
+  note(G, `明日から${nodeOf(G, town).name}で${E.name}（${E.fx}${E.days > 1 ? `・${E.days}日間` : ''}）`);
+  return ev;
+}
+
 // o.y1939：史実モードの 1939 年の渇水（5章。報告書に「1939年の渇水に準じる」）。o.y1951：1.10.0 史実モードの 1951 年の渇水
 export const Y1951_FACT = '1951年夏、異常渇水。1951〜1953年度は供給力が足りず、渇水・火力事故のときに法的な使用制限（電灯電力の使用時間の指定・大口の使用量の制限・最大電力の指定）';
 export const RESTRICT_HINT = '使用制限（運転のパネル）で、負荷遮断を避けられる';
@@ -466,6 +514,7 @@ export function daily(G, lc) {
     G.oilShock1973 = t;
     startEvent(G, lc, 'oilShock', { y1973: true });
   }
+  scheduleTownEvents(G, t); // 1.31.0 町の出来事（乱数は使わない）
   // 燃料：スポットは毎日 ±30%（平均は長期契約の 0.85 倍）。長期契約は1年ごとに見直し（1.11.0 燃料ごとに別々に動く）
   if (!G.fuel || typeof G.fuel.coal !== 'object') G.fuel = initFuel();
   for (const [k, F] of Object.entries(FUELS)) {
