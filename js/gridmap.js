@@ -68,7 +68,7 @@ function townStatsHtml(g, st) {
     .map((k) => {
       const d = st.demandBy[k];
       const w = st.totalMax > 1e-6 ? Math.max(2, Math.min(100, Math.round((d.nowKw / st.totalMax) * 100))) : 0;
-      const extra = k === 'tram' ? '（直流 600 V・変換所が要る）' : '';
+      const extra = k === 'tram' ? `（${Gm.tramVolt(g)}・変換所が要る）` : '';
       return `<div class="gtrow"><span class="gtlbl">${pic(`load_${k}`, 'mini gloadpic')}${A.esc(d.name)}${extra}</span><span class="gtbar"><i style="width:${w}%;background:${LOAD_BAR_COL[k]}"></i></span><b class="gtval">${kw(d.nowKw)}</b></div>`;
     })
     .join('');
@@ -136,7 +136,7 @@ function townObjectSheet(townId, key) {
   if (!info) return;
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
-  const ask = key === 'factory' ? Gm.askForTown(g, townId) : null;
+  const ask = key === 'factory' ? Gm.askForTown(g, townId) : key === 'tram' ? Gm.trainAskForTown(g, townId) : null; // 1.29.0 電鉄の相談
   const showModels = key === 'factory' && (g.era || 1) >= Gm.MACH_MIN_ERA;
   sheet(
     `<h2>${A.esc(info.title)}</h2>

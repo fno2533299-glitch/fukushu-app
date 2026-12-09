@@ -852,7 +852,7 @@ export function renderBuildCardInto(sb) {
     ctrl = `<div class="gseg gsizes">${Gm.CONV_SIZES.map((v) => `<button class="btn small ${v === U.B.kw ? 'on' : ''}" data-bckw="${v}">${kw(v)}</button>`).join('')}</div>`;
     price = q.ok ? costRowHtml(q) : whyHtml(q);
     notes = protoWarn(q);
-    perf = `<p class="small">交流を電鉄用の直流 600 V に変える。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。電鉄の需要は変換所の容量までしか届かず、変換の損失が交流側に足される。${U.B.type === 'mercury' ? '回転部分がなく保守が楽だが、まれに逆弧が起きる。' : '回る機械なので故障がある。'}</p>`;
+    perf = `<p class="small">交流を電鉄用の${Gm.tramVolt(g)}に変える。効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${effNow}%）。電鉄の需要は変換所の容量までしか届かず、変換の損失が交流側に足される。${U.B.type === 'mercury' ? '回転部分がなく保守が楽だが、まれに逆弧が起きる。' : '回る機械なので故障がある。'}</p>`;
     what = `${D.short} ${kw(U.B.kw)}`;
     doBuild = () => Gm.buildConv(g, lc, { type: U.B.type, kw: U.B.kw, town: U.B.town });
   } else if (U.B.kind === 'fc') {

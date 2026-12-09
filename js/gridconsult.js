@@ -326,6 +326,7 @@ export function ensureMach(G) {
   if (!G.mach.byTown || typeof G.mach.byTown !== 'object') G.mach.byTown = {};
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
   if (typeof G.mach.standard !== 'string') G.mach.standard = null;
+  if (!G.mach.trainByTown || typeof G.mach.trainByTown !== 'object') G.mach.trainByTown = {};
   return G.mach;
 }
 
@@ -337,13 +338,15 @@ export function townMachHz(G, townId) {
   return (G?.hz || nh) === 60 ? 60 : 50;
 }
 
-export function askForTown(G, townId) {
-  return (G?.mach?.asks || []).find((a) => a.town === townId) || null;
+// 1.29.0 相談の種類：'motor'（工場の電動機）・'train'（電鉄の電車の制御装置）。古い相談は kind なし＝motor
+export const askKind = (a) => (a?.kind === 'train' ? 'train' : 'motor');
+export function askForTown(G, townId, kind = 'motor') {
+  return (G?.mach?.asks || []).find((a) => a.town === townId && askKind(a) === kind) || null;
 }
 
 // その町の申し込みの届きやすさ倍率（納めた数で 3 件まで ×1.1）
 export function machAppK(G, townId) {
-  const n = Math.min(MACH_APP_CAP, G?.mach?.byTown?.[townId] || 0);
+  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0)); // 1.29.0 電鉄に納めた数も
   return Math.pow(MACH_APP_K, n);
 }
 
@@ -364,7 +367,7 @@ export function factoryFlickerProb(ld) {
 export function addMachAsk(G, townId, { trigger = 'app', loadId = null } = {}) {
   if (!G || (G.era || 1) < MACH_MIN_ERA || !townId) return null;
   const m = ensureMach(G);
-  const cur = m.asks.find((a) => a.town === townId);
+  const cur = m.asks.find((a) => a.town === townId && askKind(a) === 'motor');
   if (cur) return cur;
   if (m.asks.length >= MACH_MAX_ASKS) return null;
   const ask = {
@@ -415,6 +418,7 @@ export function machUsageCounts(G, townId = null) {
   let total = 0;
   let nextAt = null;
   for (const ld of G?.loads || []) {
+    if (ld.type === 'tram' && ld.train && !ld.train.auto && ld.train.modelId && (!townId || ld.town === townId)) byModel[ld.train.modelId] = (byModel[ld.train.modelId] || 0) + 1; // 1.29.0
     if (ld.type !== 'factory') continue;
     if (townId && ld.town !== townId) continue;
     total += 1;
@@ -457,6 +461,7 @@ export function pickMachForTown(G, townId) {
   }
   let best = null;
   for (const mod of m?.models || []) {
+    if (mod.kind === 'train') continue;
     const r = evalModelForTown(mod, fNet, era);
     if (!r.ok) continue;
     if (!best || r.cost15y < best.cost15y) best = { kind: 'autoModel', model: mod, d: mod.d, fNet, ev: r.ev, cost15y: r.cost15y, auto: false };
@@ -491,7 +496,7 @@ export function setStandardModel(G, modelId) {
     m.standard = null;
     return { ok: true, standard: null };
   }
-  if (!m.models.some((x) => x.id === modelId)) return { ok: false, why: 'その型番は見つからない' };
+  if (!m.models.some((x) => x.id === modelId && x.kind !== 'train')) return { ok: false, why: 'その型番は見つからない' };
   m.standard = modelId;
   return { ok: true, standard: modelId };
 }
@@ -659,6 +664,7 @@ export function deliverMach(G, askId, rawD) {
   const idx = m.asks.findIndex((a) => a.id === askId);
   if (idx < 0) return { ok: false, why: 'この相談はもう終わっている' };
   const ask = m.asks[idx];
+  if (askKind(ask) !== 'motor') return { ok: false, why: '電鉄の相談は電車の制御装置で答える' };
   const fNet = townMachHz(G, ask.town);
   const era = G.era || MACH_MIN_ERA;
   const ev = evaluateMach(rawD, fNet, era);
