@@ -429,8 +429,23 @@ function mount3dPanel({ box, partsEl, newEl, getDesign, getRpm, getColor, isAliv
   };
 }
 
+// 1.29.0 電車の制御装置の型番の表（設備費・電気代/日は 1 編成。元が取れる日数は抵抗制御と比べる）
+export function trainModelsTableHtml(grid, { interactive = false } = {}) {
+  const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'train');
+  if (!ms.length) return '<p class="small">まだありません（設計画面の「型番として残す」で残せます。工場の型番と合わせて 20 個まで）。</p>';
+  const usage = Gm.machUsageCounts(grid);
+  const base = Gm.evaluateTrain(Gm.TRAIN_STD_DESIGN);
+  const rows = [...ms].reverse().map((x) => {
+    const ev = Gm.evaluateTrain(x.d);
+    const pay = !ev.pass ? '—' : ev.id === base.id ? '基準' : ev.yenDay < base.yenDay ? `${Math.ceil((ev.cost - base.cost) / (base.yenDay - ev.yenDay))} 日` : '—';
+    return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-tcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.yenDay)}</td><td class="num">×${ev.avg.toFixed(2)}</td><td class="num">${pay}</td></tr>`;
+  }).join('');
+  return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>設備費</th><th>電気代/日</th><th>電力</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note">1 編成あたり（抵抗制御で 1 日 ${Gm.TRAIN_BASE_KWH.toLocaleString('ja-JP')} kWh・${Gm.LOADS.tram.rate} 円/kWh。ゲームの値）。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い型番を選ぶ。</p>`;
+}
+
 function renderModelsTableHtml(grid, { fNet = 50, townId = null, reverse = false, interactiveLoad = false, showStandardCol = true } = {}) {
-  const raw = grid?.mach?.models || [];
+  const raw = (grid?.mach?.models || []).filter((x) => x.kind !== 'train'); // 1.29.0 電車の型番は別の表
   const models = reverse ? [...raw].reverse() : [...raw];
   const usage = Gm.machUsageCounts(grid);
   const stdId = grid?.mach?.standard || null;
@@ -510,6 +525,7 @@ function motorSpecForFactory(ld, fNet, h, tauLBase = MOTOR_BASE.tauBase) {
 }
 
 let activeSheet = null;
+export const isActiveSheet = (st) => activeSheet === st;
 
 export function closeMotorSheet() {
   if (!activeSheet) return;
@@ -1064,7 +1080,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
 
 // ---- 1.18.0 工場の相談一覧・設計画面（版②） ----
 
-function attachOverlay(ov, onClose = null) {
+export function attachOverlay(ov, onClose = null) {
   document.body.append(ov);
   const state = { raf: 0, ov, onClose, onVis: null, onKey: null };
   state.onKey = (e) => {
@@ -1091,8 +1107,15 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
     ? asks
         .map((a) => {
           const tname = Gm.nodeOf(grid, a.town)?.name || a.town;
-          const hz = Gm.townMachHz(grid, a.town);
           const leftD = Math.max(1, Math.ceil((a.until - grid.t) / 24));
+          if (a.kind === 'train') {
+            return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}の電鉄（直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(Gm.TRAIN_TRIGGERS[a.trigger] || Gm.TRAIN_TRIGGERS.app)}：新しい電車の制御装置を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+          }
+          const hz = Gm.townMachHz(grid, a.town);
           const trig = Gm.MACH_TRIGGERS[a.trigger] || Gm.MACH_TRIGGERS.app;
           return `<div class="gc-card gc-askrow">
             <p class="spread"><b>${esc(tname)}の工場（${hz} Hz）</b><small>あと ${leftD} 日</small></p>
@@ -1101,12 +1124,12 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
           </div>`;
         })
         .join('')
-    : '<p class="small">いま届いている工場の相談はありません。</p>';
+    : '<p class="small">いま届いている工場・電鉄の相談はありません。</p>';
 
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>工場の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
+      <div class="gm-title"><b>工場・電鉄の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
     </header>
     <div class="gm-body gc-body">
       ${asks.length ? `<p><button type="button" class="btn gwide" data-gcjumpmodels>型番の一覧（${models.length}／${Gm.MACH_MAX_MODELS}）</button></p>` : ''}
@@ -1114,6 +1137,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       ${askRows}
       <h3 class="gc-h" data-gc="modelsHead">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
       <div data-gc="modelsWrap"></div>
+      ${models.some((x) => x.kind === 'train') ? `<h3 class="gc-h">電車の制御装置の型番</h3>${trainModelsTableHtml(grid)}` : ''}
     </div>
   </div>`;
 
@@ -1479,7 +1503,7 @@ export function openConsultSheet({
     const startHints = {
       dol: '安いが始動電流が大きい（定格の約 6 倍）。夜は弁で絞る',
       yd: '始動の間だけ Y 結線（線電流・トルクが 1/3）。夜は弁で絞る',
-      inv: '周波数を上げながら始動（電流が小さい）。夜は回転数を下げて流量を半分に。1974 年〜（高度成長）',
+      inv: `周波数を上げながら始動（電流が小さい）。夜は回転数を下げて流量を半分に。1974 年〜（高度成長）。${Gm.INV_HARMONIC}`, // 1.29.0 高調波の 1 行
     };
     const condHints = {
       cu: '銅：r₂′ が小さい → すべりと二次銅損が小さく効率がよい。始動電流は大きめ。高い',

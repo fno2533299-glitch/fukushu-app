@@ -18,6 +18,7 @@ import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetO
 import { ctrlDurK } from './gridctrl.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
+import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen } from './gridtrain.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -1180,6 +1181,15 @@ export function acceptApp(G, appId) {
     const ask = maybeAskOnFactory(G, ld);
     if (ask) initFactoryMachLife(G, ld, { existing: false });
     else installOnNewFactory(G, ld);
+  }
+  // 1.29.0 電鉄（高度成長から）：50% で電車の制御装置の相談。来なければ残した型番のいちばん安いもの（なければ抵抗制御）
+  if (app.type === 'tram' && trainOpen(G)) {
+    const ask = maybeAskOnTram(G, ld);
+    if (ask) initTramLife(G, ld, { existing: false });
+    else {
+      const pick = pickTrainForTown(G);
+      applyTramTrain(G, ld, { modelId: pick.model?.id || null, d: pick.d, auto: pick.auto });
+    }
   }
   return ld;
 }

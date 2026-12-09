@@ -17,6 +17,7 @@ import { acComponent, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, in
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
 import { runChgDaily, updateAutoGamma } from './gridecon.js';
 import { drDayLog, factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
+import { replaceExpiredTrains } from './gridtrain.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -624,6 +625,7 @@ export function daily(G, lc) {
   }
   // 1.19.0 寿命を迎えた工場の電動機を入れ替える
   replaceExpiredMachs(G);
+  replaceExpiredTrains(G); // 1.29.0
   // 年の変わり目：スコアを残す
   if (day > 0 && day % YEAR_DAYS === 0) closeYear(G);
   G.dayMark = { idx: G.yr.idx, profit: G.yr.profit };

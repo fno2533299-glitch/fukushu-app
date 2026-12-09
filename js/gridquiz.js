@@ -52,8 +52,9 @@ export async function openConsultListFromGrid(focusModels = false) {
 }
 
 export async function openConsultFromGrid(askId) {
-  const M = await import('./gridmach.js');
   const g = G();
+  if ((g?.mach?.asks || []).find((a) => a.id === askId)?.kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
+  const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
     askId,
@@ -82,6 +83,35 @@ export async function openConsultFromGrid(askId) {
         await save();
         live();
       }
+      return r;
+    },
+  });
+}
+
+// 1.29.0 電鉄の相談（新しい電車の制御装置）
+export async function openTrainConsultFromGrid(askId) {
+  const T = await import('./gridtrainui.js');
+  const g = G();
+  T.openTrainConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(Gm.TRAIN_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveTrainModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverTrain(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の電鉄に ${r.id} を納めた（相談料 +${yenShort(r.fee)}・電力 −${r.cut}%）`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverTrainAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の電鉄はおまかせ（抵抗制御・見返りなし）で済ませた`);
       return r;
     },
   });

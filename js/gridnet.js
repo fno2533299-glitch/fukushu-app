@@ -11,6 +11,7 @@ import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridc
 import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
+import { tramLoadFactor } from './gridtrain.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -223,6 +224,7 @@ export function loadKw(G, ld, t, raw = false) {
   if (evOn(G, 'cold', t)) k *= 1.15;
   const dr = evOn(G, 'drought', t);
   if (dr?.eased) k *= 0.9;
+  if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   return ld.kw * k;
 }
 // ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。

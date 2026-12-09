@@ -209,6 +209,7 @@ export function townSceneState(g, townId) {
   const tramDown = (g.tramDown?.[townId] || 0) > t;
   const tramRate = !hasTram ? 0 : black || tramDown ? 0 : st?.tramR != null ? st.tramR : convActiveKw > 0 ? Math.min(1, convActiveKw / Math.max(1e-6, demandBy.tram.nowKw || 1)) : 0;
   const tramRunning = hasTram && !tramDown && tramRate >= 0.5 && (demandBy.tram.shape || 0) > 0;
+  const tramChop = hasTram && (g.loads || []).some((l) => l.town === townId && l.type === 'tram' && l.train && !l.train.auto && l.train.ctrl !== 'res'); // 1.29.0 チョッパの電車は銀の車体に帯
   const hasCool = !!demandBy.cool;
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
@@ -273,6 +274,7 @@ export function townSceneState(g, townId) {
     tramDown,
     tramRate,
     tramRunning,
+    tramChop,
     hasCool,
     coolRunning,
     hasAsk,
@@ -357,7 +359,9 @@ export function townObjectInfo(g, townId, key) {
           : tr && tr.nowKw > st.convActiveKw + 1e-6
             ? `変換所の容量（${kw(st.convActiveKw)}）が足りない。`
             : '';
-      text = `電鉄の需要（いま ${kw(tr?.nowKw || 0)}／契約 ${kw(tr?.maxKw || 0)}、直流 600 V）。朝 6〜8 時と夕方 16〜19 時に山があり、深夜 0〜4 時は運休。交流を直流 600 V に変える電鉄用の変換所が要る。${note}`;
+      const trs = (g.loads || []).filter((l) => l.town === townId && l.type === 'tram' && l.train && !l.train.auto);
+      const chopNote = trs.length ? `電車の制御装置：${[...new Set(trs.map((l) => l.train.modelId))].join('・')}（${trs.length} か所。チョッパの電車は銀の車体に赤い帯）。` : '';
+      text = `電鉄の需要（いま ${kw(tr?.nowKw || 0)}／契約 ${kw(tr?.maxKw || 0)}、直流 600 V）。朝 6〜8 時と夕方 16〜19 時に山があり、深夜 0〜4 時は運休。交流を直流 600 V に変える電鉄用の変換所が要る。${chopNote}${note}`;
       break;
     }
     case 'decor': {
@@ -395,7 +399,7 @@ export function skyColors(nightLvl, weather) {
 }
 
 // 1.10.4 電鉄（架線・電車・線路）。hasTram が真のときだけ描く
-export function tramSvg({ running = false, night = false } = {}) {
+export function tramSvg({ running = false, night = false, chop = false } = {}) {
   const wins = [22, 48, 74, 100]
     .map((x) => `<rect x="${x}" y="302" width="20" height="12" rx="1.5" data-tramwin fill="${running ? '#ffd36b' : '#25304d'}"/>`)
     .join('');
@@ -404,8 +408,8 @@ export function tramSvg({ running = false, night = false } = {}) {
     <g data-tramcar class="${running ? 'ttram-run' : ''}" style="${running ? '' : 'transform:translateX(360px)'}">
       <path d="M70 296 L92 263" stroke="#2a2f3a" stroke-width="2.5"/>
       <circle cx="92" cy="263" r="4.5" fill="#bfe3ff" class="tspark" data-tramspark style="display:${running ? '' : 'none'}"/>
-      <rect x="12" y="296" width="126" height="34" rx="7" fill="#2f7a5f"/>
-      <rect x="12" y="320" width="126" height="10" fill="#235c48"/>
+      <rect x="12" y="296" width="126" height="34" rx="7" fill="${chop ? '#c9ced6' : '#2f7a5f'}"/>
+      <rect x="12" y="320" width="126" height="10" fill="${chop ? '#d0453a' : '#235c48'}"/>
       ${wins}
       <circle cx="38" cy="334" r="6" fill="#222"/><circle cx="112" cy="334" r="6" fill="#222"/>
     </g>
@@ -668,7 +672,7 @@ export function townSvgHtml(st) {
   }
 
   // 1.10.4 電鉄（架線と路面電車）
-  if (st.hasTram) s += tramSvg({ running: st.tramRunning, night: N });
+  if (st.hasTram) s += tramSvg({ running: st.tramRunning, night: N, chop: st.tramChop });
 
   // 天気の層（大雪・台風）
   s += `<g data-snow style="display:${snow ? '' : 'none'}" pointer-events="none">${Array.from(

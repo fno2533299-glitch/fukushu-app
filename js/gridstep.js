@@ -18,6 +18,7 @@ import { deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_R
 import { ctrlFinish, ctrlHour, ctrlReach } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
+import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
@@ -412,6 +413,7 @@ export function step(G, lc) {
     }
   }
   if (sol.dr?.size || drDisc.size) recordDrHour(G, t, sol.dr, drDisc);
+  if (sol.tramWhy?.size) trackConvCap(G, t, sol.tramWhy); // 1.29.0 変換所の容量不足が続いた町に電鉄の相談
   for (const n of Object.keys(G.rep)) G.rep[n] = Math.min(1, G.rep[n] + investK(G, n, INVEST_REP) / (24 * MONTH_DAYS)); // 1.8.2 町への投資で速く戻る
   // 1.10.0 使用制限で減らした量（kWh。ふだんの需要との差の合計。A は昼に減らして夜に足すので1日でほぼ 0）と移した量（A の昼に減らした分）
   if (restrictOn(G)) {

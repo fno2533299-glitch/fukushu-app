@@ -10,4 +10,5 @@ export * from './gridbuild.js';
 export * from './gridctrl.js';
 export * from './gridecon.js';
 export * from './gridconsult.js';
+export * from './gridtrain.js'; // 1.29.0 電鉄の相談
 export * from './gridtech.js';
