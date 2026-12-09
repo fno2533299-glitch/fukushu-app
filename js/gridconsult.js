@@ -327,6 +327,7 @@ export function ensureMach(G) {
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
   if (typeof G.mach.standard !== 'string') G.mach.standard = null;
   if (!G.mach.trainByTown || typeof G.mach.trainByTown !== 'object') G.mach.trainByTown = {};
+  if (!G.mach.lightByTown || typeof G.mach.lightByTown !== 'object') G.mach.lightByTown = {}; // 1.32.0 照明を納めた数
   return G.mach;
 }
 
@@ -339,14 +340,14 @@ export function townMachHz(G, townId) {
 }
 
 // 1.29.0 相談の種類：'motor'（工場の電動機）・'train'（電鉄の電車の制御装置）。古い相談は kind なし＝motor
-export const askKind = (a) => (a?.kind === 'train' ? 'train' : 'motor');
+export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : 'motor'); // 1.32.0 'light'（商店街の売り場の照明）
 export function askForTown(G, townId, kind = 'motor') {
   return (G?.mach?.asks || []).find((a) => a.town === townId && askKind(a) === kind) || null;
 }
 
 // その町の申し込みの届きやすさ倍率（納めた数で 3 件まで ×1.1）
 export function machAppK(G, townId) {
-  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0)); // 1.29.0 電鉄に納めた数も
+  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0)); // 1.29.0 電鉄・1.32.0 照明に納めた数も
   return Math.pow(MACH_APP_K, n);
 }
 
@@ -419,6 +420,7 @@ export function machUsageCounts(G, townId = null) {
   let nextAt = null;
   for (const ld of G?.loads || []) {
     if (ld.type === 'tram' && ld.train && !ld.train.auto && ld.train.modelId && (!townId || ld.town === townId)) byModel[ld.train.modelId] = (byModel[ld.train.modelId] || 0) + 1; // 1.29.0
+    if (ld.type === 'lamp' && ld.light && !ld.light.auto && ld.light.modelId && (!townId || ld.town === townId)) byModel[ld.light.modelId] = (byModel[ld.light.modelId] || 0) + 1; // 1.32.0
     if (ld.type !== 'factory') continue;
     if (townId && ld.town !== townId) continue;
     total += 1;
@@ -461,7 +463,7 @@ export function pickMachForTown(G, townId) {
   }
   let best = null;
   for (const mod of m?.models || []) {
-    if (mod.kind === 'train') continue;
+    if (mod.kind) continue; // 1.29.0 電車・1.32.0 照明の型番は工場に入れない
     const r = evalModelForTown(mod, fNet, era);
     if (!r.ok) continue;
     if (!best || r.cost15y < best.cost15y) best = { kind: 'autoModel', model: mod, d: mod.d, fNet, ev: r.ev, cost15y: r.cost15y, auto: false };
@@ -496,7 +498,7 @@ export function setStandardModel(G, modelId) {
     m.standard = null;
     return { ok: true, standard: null };
   }
-  if (!m.models.some((x) => x.id === modelId && x.kind !== 'train')) return { ok: false, why: 'その型番は見つからない' };
+  if (!m.models.some((x) => x.id === modelId && !x.kind)) return { ok: false, why: 'その型番は見つからない' };
   m.standard = modelId;
   return { ok: true, standard: modelId };
 }
@@ -664,7 +666,7 @@ export function deliverMach(G, askId, rawD) {
   const idx = m.asks.findIndex((a) => a.id === askId);
   if (idx < 0) return { ok: false, why: 'この相談はもう終わっている' };
   const ask = m.asks[idx];
-  if (askKind(ask) !== 'motor') return { ok: false, why: '電鉄の相談は電車の制御装置で答える' };
+  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : '電鉄の相談は電車の制御装置で答える' };
   const fNet = townMachHz(G, ask.town);
   const era = G.era || MACH_MIN_ERA;
   const ev = evaluateMach(rawD, fNet, era);

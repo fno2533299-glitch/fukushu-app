@@ -662,7 +662,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     rd: { lv: {}, doing: [], done: 0, last: {}, lastTech: {} }, // 1.25.0 研究開発（配列）
     lamHist: [], edDays: 0, // 1.15.2 直近24時間の λ 履歴・M32 判定用
     ucPlan: null, ucBest: null, cdtFiveDays: 0, // 1.15.3 起動停止計画の腕試し・M33 判定用
-    mach: { asks: [], models: [], done: 0, byTown: {}, trainByTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
+    mach: { asks: [], models: [], done: 0, byTown: {}, trainByTown: {}, lightByTown: {}, expired: [], standard: null }, // 1.18.0〜1.19.0 工場の相談と型番
     dr: { towns: {}, stat: {}, log: [] }, // 1.28.0 需給調整契約
     loads: [{ id: 'L1', town: home, type: 'lamp', kw: 20, cap: false }],
     apps: [], appRule121: true, rep: {}, black: {}, tramDown: {}, tramStep: 0, tramDone: [], // 1.10.4 架線事故停止・史実の電鉄順
@@ -747,6 +747,7 @@ export function upgrade(G, lc = null) {
   if (!Array.isArray(G.mach.expired)) G.mach.expired = [];
   if (typeof G.mach.standard !== 'string') G.mach.standard = null;
   if (!G.mach.trainByTown || typeof G.mach.trainByTown !== 'object') G.mach.trainByTown = {}; // 1.29.0 電鉄に納めた数
+  if (!G.mach.lightByTown || typeof G.mach.lightByTown !== 'object') G.mach.lightByTown = {}; // 1.32.0 照明を納めた数
   // 1.28.0 需給調整契約（古い保存データは契約なしで始める）
   if (!G.dr || typeof G.dr !== 'object') G.dr = {};
   if (!G.dr.towns || typeof G.dr.towns !== 'object') G.dr.towns = {};

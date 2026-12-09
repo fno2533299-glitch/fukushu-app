@@ -19,6 +19,7 @@ import { ctrlDurK } from './gridctrl.js';
 import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen, tramVolt } from './gridtrain.js';
+import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -1191,6 +1192,15 @@ export function acceptApp(G, appId) {
       applyTramTrain(G, ld, { modelId: pick.model?.id || null, d: pick.d, auto: pick.auto });
     }
   }
+  // 1.32.0 電灯（戦後復興から）：30% で商店街から売り場の照明の相談。来なければ残した型番のいちばん安いもの（なければ今の白熱電球）
+  if (app.type === 'lamp' && lightOpen(G)) {
+    const ask = maybeAskOnLamp(G, ld);
+    if (ask) initLampLife(G, ld, { existing: false });
+    else {
+      const pick = pickLightForTown(G);
+      applyLampLight(G, ld, { modelId: pick.model?.id || null, d: pick.d, auto: pick.auto });
+    }
+  }
   return ld;
 }
 
@@ -1502,15 +1512,16 @@ function litAvgKw(G, m) {
   }
   return n ? sum / n : 0;
 }
-function bustleWith(G, id, kwMap, avg) {
+function bustleWith(G, id, kwMap, avg, lit = null) {
   const ratio = avg > 0 ? (kwMap.get(id) || 0) / avg : 0;
   const dem = bustleDemPts(ratio);
   const rep = bustleRepPts(G?.rep?.[id] ?? 1);
   const decor = Math.min(BUSTLE_DECOR_MAX, decorsOf(G, id).reduce((a, d) => a + decorPts(d.kind), 0));
   const inv = Math.min(INVEST_MAX, investLevel(G, id));
-  const pts = dem + rep + decor + inv;
+  const light = (lit || lightTowns(G)).has(id) ? 1 : 0; // 1.32.0 照明の相談で納めた型番がその町の電灯に入っている
+  const pts = dem + rep + decor + inv + light;
   const stage = bustleStageOf(pts);
-  return { pts, stage, dem, rep, decor, inv, ratio, rateUp: BUSTLE_RATE[stage] };
+  return { pts, stage, dem, rep, decor, inv, light, ratio, rateUp: BUSTLE_RATE[stage] };
 }
 export function bustleOf(G, id) {
   const m = townKwMap(G);
@@ -1521,7 +1532,8 @@ export function bustleAll(G) {
   const m = townKwMap(G);
   const avg = litAvgKw(G, m);
   const out = new Map();
-  for (const id of new Set([...m.keys(), ...Object.keys(G?.decor || {})])) out.set(id, bustleWith(G, id, m, avg));
+  const lit = lightTowns(G);
+  for (const id of new Set([...m.keys(), ...Object.keys(G?.decor || {})])) out.set(id, bustleWith(G, id, m, avg, lit));
   return out;
 }
 export const bustleRateK = (b) => 1 + (b?.rateUp || 0);

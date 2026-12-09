@@ -12,6 +12,7 @@ import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLe
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
+import { lampLoadFactor } from './gridlight.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -225,6 +226,7 @@ export function loadKw(G, ld, t, raw = false) {
   const dr = evOn(G, 'drought', t);
   if (dr?.eased) k *= 0.9;
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
+  if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (G.townEv?.length) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
   return ld.kw * k;
 }

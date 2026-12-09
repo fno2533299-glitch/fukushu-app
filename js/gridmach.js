@@ -444,8 +444,22 @@ export function trainModelsTableHtml(grid, { interactive = false } = {}) {
     <p class="gm-note">1 編成あたり（抵抗制御で 1 日 ${Gm.TRAIN_BASE_KWH.toLocaleString('ja-JP')} kWh・${Gm.LOADS.tram.rate} 円/kWh。ゲームの値）。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い型番を選ぶ。</p>`;
 }
 
+// 1.32.0 売り場の照明の型番の表（元が取れる年数は今の売り場＝白熱・直接・暗い・年 1 回と比べる）
+export function lightModelsTableHtml(grid, { interactive = false } = {}) {
+  const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'light');
+  if (!ms.length) return '<p class="small">まだありません（設計画面の「型番として残す」で残せます。工場・電鉄の型番と合わせて 20 個まで）。</p>';
+  const usage = Gm.machUsageCounts(grid);
+  const rows = [...ms].reverse().map((x) => {
+    const ev = Gm.evaluateLight(x.d);
+    const py = ev.pass ? Gm.lightPayYears(ev) : null;
+    return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-lcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${ev.N} 灯</td><td class="num">${ev.kW.toFixed(2)} kW</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.yenYear)}</td><td class="num">×${ev.k.toFixed(3)}</td><td class="num">${py == null ? '—' : `${py.toFixed(1)} 年`}</td></tr>`;
+  }).join('');
+  return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>灯数</th><th>電力</th><th>設備費</th><th>電気代/年</th><th>町の電灯</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note">売り場 1 つ（${Gm.LIGHT_ROOM.X} m × ${Gm.LIGHT_ROOM.Y} m・1 日 5 時間点灯・${Gm.LOADS.lamp.rate} 円/kWh。ゲームの値）。元が取れる年数は今の売り場（白熱・直接形・暗い・年 1 回 ${Gm.LIGHT_BASE_KW.toFixed(2)} kW）と比べる。寿命は実際 8〜10 年（未確認）、ゲームでは工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い ○ の型番を選ぶ。</p>`;
+}
+
 function renderModelsTableHtml(grid, { fNet = 50, townId = null, reverse = false, interactiveLoad = false, showStandardCol = true } = {}) {
-  const raw = (grid?.mach?.models || []).filter((x) => x.kind !== 'train'); // 1.29.0 電車の型番は別の表
+  const raw = (grid?.mach?.models || []).filter((x) => !x.kind); // 1.29.0 電車・1.32.0 照明の型番は別の表
   const models = reverse ? [...raw].reverse() : [...raw];
   const usage = Gm.machUsageCounts(grid);
   const stdId = grid?.mach?.standard || null;
@@ -1108,6 +1122,13 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
         .map((a) => {
           const tname = Gm.nodeOf(grid, a.town)?.name || a.town;
           const leftD = Math.max(1, Math.ceil((a.until - grid.t) / 24));
+          if (a.kind === 'light') {
+            return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}の商店街（売り場の照明）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(Gm.LIGHT_TRIGGERS[a.trigger] || Gm.LIGHT_TRIGGERS.app)}：光源・器具・内装・掃除を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+          }
           if (a.kind === 'train') {
             return `<div class="gc-card gc-askrow">
             <p class="spread"><b>${esc(tname)}の電鉄（直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V）</b><small>あと ${leftD} 日</small></p>
@@ -1124,12 +1145,12 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
           </div>`;
         })
         .join('')
-    : '<p class="small">いま届いている工場・電鉄の相談はありません。</p>';
+    : '<p class="small">いま届いている工場・電鉄・商店街の相談はありません。</p>';
 
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>工場・電鉄の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
+      <div class="gm-title"><b>工場・電鉄・商店街の相談と型番</b><small>同時 ${asks.length}／${Gm.MACH_MAX_ASKS}件 ・ 納品済み ${grid?.mach?.done || 0}回</small></div>
     </header>
     <div class="gm-body gc-body">
       ${asks.length ? `<p><button type="button" class="btn gwide" data-gcjumpmodels>型番の一覧（${models.length}／${Gm.MACH_MAX_MODELS}）</button></p>` : ''}
@@ -1138,6 +1159,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       <h3 class="gc-h" data-gc="modelsHead">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
       <div data-gc="modelsWrap"></div>
       ${models.some((x) => x.kind === 'train') ? `<h3 class="gc-h">電車の制御装置の型番</h3>${trainModelsTableHtml(grid)}` : ''}
+      ${models.some((x) => x.kind === 'light') ? `<h3 class="gc-h">売り場の照明の型番</h3>${lightModelsTableHtml(grid)}` : ''}
     </div>
   </div>`;
 

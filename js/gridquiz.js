@@ -53,7 +53,9 @@ export async function openConsultListFromGrid(focusModels = false) {
 
 export async function openConsultFromGrid(askId) {
   const g = G();
-  if ((g?.mach?.asks || []).find((a) => a.id === askId)?.kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
+  const kind = (g?.mach?.asks || []).find((a) => a.id === askId)?.kind;
+  if (kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
+  if (kind === 'light') return openLightConsultFromGrid(askId); // 1.32.0
   const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
@@ -112,6 +114,35 @@ export async function openTrainConsultFromGrid(askId) {
       const r = Gm.deliverTrainAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の電鉄はおまかせ（抵抗制御・見返りなし）で済ませた`);
+      return r;
+    },
+  });
+}
+
+// 1.32.0 照明の相談（商店街の売り場の照明。光束法）
+export async function openLightConsultFromGrid(askId) {
+  const T = await import('./gridlightui.js');
+  const g = G();
+  T.openLightConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(Gm.LIGHT_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveLightModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverLight(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の商店街に ${r.id} を納めた（相談料 +${yenShort(r.fee)}・電灯 ${r.cut >= 0 ? '−' : '+'}${Math.abs(r.cut)}%）`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverLightAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の商店街はおまかせ（今の白熱電球のまま・見返りなし）で済ませた`);
       return r;
     },
   });

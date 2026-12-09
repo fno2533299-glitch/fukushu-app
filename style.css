@@ -1441,6 +1441,9 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 @keyframes tbox { 0% { transform: translateX(0); opacity: 0; } 12% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateX(28px); opacity: 0; } }
 .gtownsvg .tlit .twin, .gtownsvg .tlit .tbulb { fill: #ffd36b; }
 .gtownsvg .tdark .twin, .gtownsvg .tdark .tbulb { fill: #25304d; }
+/* 1.32.0 売り場の照明：蛍光灯は白、水銀灯は青白（白熱は今の橙） */
+.gtownsvg .tlit.tl-fl .twin, .gtownsvg .tlit.tl-fl .tbulb { fill: #f3f8ff; }
+.gtownsvg .tlit.tl-hg .twin, .gtownsvg .tlit.tl-hg .tbulb { fill: #cfe4ff; }
 .gtownsvg .tlit .troom { fill: #4a3f28; }
 .gtownsvg .tdark .troom { fill: #1b2235; }
 .gtownsvg .tlit .thalo { opacity: .88; transition: opacity .4s; }
@@ -2218,3 +2221,12 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 /* 1.27.0 川の水 */
 .gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
 .gtownsvg .trainl { animation: train 1.1s linear infinite; }
+
+/* 1.32.0 照明の相談：光の線は少しずつ流れる・台の照度・式の行 */
+.glight .glray { stroke-dasharray: 5 4; animation: glray 1.6s linear infinite; }
+.glight .glrefl { stroke-dasharray: 3 4; }
+@keyframes glray { to { stroke-dashoffset: -9; } }
+.glight .gllux { font-size: 13px; font-weight: 700; fill: #fff; font-variant-numeric: tabular-nums; }
+.glight .gc-formula { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .glight .glray { animation: none; } }
+.glight .glmut { fill: #cfd4de; font-size: 10px; }
