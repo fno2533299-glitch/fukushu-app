@@ -220,6 +220,7 @@ export function townSceneState(g, townId) {
   const hasCool = !!demandBy.cool;
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
+  const shopLight = Gm.townLightSrc(g, townId); // 1.32.0 蛍光灯・水銀灯の型番が入った町は、夜の店先の灯りを白・青白に
   const crowd = crowdOf({
     stage: hasLoad ? bustle.stage : 1,
     h,
@@ -249,6 +250,7 @@ export function townSceneState(g, townId) {
     decors.map((d) => d.kind).join(','),
     ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
     hasAsk ? 'ask' : '',
+    shopLight || '',
     `b${hasLoad ? bustle.stage : 1}`,
     tev ? tev.key : '',
   ].join('|');
@@ -298,6 +300,7 @@ export function townSceneState(g, townId) {
     hasCool,
     coolRunning,
     hasAsk,
+    shopLight,
     ctrl,
     bustle,
     tev,
@@ -423,6 +426,14 @@ export function decorTownSvg(st) {
 }
 
 // 1.4 物を押したときの説明（ゲームの値を入れる）
+// 1.32.0 売り場の照明の型番（電灯・商店の説明に 1 行）
+function lightNote(g, townId) {
+  const ls = (g.loads || []).filter((l) => l.town === townId && l.type === 'lamp' && l.light && !l.light.auto);
+  if (!ls.length) return '';
+  const ids = [...new Set(ls.map((l) => l.light.modelId))];
+  const src = Gm.townLightSrc(g, townId);
+  return `売り場の照明：${ids.join('・')}（${ls.length} か所${src === 'fl' ? '。夜の店先が蛍光灯の白い灯りになる' : src === 'hg' ? '。夜の店先が水銀灯の青白い灯りになる' : ''}）。`;
+}
 export function townObjectInfo(g, townId, key, sub = null) {
   const st = townSceneState(g, townId);
   const base = TOWN_OBJECTS[key];
@@ -465,7 +476,7 @@ export function townObjectInfo(g, townId, key, sub = null) {
       text = '柱上変圧器の低圧側の 1 線を地面につなぐ（B種接地）。高圧と低圧の線が混触しても、家側の電圧が上がりすぎないようにする。';
       break;
     case 'lamp':
-      text = `電灯の需要（いま ${kw(st.demandBy.lamp?.nowKw || 0)}／契約 ${kw(st.demandBy.lamp?.maxKw || 0)}）。夕方 18〜22 時が山で、夜の町の明るさは届いている電気の量そのもの。`;
+      text = `電灯の需要（いま ${kw(st.demandBy.lamp?.nowKw || 0)}／契約 ${kw(st.demandBy.lamp?.maxKw || 0)}）。夕方 18〜22 時が山で、夜の町の明るさは届いている電気の量そのもの。${lightNote(g, townId)}`;
       break;
     case 'home':
       text = `住宅の需要（いま ${kw(st.demandBy.home?.nowKw || 0)}／契約 ${kw(st.demandBy.home?.maxKw || 0)}）。朝と夕方〜夜に山がある。一軒ごとの電球や家電が町全体で大きな負荷になる。`;
@@ -474,7 +485,7 @@ export function townObjectInfo(g, townId, key, sub = null) {
       text = `夏の昼の冷房と、テレビなどの家電（いま ${kw(st.demandBy.cool?.nowKw || 0)}／契約 ${kw(st.demandBy.cool?.maxKw || 0)}）。夏の山を押し上げる。`;
       break;
     case 'shop':
-      text = `町の動力（いま ${kw(st.demandBy.shop?.nowKw || 0)}／契約 ${kw(st.demandBy.shop?.maxKw || 0)}）。昼の 10〜15 時に小さなモータで精米機や工作機械を回し、看板の灯りは夜も使う。`;
+      text = `町の動力（いま ${kw(st.demandBy.shop?.nowKw || 0)}／契約 ${kw(st.demandBy.shop?.maxKw || 0)}）。昼の 10〜15 時に小さなモータで精米機や工作機械を回し、看板の灯りは夜も使う。${lightNote(g, townId)}`;
       break;
     case 'factory': {
       const f = st.demandBy.factory;
@@ -772,7 +783,7 @@ export function townSvgHtml(st) {
       </g>`;
     } else if (b.kind === 'shop') {
       const x = b.x;
-      s += `<g data-k="shop" data-bid="${b.id}" class="${cls}" style="--gs:${bs.gs}">
+      s += `<g data-k="shop" data-bid="${b.id}" class="${cls}${st.shopLight ? ` tl-${st.shopLight}` : ''}" style="--gs:${bs.gs}">
         <rect x="${x}" y="212" width="92" height="90" fill="transparent"/>
         <rect x="${x + 2}" y="224" width="88" height="78" fill="${modern ? '#687082' : '#8a765c'}"/>
         <rect x="${x - 1}" y="216" width="94" height="9" fill="${snow ? '#dce7f2' : '#2b2433'}" data-roof/>

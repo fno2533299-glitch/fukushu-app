@@ -357,6 +357,8 @@ export function listPanel(g, lc) {
         if (ask?.at === gg.t && ask?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の工場から相談が届いた`, { label: '相談を見る', onClick: () => openConsultFromGrid(ask.id) });
         const tAsk = a.type === 'tram' ? Gm.trainAskForTown(gg, a.town) : null; // 1.29.0
         if (tAsk?.at === gg.t && tAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の電鉄から相談が届いた（新しい電車の制御装置）`, { label: '相談を見る', onClick: () => openConsultFromGrid(tAsk.id) });
+        const lAsk = a.type === 'lamp' ? Gm.lightAskForTown(gg, a.town) : null; // 1.32.0
+        if (lAsk?.at === gg.t && lAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の商店街から相談が届いた（売り場の照明）`, { label: '相談を見る', onClick: () => openConsultFromGrid(lAsk.id) });
         if (tf) band(`史実：${tf.text}（${J.confText(tf.conf)}）`);
         tutEv('app:accept');
       });

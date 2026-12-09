@@ -99,7 +99,7 @@ export const albumCount = (rec) => ALBUM_IDS.filter((id) => rec.album[id]).lengt
 // era:n 時代 n に到達・acc:kW 受けた需要の合計がその値以上・noBlackYear 停電なしで1年（年の決算で届かなかった量が 0）・
 // line:種類 その線が開通（ac500 は 500 kV 運転）・plant:種類 その発電所が運転開始・conv/fc/hvdc/cable/reactor 変換と連系・
 // ctrl:n 指令所の段が n 以上・micro マイクロ波が開通・ed 経済負荷配分・hydroCo 水火力協調・ucWin 腕試しで勝つ・restrict 使用制限・
-// mach:n 工場か電鉄に n 回納めた・machSpread:5 型番が入っている工場と電鉄が 5 か所以上・tech:n 研究を n 個終えた・
+// mach:n 工場か電鉄（照明も）に n 回納めた・light:1 照明の相談で初めて納めた・machSpread:5 型番が入っている工場と電鉄が 5 か所以上・tech:n 研究を n 個終えた・
 // gov 調速機の設定を変えた・relay 変圧器の保護リレーを付けた・mission:n 史実モードのミッションを n 個達成・rd:1 研究開発が1段終わった・
 // rd:max どれかの項目が最高の段・invest:max どれかの町への投資が最高の段・decor:n 記念の建物を n 個建てた（この系統で）・
 // hz2 50 Hz と 60 Hz の網を1つの系統に持った・island:n n 個目の系統（新しい島・別の地方）・firstLit:n 初めて電気が届いた町の数
@@ -130,6 +130,7 @@ export function milestones(G) {
   if (G.restrictUsed || G.restrict) out.push('restrict');
   const machDone = G.mach?.done || 0;
   for (const n of [1, 10]) if (machDone >= n) out.push(`mach:${n}`);
+  if (Object.values(G.mach?.lightByTown || {}).some((v) => v > 0)) out.push('light:1'); // 1.32.0 照明の相談で初めて納めた
   if ((G.loads || []).filter((ld) => (ld.type === 'factory' && ld.mach && !ld.mach.auto && ld.mach.modelId) || (ld.type === 'tram' && ld.train && !ld.train.auto && ld.train.modelId)).length >= 5) out.push('machSpread:5');
   const techDone = Object.values(G.tech || {}).filter((v) => v && !v.migrated).length;
   for (const n of [1, 10]) if (techDone >= n) out.push(`tech:${n}`);

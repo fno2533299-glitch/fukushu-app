@@ -55,7 +55,7 @@ function investHtml(g) {
 // 1.31.0 賑わいの段の 1 行（材料と結果だけ。選ぶ前のおすすめは出さない）
 export function bustleLine(g, id) {
   const b = Gm.bustleOf(g, id);
-  return `<p class="small gbustle">賑わい 段 ${b.stage}（${b.pts} 点：需要 ${b.dem}・停電の少なさ ${b.rep}・記念の建物 ${b.decor}・投資 ${b.inv}）／料金 +${Math.round(b.rateUp * 100)}%</p>`;
+  return `<p class="small gbustle">賑わい 段 ${b.stage}（${b.pts} 点：需要 ${b.dem}・停電の少なさ ${b.rep}・記念の建物 ${b.decor}・投資 ${b.inv}${b.light || Gm.lightOpen(g) ? `・照明 ${b.light}` : ''}）／料金 +${Math.round(b.rateUp * 100)}%</p>`;
 }
 export function decorRowHtml(g, id) {
   const ds = Gm.decorsOf(g, id);

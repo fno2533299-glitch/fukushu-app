@@ -11,4 +11,5 @@ export * from './gridctrl.js';
 export * from './gridecon.js';
 export * from './gridconsult.js';
 export * from './gridtrain.js'; // 1.29.0 電鉄の相談
+export * from './gridlight.js'; // 1.32.0 照明の相談
 export * from './gridtech.js';

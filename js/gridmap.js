@@ -142,7 +142,7 @@ function townObjectSheet(townId, key, sub = null) {
   if (!info) return;
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
-  const ask = key === 'factory' ? Gm.askForTown(g, townId) : key === 'tram' ? Gm.trainAskForTown(g, townId) : null; // 1.29.0 電鉄の相談
+  const ask = key === 'factory' ? Gm.askForTown(g, townId) : key === 'tram' ? Gm.trainAskForTown(g, townId) : key === 'shop' || key === 'lamp' ? Gm.lightAskForTown(g, townId) : null; // 1.29.0 電鉄・1.32.0 商店街の相談
   const showModels = key === 'factory' && (g.era || 1) >= Gm.MACH_MIN_ERA;
   sheet(
     `<h2>${A.esc(info.title)}</h2>
