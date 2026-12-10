@@ -66,11 +66,83 @@ function renderMath(el) {
 }
 
 function show(html, after) {
+  hideLamp();
   S.view = null;
   app.innerHTML = html;
   renderMath(app);
   window.scrollTo(0, 0);
   after?.();
+}
+
+// 1.38.0 メモのランプ（#app の外・body 直下に置き、問題画面・段階問題の間だけ出す）
+let lampRoot = null;
+let lampCur = null;
+const LAMP_TAB_SVG = `<svg viewBox="0 0 46 24" width="46" height="24" aria-hidden="true">
+  <circle cx="9" cy="6" r="3" fill="#4a1712"/><circle cx="23" cy="6" r="3" fill="#ff4b36"/><circle cx="37" cy="6" r="3" fill="#4a1712"/>
+  <rect x="6" y="12" width="6" height="10" rx="2" fill="#15171a" stroke="#4c5057" stroke-width=".8"/><rect x="6.8" y="17.2" width="4.4" height="4" rx="1" fill="#c6cad1"/>
+  <rect x="20" y="12" width="6" height="10" rx="2" fill="#15171a" stroke="#4c5057" stroke-width=".8"/><rect x="20.8" y="12.8" width="4.4" height="4" rx="1" fill="#c6cad1"/>
+  <rect x="34" y="12" width="6" height="10" rx="2" fill="#15171a" stroke="#4c5057" stroke-width=".8"/><rect x="34.8" y="17.2" width="4.4" height="4" rx="1" fill="#c6cad1"/>
+</svg>`;
+function ensureLampRoot() {
+  if (lampRoot) return lampRoot;
+  lampRoot = document.createElement('div');
+  lampRoot.id = 'lampRoot';
+  lampRoot.className = 'lamp-root';
+  lampRoot.hidden = true;
+  const rows = [0, 1]
+    .map((r) => `<div class="lamp-row">${Array.from({ length: 8 }, (_, c) =>
+      `<button type="button" class="lamp-cell" data-lamp-r="${r}" data-lamp-c="${c}" aria-label="${r === 0 ? '上の列' : '下の列'}の左から ${c + 1} 番目" aria-pressed="false"><span class="lamp-led" aria-hidden="true"></span><span class="lamp-sw" aria-hidden="true"><span class="lamp-lever"></span></span></button>`,
+    ).join('')}</div>`)
+    .join('');
+  lampRoot.innerHTML = `<button type="button" class="lamp-tab" data-lamp-open aria-label="メモのランプを出す">${LAMP_TAB_SVG}</button>
+    <section class="lamp-panel" data-lamp-panel aria-label="メモのランプ" hidden>
+      <div class="lamp-rows">${rows}</div>
+      <div class="lamp-foot"><button type="button" class="lamp-close" data-lamp-close>しまう</button></div>
+    </section>`;
+  document.body.appendChild(lampRoot);
+  lampRoot.querySelector('[data-lamp-open]').addEventListener('click', () => {
+    if (!lampCur) return;
+    lampCur.lampOpen = true;
+    syncLamp(lampCur);
+  });
+  lampRoot.querySelector('[data-lamp-close]').addEventListener('click', () => {
+    if (!lampCur) return;
+    lampCur.lampOpen = false;
+    syncLamp(lampCur);
+  });
+  lampRoot.querySelectorAll('.lamp-cell').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      if (!lampCur) return;
+      const r = Number(btn.dataset.lampR);
+      const c = Number(btn.dataset.lampC);
+      lampCur.lamps[r] ^= 1 << c;
+      syncLamp(lampCur);
+    }),
+  );
+  return lampRoot;
+}
+function hideLamp() {
+  lampCur = null;
+  if (lampRoot) lampRoot.hidden = true;
+  app.style.paddingBottom = '';
+}
+function syncLamp(cur) {
+  if (!cur) return hideLamp();
+  if (!Array.isArray(cur.lamps) || cur.lamps.length < 2) cur.lamps = [0, 0];
+  lampCur = cur;
+  const root = ensureLampRoot();
+  const tab = root.querySelector('[data-lamp-open]');
+  const panel = root.querySelector('[data-lamp-panel]');
+  const open = !!cur.lampOpen;
+  root.hidden = false;
+  tab.hidden = open;
+  panel.hidden = !open;
+  root.querySelectorAll('.lamp-cell').forEach((btn) => {
+    const r = Number(btn.dataset.lampR);
+    const c = Number(btn.dataset.lampC);
+    btn.setAttribute('aria-pressed', String(Boolean((cur.lamps[r] >> c) & 1)));
+  });
+  app.style.paddingBottom = open ? `${panel.offsetHeight + 24}px` : '72px';
 }
 
 function on(sel, ev, fn) {
@@ -1311,7 +1383,7 @@ async function startSession(mode, scope, first = null) {
   if (first) {
     if (L.isNewBasic(first.q, S.states)) S.session.newCount++;
     S.session.asked.push(first.q.questionId);
-    S.session.current = { ...first };
+    S.session.current = { lamps: [0, 0], lampOpen: false, ...first };
     return;
   }
   nextQuestion();
@@ -1346,8 +1418,8 @@ function presentCurrent() {
 function makeCurrent(q, order = L.shuffle(q.choices)) {
   const level = L.assistLevel(q, S.logs);
   const steps = L.stepsFor(q, level);
-  if (!steps.length) return { q, order };
-  return { q, order, level, assist: L.ASSIST_OF_LEVEL[level], steps, stepAnswers: [], stepOrder: L.shuffle(steps[0].choices), stepDone: false, stemOpen: true };
+  if (!steps.length) return { q, order, lamps: [0, 0], lampOpen: false };
+  return { q, order, level, assist: L.ASSIST_OF_LEVEL[level], steps, stepAnswers: [], stepOrder: L.shuffle(steps[0].choices), stepDone: false, stemOpen: true, lamps: [0, 0], lampOpen: false };
 }
 
 const CIRCLED = '①②③④⑤⑥';
@@ -1371,6 +1443,7 @@ function stackHtml(cur, n = cur.stepAnswers.length) {
 // 画面を描き直すが、スクロールの位置は残す（小問の正誤を出すとき）。to：描いたあとに見せる要素
 function showStep(html, after, to = null) {
   const y = window.scrollY;
+  hideLamp();
   S.view = null;
   app.innerHTML = html;
   renderMath(app);
@@ -1442,6 +1515,7 @@ function assistScreen(to = 'top') {
     () => {
       bindFigureZoom();
       bindPeek(cur);
+      syncLamp(cur);
       app.querySelector('details.orig').addEventListener('toggle', (e) => (cur.stemOpen = e.currentTarget.open));
       on('[data-schoice]', 'click', (e) => {
         primeAudio();
@@ -1521,6 +1595,7 @@ function questionScreen() {
     () => {
       bindFigureZoom();
       bindPeek(ss.current);
+      syncLamp(ss.current);
       on('[data-choice]', 'click', (e) => {
         primeAudio();
         answer(e.currentTarget.dataset.choice);
