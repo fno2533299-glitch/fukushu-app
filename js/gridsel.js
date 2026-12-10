@@ -13,7 +13,7 @@ import {
 import { act, band, coinFloat, drainAlerts, leaveGrid, mark } from './gridfx.js';
 import { afterMove, at, bboxOf, drawMap, fitView, hazIcon, linePath, openTownView, optIcon, VIEW } from './gridmap.js';
 import { bindOutlook, capDialog, hvdcPanel, hzDialog, linePanel, nodePanel, removeDialog } from './griddetail.js';
-import { incidentScreen, T, tutEv } from './gridquiz.js';
+import { incidentScreen, openPlantFromGrid, T, tutEv } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
@@ -28,6 +28,7 @@ const MI_ICON = {
   rm: '<path d="M5 7h14M9.5 7V5h5v2M7 7l1 13h8l1-13M10.5 10.5v6M13.5 10.5v6"/>',
   inc: '<path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5M12 17v.6"/>',
   ctrl: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M12 9V4M9 4h6M8 13h3M13 13h3M8 16h8"/>', // 1.15.0 給電指令所
+  plant: '<path d="M3 20h18M5 20V10h6v10M11 20v-6h7v6M15 14V4h2.5v10"/><path d="M16 3c0-1.4 1.6-1.4 1.6-2.4"/>', // 1.35.0 発電所を見る
   circ: '<path d="M3 8h12M3 13h12M3 18h7"/><path d="M18 13v8M14 17h8"/>',
   opt: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M12 9v6M9 12h6"/>',
 };
@@ -140,6 +141,11 @@ function menuAct(k) {
   const g = G(), lc = learningNow();
   if (k === 'town' && U.sel?.kind === 'node') return openTownView(U.sel.id);
   if (k === 'ctrl' && U.sel?.kind === 'node') return openSel('ctrl', U.sel.id, true); // 1.15.0
+  if (k === 'plant' && U.sel?.kind === 'node') {
+    // 1.35.0 その地点の火力のうち大きいもの（発電所を見るの中で台を切り替えられる）
+    const p = (g.plants || []).filter((x) => x.site === U.sel.id && Gm.plantViewable(x)).sort((a, b) => b.kw - a.kw)[0];
+    return p ? openPlantFromGrid(p.id) : undefined;
+  }
   if (k === 'detail') {
     U.sel.detail = !U.sel.detail;
     U.sel.branch = null;

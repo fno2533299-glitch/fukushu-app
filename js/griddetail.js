@@ -18,7 +18,7 @@ import {
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
 import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
-import { T } from './gridquiz.js';
+import { openPlantFromGrid, T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
 
@@ -339,7 +339,7 @@ export function nodePanel(g, lc, id) {
       const reg = Gm.flowRegionOf(g, p.site);
       flowLine = `<p class="small">今日の川の水 ${Math.round(fk * 100)}%（${Gm.flowState(fk)}・${Gm.FLOW_REGION_NAME[reg]}${g.flow?.[reg]?.rain ? '・雨' : ''}）${p.type === 'ror' && fk > 1 ? '。流れ込み式は定格までしか出せない' : ''}</p>`;
     }
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><button class="btn small" data-rm="plant:${p.id}">撤去</button></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${inspLine}${dualLine}${wasteLine}</div>`;
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
   const subRows = n.town
@@ -423,6 +423,7 @@ export function nodePanel(g, lc, id) {
     title: `${A.esc(n.name)}${!Gm.townActive(g, n) || !Gm.nodeOpen(g, n) ? ` <span class="tag">${eraName(Gm.isJapan(g) ? Gm.openEra(g, n) : n.era)}から</span>` : ''}`,
     html: h,
     bind: ({ $, onAll }) => {
+      onAll('[data-plantview]', 'click', (e) => openPlantFromGrid(e.currentTarget.dataset.plantview)); // 1.35.0 発電所を見る
       onAll('[data-opentown]', 'click', (e) => {
         const tid = e.currentTarget.dataset.opentown;
         setPanel(null);

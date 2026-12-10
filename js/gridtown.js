@@ -71,6 +71,11 @@ export const TOWN_OBJECTS = {
     name: '記念の建物',
     units: [],
   },
+  // 1.35.0 町の火力発電所（押すと「発電所を見る」）
+  plant: {
+    name: '火力発電所',
+    units: ['generation-U05', 'generation-U06', 'generation-U07', 'denken3-denryoku-U02', 'denken2-denryoku-U02'],
+  },
   // 1.15.0 給電指令所（マイクロ波のアンテナ）
   ctrl: {
     name: '給電指令所',
@@ -195,7 +200,11 @@ export function townSceneState(g, townId) {
   const tevLive = !!tev && Gm.townEvLive(tev, t);
   const decorDark = !hasLoad || black || rate < 0.5;
   const decorState = nightLvl > 0 ? (decorDark ? 'dark' : 'glow') : 'day';
-  const W = townSceneW(decors.length);
+  // 1.35.0 この町に建っている火力（工事中も）。景色には大きい順に 2 つまで描き、残りは「ほか ◯ 台」
+  const tplants = townPlantsOf(g, townId);
+  const plants = tplants.slice(0, PLANT_MAX).map((p) => ({ id: p.id, type: p.type, kw: p.kw, build: p.readyAt > t, run: Gm.plantReady(p, t) && (g.last?.plants?.[p.id] || 0) > 1e-6 }));
+  const plantMore = Math.max(0, tplants.length - PLANT_MAX);
+  const W = townSceneW(decors.length, plants.length);
 
   // 出来事と事故
   const weather = Gm.evOn(g, 'snowstorm', t)
@@ -250,6 +259,7 @@ export function townSceneState(g, townId) {
     hasCool ? 1 : 0,
     buildings.map((b) => b.id).join(','),
     decors.map((d) => d.kind).join(','),
+    plants.map((p) => `${p.id}${p.build ? 'b' : ''}`).join(',') + (plantMore ? `+${plantMore}` : ''),
     ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
     hasAsk ? 'ask' : '',
     shopLight || '',
@@ -310,6 +320,8 @@ export function townSceneState(g, townId) {
     tev,
     tevLive,
     decorState,
+    plants,
+    plantMore,
     crowd,
     W,
     structKey,
@@ -405,7 +417,59 @@ const crowdCls = (c) => `tcrowd${c?.stop ? ' tcstop' : ''}${c?.head ? ' tchead' 
 
 // ---- 1.31.0 記念の建物：手前の通りの並び（建物の並びの右に、記念の建物の分の場所を先に取って景色を広げる）----
 export const DECOR_SLOT = 112, DECOR_X0 = 906, DECOR_SC = 6;
-export const townSceneW = (n) => 900 + (n > 0 ? n * DECOR_SLOT + 18 : 0);
+const decorEnd = (n) => 900 + (n > 0 ? n * DECOR_SLOT + 18 : 0);
+// 1.35.0 町の火力は記念の建物のさらに右（町の端）に 1 台 PLANT_SLOT ずつ場所を足す
+export const PLANT_SLOT = 132, PLANT_MAX = 2;
+export const townSceneW = (n, np = 0) => decorEnd(n) + (np > 0 ? np * PLANT_SLOT + 30 : 0);
+export const plantPlaces = (nDecor, plants) => plants.map((p, i) => ({ ...p, x: decorEnd(nDecor) + i * PLANT_SLOT + PLANT_SLOT / 2 }));
+export const townPlantsOf = (g, townId) => (g.plants || []).filter((p) => p.site === townId && Gm.plantViewable(p)).sort((a, b) => b.kw - a.kw);
+// 町を見るの火力（簡単な絵）：ボイラ建屋とタービン建屋・煙突（大型・重油・LNG は高い）、直流は小さな汽缶室とれんがの煙突。中心 x・地面 y = 300
+function plantTownBody(p) {
+  const x = p.x;
+  const w = (dx, y, n, dy = 0) => Array.from({ length: n }, (_, i) => `<rect class="tpwin" x="${x + dx + (dy ? 0 : i * 9)}" y="${y + (dy ? i * dy : 0)}" width="5" height="7" rx=".6"/>`).join('');
+  if (p.type === 'dcCoal') {
+    let s = `<path d="M${x - 40} 300 L${x - 28} 286 L${x - 16} 300Z" fill="#2b2826"/>`;
+    s += `<rect x="${x - 14}" y="266" width="50" height="34" fill="#9a4a32"/><path d="M${x - 18} 266 L${x + 11} 252 L${x + 40} 266Z" fill="#4a4f5c"/>`;
+    for (let y = 272; y < 300; y += 6) s += `<path d="M${x - 14} ${y}h50" stroke="#7d3a26" stroke-width=".6" opacity=".6"/>`;
+    s += `<path d="M${x - 6} 298 V284 a4 4 0 0 1 8 0 V298Z M${x + 14} 298 V284 a4 4 0 0 1 8 0 V298Z" class="tpwin"/>`;
+    s += `<path d="M${x + 22} 266 L${x + 24} 196 H${x + 32} L${x + 34} 266Z" fill="#a5533a" stroke="#6f3424" stroke-width=".8"/><rect x="${x + 22}" y="193" width="12" height="4" fill="#6f3424"/>`;
+    return { s, sx: x + 28, sy: 190 };
+  }
+  const big = p.type !== 'acCoal';
+  const bh = big ? 96 : 62, top = 300 - bh;
+  const stTop = { acCoal: 186, bigCoal: 136, oilFire: 128, lngFire: 122 }[p.type] || 150;
+  let s = '';
+  // 燃料（左）：石炭の山・重油タンク・LNG タンク
+  if (p.type === 'oilFire') s += `<rect x="${x - 58}" y="280" width="20" height="20" fill="#e8e6df" stroke="#9a978e"/><ellipse cx="${x - 48}" cy="280" rx="10" ry="2.4" fill="#d2cfc6" stroke="#9a978e"/><path d="M${x - 58} 288h20" stroke="#c0392b" stroke-width="1.4"/>`;
+  else if (p.type === 'lngFire') s += `<rect x="${x - 60}" y="282" width="24" height="18" fill="#eeece6" stroke="#9a978e"/><path d="M${x - 60} 282 Q${x - 48} 272 ${x - 36} 282Z" fill="#e3e1da" stroke="#9a978e"/>`;
+  else s += `<path d="M${x - 62} 300 L${x - 50} 286 L${x - 36} 300Z" fill="#2b2826"/>`;
+  // ボイラ建屋・タービン建屋
+  s += `<rect x="${x - 34}" y="${top}" width="34" height="${bh}" fill="#ddd4c1" stroke="#9a8f78" stroke-width=".8"/><rect x="${x - 36}" y="${top - 3}" width="38" height="3" fill="#8f8878"/>`;
+  s += Array.from({ length: Math.floor((bh - 14) / 14) }, (_, j) => w(-30, top + 8 + j * 14, 3)).join('');
+  s += `<rect x="${x}" y="268" width="38" height="32" fill="#cdd6dd" stroke="#8f9aa3" stroke-width=".8"/><path d="M${x - 2} 268 L${x + 19} 260 L${x + 40} 268Z" fill="#7d8790"/>${w(4, 276, 4)}`;
+  // 煙突（大型は紅白の帯）
+  s += `<path d="M${x + 42} 300 L${x + 44} ${stTop} H${x + 50} L${x + 52} 300Z" fill="${big ? '#ece7dc' : '#a5533a'}" stroke="#8f8878" stroke-width=".8"/>`;
+  if (big) s += `<path d="M${x + 44} ${stTop + 3}h6v6h-6z M${x + 43.7} ${stTop + 15}h6.6v6h-6.6z" fill="#c0392b"/>`;
+  return { s, sx: x + 47, sy: stTop - 4 };
+}
+export function plantTownSvg(st) {
+  if (!st.plants?.length) return '';
+  const N = st.nightLvl > 0;
+  return plantPlaces(st.decors.length, st.plants)
+    .map((p, i) => {
+      const D = Gm.PLANTS[p.type];
+      const { s, sx, sy } = plantTownBody(p);
+      const smoke = `<g class="tsmokes">${[0, 1, 2].map((j) => `<circle cx="${sx}" cy="${sy}" r="${p.type === 'dcCoal' ? 5 : 7}" fill="${p.type === 'lngFire' ? '#eef1f4' : '#cfd3dc'}" class="tsmoke" style="animation-delay:${(j * 1.05).toFixed(2)}s"/>`).join('')}</g>`;
+      const build = p.build ? `<g stroke="#d1862b" stroke-width="1.6" fill="none"><path d="M${p.x - 44} 300 V214 M${p.x - 44} 216 H${p.x + 6} M${p.x - 44} 230 L${p.x + 4} 216"/></g><text x="${p.x}" y="248" text-anchor="middle" font-size="10" font-weight="700" fill="#ffd36b">工事中</text>` : '';
+      const more = i === st.plants.length - 1 && st.plantMore ? ` ほか ${st.plantMore} 台` : '';
+      return `<g data-k="plant" data-did="${p.id}" data-plant="${p.id}" class="tobj tplant${p.run ? ' trun' : ''}${N ? (p.run ? ' tplit' : ' tpdk') : ''}${p.build ? ' tpbuild' : ''}">
+        <rect x="${p.x - PLANT_SLOT / 2 + 4}" y="150" width="${PLANT_SLOT - 8}" height="180" fill="transparent"/>
+        ${smoke}${s}${build}
+        <text x="${p.x}" y="318" text-anchor="middle" font-size="10.5" fill="#fff">${D.short} ${Gm.fmtKw(p.kw)}${more}</text>
+      </g>`;
+    })
+    .join('');
+}
 export const decorPlaces = (decors) => decors.map((d, i) => ({ ...d, x: DECOR_X0 + i * DECOR_SLOT + DECOR_SLOT / 2 }));
 // 1.33.0 町を見るの記念の建物の絵（家・商店と同じ描き方。見本 試作/町を見る_記念の建物_試作_v1.html の案）
 // 幅 112（DECOR_SLOT）の枠で、中心 x = 56・地面 y = 300 で描く。地図のアイコン（gridart.js の DECOR_SHAPE）はそのまま
@@ -543,7 +607,7 @@ function lightNote(g, townId) {
   const src = Gm.townLightSrc(g, townId);
   return `売り場の照明：${ids.join('・')}（${ls.length} か所${src === 'fl' ? '。夜の店先が蛍光灯の白い灯りになる' : src === 'hg' ? '。夜の店先が水銀灯の青白い灯りになる' : ''}）。`;
 }
-export function townObjectInfo(g, townId, key, sub = null) {
+export function townObjectInfo(g, townId, key, sub = null, lc = null) {
   const st = townSceneState(g, townId);
   const base = TOWN_OBJECTS[key];
   if (!base) return null;
@@ -637,6 +701,21 @@ export function townObjectInfo(g, townId, key, sub = null) {
       const day = Math.floor(d.at / 24) % Gm.SEASON_DAYS + 1;
       text = `ゲームの ${Gm.yearOf(d.at) + 1}年目 ${Gm.SEASONS[Gm.seasonOf(d.at)]}${day}日に建てた。賑わい ＋${Gm.decorPts(d.kind)} 点（記念の建物は町で合わせて ${Gm.BUSTLE_DECOR_MAX} 点まで。いまの町は 賑わい 段 ${st.bustle.stage}）。夕方と夜は光り、停電すると消える。${D.fact ? `史実：${D.fact}。` : ''}`;
       return { key, title, text, units: base.units, pic: null, decorKind: d.kind };
+    }
+    case 'plant': {
+      // 1.35.0 押した発電所（なければ大きい順の最初）の短い説明と、台ごとの「発電所を見る」
+      const L = lc || Gm.blankLearning();
+      const list = townPlantsOf(g, townId);
+      const p = list.find((x) => x.id === sub) || list[0];
+      if (!p) break;
+      const D = Gm.PLANTS[p.type];
+      const fk = D.fuel || 'coal';
+      const eff = Gm.plantEff(p, L, g);
+      const stt = Gm.plantStatus(g, L, p);
+      const out = g.last?.plants?.[p.id] || 0;
+      title = `${D.name} ${kw(p.kw)}`;
+      text = `${p.readyAt > g.t ? '工事中' : `${stt.label}（いま ${kw(out)}）`}。送電端の効率 いま ${(eff * 100).toFixed(1)}%（上限 ${(D.eff[1] * 100).toFixed(0)}%）、燃料は${Gm.FUELS[fk]?.name || '石炭'}で燃料費 ${(Gm.fuelPrice(g, g.t, p.site, fk) / eff).toFixed(1)} 円/kWh。${p.type === 'dcCoal' ? '蒸気機関で直流発電機を回す。' : 'ボイラで蒸気をつくり、タービンで発電機を回す。'}「発電所を見る」で中の流れと T-s 線図を見られる。`;
+      return { key, title, text, units: base.units, pic: null, plants: list.map((x, i) => ({ id: x.id, label: `${list.length > 1 ? `#${i + 1} ` : ''}${Gm.PLANTS[x.type].short} ${kw(x.kw)}`, on: x.id === p.id })) };
     }
     case 'ctrl': {
       const S = Gm.CTRL_STAGES[st.ctrl?.stage || 0];
@@ -949,6 +1028,7 @@ export function townSvgHtml(st) {
 
   // 1.31.0 記念の建物（手前の通り）と、人と乗り物（電車より奥）
   s += decorTownSvg(st);
+  s += plantTownSvg(st); // 1.35.0 町の火力（記念の建物の右）
   s += `<g data-crowd data-ck="${st.crowd?.key || ''}" class="${crowdCls(st.crowd)}" clip-path="url(#tclip)" pointer-events="none">${crowdSvg(st, placed)}</g>`;
 
   // 1.10.4 電鉄（架線と路面電車）
@@ -1045,6 +1125,14 @@ export function patchTownSvg(svg, st) {
     el.classList.toggle('tdkd', st.decorState === 'dark');
   });
   svg.querySelector('.tlanterns')?.classList.toggle('tlit', N && !st.black);
+  // 1.35.0 町の火力：動いていれば煙、夜は動いていれば窓が灯る
+  for (const p of st.plants || []) {
+    const el = svg.querySelector(`[data-plant="${p.id}"]`);
+    if (!el) continue;
+    el.classList.toggle('trun', p.run);
+    el.classList.toggle('tplit', N && p.run);
+    el.classList.toggle('tpdk', N && !p.run);
+  }
   const cr = svg.querySelector('[data-crowd]');
   if (cr && cr.dataset.ck !== (st.crowd?.key || '')) {
     cr.dataset.ck = st.crowd?.key || '';
