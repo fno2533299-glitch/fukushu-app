@@ -2,7 +2,7 @@
 // 上の帯：ロールの絵と値 3 つ（速さ・トルク・磁束）。動く図：三相 → α-β → γ-δ の座標変換（i_γ1・i_δ1 が直流の棒になる）と、紙を通したときの速さ
 // 下の帯：ふだん・紙を通す・温まる（温まるは間接形のときだけ）。動きを減らす設定では止まった絵だけ
 import * as Gm from './grid.js';
-import { attachOverlay, closeMotorSheet, driveModelsTableHtml, isActiveSheet } from './gridmach.js';
+import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, driveModelsTableHtml, isActiveSheet, syncConsultBadge } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtYen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
@@ -40,7 +40,10 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-dc="mini" viewBox="0 0 110 96" role="img" aria-label="紙を送るロール"></svg>
-      <div class="gm-topr"><div class="gm-vals" data-dc="vals" aria-live="polite"></div></div>
+      <div class="gm-topr">
+        <div class="gm-vals" data-dc="vals" aria-live="polite"></div>
+        <div class="gc-topacts"><button type="button" class="gc-badge" data-dc="badge"></button></div>
+      </div>
     </div>
     <div class="gm-body gc-body">
       <section class="gc-card gc-ask">
@@ -133,8 +136,9 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
     const base = Gm.evaluateDrive(Gm.DRIVE_STD_DESIGN);
     const vecLocked = E.d.sys === 'vec' && !vecOpen;
     const pay = E.id === base.id ? '基準（おまかせ：直流・速度発電機）' : py != null ? `${py.toFixed(1)} 年（(${man(E.cost)}−${man(base.cost)})÷(${man(base.upkeep)}−${man(E.upkeep)})）` : '—';
+    syncConsultBadge($('badge'), E);
     $('result').innerHTML = `<p class="gc-verdict ${E.pass ? 'ok' : 'ng'}">${E.pass ? '相談の条件をすべて満たした' : '満たしていない条件がある'}</p>
-      <ul class="gc-checks">${E.checks.map((c) => `<li class="${c.ok ? 'ok' : 'ng'}"><b>${c.ok ? '○' : '×'}</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`).join('')}</ul>
+      ${consultChecksHtml(E.checks)}
       <p class="gc-kv gc-kvrow"><span>設備費 <b>${fmtYen(E.cost)}</b></span><span class="gc-nowrap">保守 <b>${fmtYen(E.upkeep)}/年</b></span><span class="gc-nowrap">力率 <b>${E.pf.toFixed(2)}</b></span></p>
       <p class="gc-kv">元が取れる年数 <b>${pay}</b></p>
       <p class="small">電力（kW）はどれも同じ（一定の速さで紙を送るので、ポンプの 3 乗則の省エネはない）。${E.inverter ? 'インバータなので、納めた工場の力率は 0.95 になる。' : 'サイリスタの変換器は力率 0.80 前後で電流がひずむ（納めても工場の力率は今のまま）。'}</p>
@@ -165,6 +169,19 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
       closeMotorSheet();
     };
     ov.querySelector('[data-dcclose]').onclick = closeMotorSheet;
+    ov.querySelectorAll('[data-chk]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.chk;
+        const next = k === 'tension' ? (hotOk() ? 'hot' : null) : 'paper';
+        if (next) {
+          S.mode = next;
+          S.tau = 0;
+          syncModeBtns();
+          drawFig();
+        }
+        ov.querySelector('.gm-pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }),
+    );
   }
 
   function drawModels() {
@@ -399,6 +416,7 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
       onGoUnit?.(uid);
     }),
   );
+  bindConsultBadge($('badge'), ov);
   reEval();
   drawModels();
   if (!still) state.raf = requestAnimationFrame(frame);

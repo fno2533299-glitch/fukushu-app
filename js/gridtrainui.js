@@ -2,7 +2,7 @@
 // 上の帯：チョッパのデューティ D と平均電圧 V＝D×E の波形・電流のリップル（抵抗制御はノッチで抵抗が減る段の図）。値は電圧・電流・速度
 // 下の帯：起動・惰行・ブレーキ（回生）・ラッシュ／昼
 import * as Gm from './grid.js';
-import { attachOverlay, closeMotorSheet, isActiveSheet, trainModelsTableHtml } from './gridmach.js';
+import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, isActiveSheet, syncConsultBadge, trainModelsTableHtml } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtYen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
@@ -41,7 +41,10 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-tc="mini" viewBox="0 0 110 110" role="img" aria-label="電車の速度"></svg>
-      <div class="gm-topr"><div class="gm-vals" data-tc="vals" aria-live="polite"></div></div>
+      <div class="gm-topr">
+        <div class="gm-vals" data-tc="vals" aria-live="polite"></div>
+        <div class="gc-topacts"><button type="button" class="gc-badge" data-tc="badge"></button></div>
+      </div>
     </div>
     <div class="gm-body gc-body">
       <section class="gc-card gc-ask">
@@ -125,8 +128,9 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
     const base = Gm.evaluateTrain(Gm.TRAIN_STD_DESIGN);
     const save = base.yenDay - E.yenDay;
     const pay = E.id === base.id ? '基準（抵抗制御）' : save > 0 ? `${Math.ceil((E.cost - base.cost) / save).toLocaleString('ja-JP')} 日（抵抗制御と比べて）` : '—';
+    syncConsultBadge($('badge'), E);
     $('result').innerHTML = `<p class="gc-verdict ${E.pass ? 'ok' : 'ng'}">${E.pass ? '相談の条件をすべて満たした' : '満たしていない条件がある'}</p>
-      <ul class="gc-checks">${E.checks.map((c) => `<li class="${c.ok ? 'ok' : 'ng'}"><b>${c.ok ? '○' : '×'}</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`).join('')}</ul>
+      ${consultChecksHtml(E.checks)}
       <p class="gc-kv">電力の倍率：1 日平均 <b>×${E.avg.toFixed(2)}</b>（ラッシュ ×${E.rush.toFixed(2)}・昼 ×${E.mid.toFixed(2)}。力行 ×${E.run.toFixed(2)}${E.regen ? `・回生で返せる量 ${pct(E.regen)} × 受け取り率` : ''}）</p>
       <p class="gc-kv gc-kvrow"><span>1 日の電力 <b>${Math.round(E.kwhDay).toLocaleString('ja-JP')} kWh</b>・電気代 <b>${fmtYen(E.yenDay)}</b>（${E.rate} 円/kWh）</span><span class="gc-nowrap">設備費 <b>${fmtYen(E.cost)}</b></span></p>
       <p class="gc-kv">元が取れる日数 <b>${pay}</b></p>
@@ -157,6 +161,15 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       closeMotorSheet();
     };
     ov.querySelector('[data-tcclose]').onclick = closeMotorSheet;
+    ov.querySelectorAll('[data-chk]').forEach((b) =>
+      b.addEventListener('click', () => {
+        S.mode = 'run';
+        S.tau = 0;
+        ov.querySelectorAll('[data-tcmode]').forEach((x) => x.classList.toggle('on', x.dataset.tcmode === 'run'));
+        drawWave(true);
+        ov.querySelector('.gm-pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }),
+    );
   }
 
   function drawModels() {
@@ -318,6 +331,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       onGoUnit?.(uid);
     }),
   );
+  bindConsultBadge($('badge'), ov);
   reEval();
   drawModels();
   state.raf = requestAnimationFrame(frame);

@@ -1906,11 +1906,20 @@ dl.gucwords dd { margin: 0; font-size: 0.78rem; line-height: 1.6; }
 .gc-lock { display: block; font-size: 0.7rem; color: var(--muted); margin-top: 3px; }
 .gc-hint { font-size: 0.76rem; color: var(--muted); margin: 8px 0 0; line-height: 1.4; min-height: 2.8em; }
 .gc-kv { font-size: 0.8rem; margin: 6px 0 0; line-height: 1.4; }
+.gc-topacts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.gc-topacts .gm-more { float: none; margin: 0; }
+.gc-badge { border: 1px solid transparent; border-radius: 999px; font: inherit; font-size: 0.72rem; font-weight: 700; padding: 2px 9px; min-height: 28px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.gc-badge.ok { background: var(--ok-bg); color: var(--ok); }
+.gc-badge.ng { background: var(--ng-bg); color: var(--ng); }
 .gc-verdict { text-align: center; font-weight: 700; padding: 7px 10px; border-radius: 8px; margin: 0 0 8px; font-size: 0.86rem; }
 .gc-verdict.ok { background: var(--ok-bg); color: var(--ok); }
 .gc-verdict.ng { background: var(--ng-bg); color: var(--ng); }
 .gc-checks { list-style: none; padding: 0; margin: 0 0 6px; font-size: 0.78rem; }
 .gc-checks li { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.gc-checks li.has-act { padding: 0; }
+.gc-chkbtn { width: 100%; display: flex; align-items: baseline; gap: 6px; padding: 6px 2px; background: none; border: none; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 36px; border-radius: 6px; }
+.gc-chkbtn:active { background: var(--ng-bg); }
+.gc-chkbtn i { font-style: normal; color: var(--muted); flex: none; }
 .gc-checks li b { flex: none; width: 16px; }
 .gc-checks li.ok b { color: var(--ok); }
 .gc-checks li.ng b { color: var(--ng); }

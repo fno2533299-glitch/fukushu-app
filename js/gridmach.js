@@ -1217,6 +1217,27 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
   if (focusModels) requestAnimationFrame(() => modelsHead?.scrollIntoView({ block: 'start' }));
 }
 
+// 1.37.2 相談 4 画面の共通部品（上の合否バッジ・× からの試し方ボタン）
+export function consultChecksHtml(checks) {
+  return `<ul class="gc-checks">${checks
+    .map((c) =>
+      c.ok
+        ? `<li class="ok"><b>○</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`
+        : `<li class="ng has-act"><button type="button" class="gc-chkbtn" data-chk="${esc(c.key)}"><b>×</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small><i aria-hidden="true">›</i></button></li>`,
+    )
+    .join('')}</ul>`;
+}
+export function bindConsultBadge(badgeEl, ov) {
+  if (!badgeEl) return;
+  badgeEl.onclick = () => ov.querySelector('.gc-verdict')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+export function syncConsultBadge(badgeEl, E) {
+  if (!badgeEl || !E) return;
+  const okN = E.checks.filter((c) => c.ok).length;
+  badgeEl.textContent = `条件 ${okN}／${E.checks.length}`;
+  badgeEl.className = `gc-badge ${E.pass ? 'ok' : 'ng'}`;
+}
+
 export function openConsultSheet({
   grid,
   askId,
@@ -1279,7 +1300,10 @@ export function openConsultSheet({
       <svg class="gm-mini" data-gm="mini" viewBox="0 0 110 110" role="img" aria-label="回転磁界と回転子（小さく）"></svg>
       <div class="gm-topr">
         <div class="gm-vals" data-gm="vals" aria-live="polite"></div>
-        <button class="link gm-more" type="button" data-gm="more" aria-expanded="false">くわしく</button>
+        <div class="gc-topacts">
+          <button type="button" class="gc-badge" data-gc="badge"></button>
+          <button class="link gm-more" type="button" data-gm="more" aria-expanded="false">くわしく</button>
+        </div>
       </div>
     </div>
     <div class="gm-body gc-body">
@@ -1616,8 +1640,9 @@ export function openConsultSheet({
         <p>夜の入力 <b>${E.night ? `${(E.night.P1 / 1000).toFixed(2)} kW` : '—'}</b>（昼 ${(E.day.P1 / 1000).toFixed(2)} kW）</p></details>`
       : '';
     const models = grid?.mach?.models || [];
+    syncConsultBadge($c('badge'), E);
     $c('result').innerHTML = `<p class="gc-verdict ${E.pass ? 'ok' : 'ng'}">${E.pass ? '相談の条件をすべて満たした' : '満たしていない条件がある'}</p>
-      <ul class="gc-checks">${E.checks.map((c) => `<li class="${c.ok ? 'ok' : 'ng'}"><b>${c.ok ? '○' : '×'}</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`).join('')}</ul>
+      ${consultChecksHtml(E.checks)}
       ${!opts.checkStart ? `<p class="small gc-ref">参考：始動の線電流 最大 ${E.peak.toFixed(0)} A（${R.startMax} A 以下の条件は高度成長から）</p>` : ''}
       <p class="gc-kv gc-kvrow"><span>1日の電気代 <b>${E.yenDay == null ? '—' : fmtYen(E.yenDay)}</b>（${E.kwhDay == null ? '—' : `${E.kwhDay.toFixed(1)} kWh`}・${R.rate} 円/kWh）</span><span class="gc-nowrap">設備費 <b>${fmtYen(E.cost)}</b></span></p>
       ${more}
@@ -1636,6 +1661,15 @@ export function openConsultSheet({
       }`;
 
     ov.querySelector('[data-gcclose]').onclick = closeMotorSheet;
+    ov.querySelectorAll('[data-chk]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.chk;
+        const m = k === 'start' ? 'start' : k === 'night' ? 'night' : 'day';
+        if (S.tab !== 'anim') ov.querySelector('[data-gmtab="anim"]')?.click();
+        setMode(m);
+        ov.querySelector('[data-gmpane="anim"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }),
+    );
     ov.querySelector('[data-gcsave]').onclick = async () => {
       if (!onSave) return;
       const res = await onSave(D, fNet, era);
@@ -1758,6 +1792,7 @@ export function openConsultSheet({
     }),
   );
   ov.querySelectorAll('[data-gmmode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.gmmode)));
+  bindConsultBadge($c('badge'), ov);
   $('more').onclick = () => {
     S.more = !S.more;
     drawTop(false);

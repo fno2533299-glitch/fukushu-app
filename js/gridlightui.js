@@ -2,7 +2,7 @@
 // 上の帯：売り場の断面（天井・壁・台）に器具を並べ、直接形は下へ、半間接形は天井で反射してから台へ届く光の線。台の上に照度
 // その下：掃除の回数で照度が日数で下がって掃除で戻るのこぎり形（平均が保守率 M）
 import * as Gm from './grid.js';
-import { attachOverlay, closeMotorSheet, isActiveSheet, lightModelsTableHtml } from './gridmach.js';
+import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, isActiveSheet, lightModelsTableHtml, syncConsultBadge } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtYen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
@@ -34,7 +34,10 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-lc="mini" viewBox="0 0 110 110" role="img" aria-label="光源"></svg>
-      <div class="gm-topr"><div class="gm-vals" data-lc="vals" aria-live="polite"></div></div>
+      <div class="gm-topr">
+        <div class="gm-vals" data-lc="vals" aria-live="polite"></div>
+        <div class="gc-topacts"><button type="button" class="gc-badge" data-lc="badge"></button></div>
+      </div>
     </div>
     <div class="gm-body gc-body">
       <section class="gc-card gc-ask">
@@ -108,8 +111,9 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
     const py = E.pass ? Gm.lightPayYears(E) : null;
     const pay = E.id === Gm.lightModelId(Gm.LIGHT_STD_DESIGN) ? '基準（今の売り場）' : py != null ? `${py.toFixed(1)} 年（今の売り場と比べて）` : '—（電気代が減らない）';
     const kTxt = E.k < 1 - 1e-9 ? `−${Math.round((1 - E.k) * 100)}%` : E.k > 1 + 1e-9 ? `+${Math.round((E.k - 1) * 100)}%` : '±0%';
+    syncConsultBadge($('badge'), E);
     $('result').innerHTML = `<p class="gc-verdict ${E.pass ? 'ok' : 'ng'}">${E.pass ? '相談の条件をすべて満たした' : '満たしていない条件がある'}</p>
-      <ul class="gc-checks">${E.checks.map((c) => `<li class="${c.ok ? 'ok' : 'ng'}"><b>${c.ok ? '○' : '×'}</b><span>${esc(c.name)}</span><small>${esc(c.val)}</small></li>`).join('')}</ul>
+      ${consultChecksHtml(E.checks)}
       <p class="gc-kv gc-formula">${esc(E.formula)}</p>
       <p class="gc-kv">できた平均照度 E' = N·F·U·M ÷ A = ${E.N} × ${num(E.F)} × ${E.U.toFixed(2)} × ${E.M.toFixed(2)} ÷ ${Gm.LIGHT_A} = <b>${num(E.Eg)} lx</b></p>
       <p class="gc-kv gc-kvrow"><span>灯数 <b>${E.N} 灯</b>・電力 <b>${E.kW.toFixed(2)} kW</b>（今の売り場の ${E.r.toFixed(2)} 倍）</span><span class="gc-nowrap">設備費 <b>${fmtYen(E.cost)}</b></span></p>
@@ -144,6 +148,11 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       closeMotorSheet();
     };
     ov.querySelector('[data-lcclose]').onclick = closeMotorSheet;
+    ov.querySelectorAll('[data-chk]').forEach((b) =>
+      b.addEventListener('click', () => {
+        ov.querySelector('.gm-pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }),
+    );
   }
 
   function drawModels() {
@@ -268,6 +277,7 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       onGoUnit?.(uid);
     }),
   );
+  bindConsultBadge($('badge'), ov);
   reEval();
   drawModels();
   if (!still) state.raf = requestAnimationFrame(frame);
