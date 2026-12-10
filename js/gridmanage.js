@@ -10,7 +10,7 @@ import * as J from './gridjapan.js';
 import { U } from './gridstate.js';
 import {
   A, albumSheet, bindVersion, detailOpen, DEV, devMode, drawPanel, eraName, G, kw, learningNow, live, onGrid,
-  overlay, pct, pic, rec, save, screen, seen, store, versionHtml, yen, yenShort,
+  overlay, pct, pic, picSrc, rec, save, screen, seen, store, versionHtml, yen, yenShort,
 } from './gridui.js';
 import { act, band, mapAnimOn, miniOn, setMapAnim, setMini, setTerrain, terrainOn } from './gridfx.js';
 import { drawDetail, sheet, unitButtons } from './gridsel.js';
@@ -127,7 +127,8 @@ function decorSheet(id) {
       const q = Gm.quoteDecor(g, id, k);
       const why = D.era > g.era ? `${eraName(D.era)}から` : q.ok ? '' : q.why;
       const cost = q.cost ?? Gm.decorCost(g, k);
-      return `<button class="gbitem${q.ok ? '' : ' locked'}" data-dk="${k}" ${q.ok ? '' : 'disabled'}>${Art.decorIcon(k)}<span class="gbtx"><b>${D.name}</b><small>${eraName(D.era)} ・ 賑わい ＋${Gm.decorPts(k)} 点 ・ ${yen(cost)}${why ? ` ・ ${A.esc(why)}` : ''}</small></span></button>`;
+      const icon = Rc.PIC_ID[`decor_${k}`] && picSrc(Rc.PIC_ID[`decor_${k}`]) ? pic(`decor_${k}`, 'mini') : Art.decorIcon(k); // 1.34.1 絵（G74〜G81）があれば絵
+      return `<button class="gbitem${q.ok ? '' : ' locked'}" data-dk="${k}" ${q.ok ? '' : 'disabled'}>${icon}<span class="gbtx"><b>${D.name}</b><small>${eraName(D.era)} ・ 賑わい ＋${Gm.decorPts(k)} 点 ・ ${yen(cost)}${why ? ` ・ ${A.esc(why)}` : ''}</small></span></button>`;
     })
     .join('');
   const b = Gm.bustleOf(g, id);

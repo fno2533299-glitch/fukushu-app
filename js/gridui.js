@@ -131,7 +131,7 @@ export async function recordNow() {
       const freshOther = S.gridOther ? Rc.recordGrid(r, S.gridOther, todayStr()) : [];
       // 建てた設備の種類の絵（詳細の見出し・建設で出る）と、いまの時代までの時代の絵（時代の演出・上の帯）
       const t = S.grid.t;
-      const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) || (S.grid.hvdcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`])];
+      const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) || (S.grid.hvdcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`]), ...Rc.builtPics(S.grid)]; // 1.34.1 指令所・マイクロ波・研究所・海底ケーブル・記念の建物
       const pics = ids.filter((id) => Rc.seePic(r, id, todayStr())).length;
       const allFresh = [...fresh, ...freshOther];
       const newGridAch = [...new Set(allFresh.filter((k) => !hadKeys.has(k) && GRID_ACH_BY_KEY.has(k)).map((k) => GRID_ACH_BY_KEY.get(k)))];
@@ -201,7 +201,7 @@ const timeShort = (g) => `${Gm.yearOf(g.t) + 1}年目 ${Gm.SEASONS[Gm.seasonOf(g
 export const eraName = (n) => Gm.ERAS[n - 1].name;
 
 // ---- 絵（本人が Gemini で作った画像があれば使い、なければ仮の絵）。番号は 試作/系統ゲーム_画像プロンプト.md ----
-export const PIC = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', hvdc: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56', decor_lamps: 'G74', decor_monument: 'G75', decor_clock: 'G76', decor_fountain: 'G77', decor_station: 'G78', decor_cinema: 'G79', decor_tvtower: 'G80', decor_neon: 'G81' }; // 1.31.0 記念の建物の絵（百貨店はまだ番号なし）
+export const PIC = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', hvdc: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56', M21: 'G57', M22: 'G58', M23: 'G59', M24: 'G60', M25: 'G61', M26: 'G62', M27: 'G63', M28: 'G64', M29: 'G65', M30: 'G66', M31: 'G67', M32: 'G68', M33: 'G69', ctrl: 'G70', micro: 'G71', lab: 'G72', cable: 'G73', decor_lamps: 'G74', decor_monument: 'G75', decor_clock: 'G76', decor_fountain: 'G77', decor_station: 'G78', decor_cinema: 'G79', decor_tvtower: 'G80', decor_neon: 'G81' }; // 1.31.0 記念の建物の絵（百貨店はまだ番号なし）。1.34.1 M21〜M33・指令所・マイクロ波・研究所・海底ケーブルの絵
 export const PH = {
   coal: '<path d="M8 30V16h6v-5h5v5h6v14z M30 30V20l8 4v-4l8 4v6z" fill="currentColor"/><path d="M16 9c0-3 3-3 3-6" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   hydro: '<path d="M4 30L18 8l8 12 5-7 13 17z" fill="currentColor" opacity=".5"/><path d="M20 30c2-6 2-9 0-14M26 30c2-6 2-9 0-12" fill="none" stroke="currentColor" stroke-width="1.6"/>',
@@ -241,15 +241,15 @@ export function headPic(g, kind, id) {
     const inc = g.incidents.find((i) => i.hvdc === h.id);
     k = inc ? Mn.INC_PIC[inc.key] : 'G42';
   } else if (kind === 'ctrl' || kind === 'link') {
-    // 1.15.0 指令所・マイクロ波：今ある変電所の絵（新しい絵は作らない）。フェージングの事故があればその絵
+    // 1.15.0 指令所・マイクロ波。1.34.1 それぞれの絵（G70・G71）。フェージングの事故があればその絵
     const inc = kind === 'link' && g.incidents.find((i) => i.link === id);
-    k = inc ? Mn.INC_PIC[inc.key] : PIC.sub;
+    k = inc ? Mn.INC_PIC[inc.key] : kind === 'ctrl' ? PIC.ctrl : PIC.micro;
   } else {
     const l = g.lines.find((x) => x.id === id);
     if (!l) return null;
     const inc = g.incidents.find((i) => i.line === l.id);
     const down = l.readyAt <= g.t && Gm.lineCircuits(l, g.t) < l.n;
-    k = inc ? Mn.INC_PIC[inc.key] : l.hzTrip ? 'I04' : down ? LINE_DOWN_PIC[l.downCause] || 'I06' : Mn.LINE_PIC[l.kind];
+    k = inc ? Mn.INC_PIC[inc.key] : l.hzTrip ? 'I04' : down ? LINE_DOWN_PIC[l.downCause] || 'I06' : l.cableKm > 0 ? PIC.cable : Mn.LINE_PIC[l.kind]; // 1.34.1 海を越える線は海底ケーブルの絵（G73）
   }
   return k && picSrc(k) ? k : null;
 }

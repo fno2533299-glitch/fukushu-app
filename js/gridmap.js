@@ -133,6 +133,7 @@ export function renderTownView(first) {
 // 1.31.0 記念の建物の絵（G74〜G81。絵がまだない種類は、地図の形を大きく）
 function decorPicHtml(kind) {
   const src = picSrc(PIC[`decor_${kind}`]);
+  if (src) seen(PIC[`decor_${kind}`]); // 1.34.1 絵のアルバム
   if (src) return `<span class="gpic wide"><img src="${src}" alt=""></span>`;
   return `<span class="gpic wide gdecbig"><svg viewBox="-12 -11 24 18.5" aria-hidden="true"><g class="gdecor d-${kind}">${Art.DECOR_SHAPE[kind] || ''}</g></svg></span>`;
 }

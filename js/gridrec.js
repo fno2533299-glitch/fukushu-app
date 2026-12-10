@@ -3,7 +3,7 @@
 // チュートリアル・デモ・開発者モードで起きたことは数えない（gridui.js が本番の系統のときだけ書く）
 import * as Gm from './grid.js';
 
-// 絵のアルバム：G01〜G56・I01〜I07・L01〜L03 の 66 枚（何の絵か）。番号は 試作/系統ゲーム_画像プロンプト.md
+// 絵のアルバム：G01〜G81・I01〜I07・L01〜L03 の 91 枚（何の絵か）。番号は 試作/系統ゲーム_画像プロンプト.md
 export const ALBUM = [
   ['G01', '明治前期の町（1887〜）'],
   ['G02', '明治後期の町（1891〜）'],
@@ -61,6 +61,31 @@ export const ALBUM = [
   ['G54', 'ミッション M18：揚水で山を受ける'],
   ['G55', 'ミッション M19：原子力の火をともす'],
   ['G56', 'ミッション M20：石油危機を越える'],
+  ['G57', 'ミッション M21：両サイクルで融通する'], // 1.34.1 G57〜G81
+  ['G58', 'ミッション M22：佐久間で東西をつなぐ'],
+  ['G59', 'ミッション M23：応援で停電を防ぐ'],
+  ['G60', 'ミッション M24：二点で東西をつなぐ'],
+  ['G61', 'ミッション M25：島づたいに四国へ'],
+  ['G62', 'ミッション M26：中四幹線を2回線に'],
+  ['G63', 'ミッション M27：津軽海峡を直流で'],
+  ['G64', 'ミッション M28：北海道から九州まで'],
+  ['G65', 'ミッション M29：電力線で話す'],
+  ['G66', 'ミッション M30：マイクロ波で結ぶ'],
+  ['G67', 'ミッション M31：AFC で周波数を守る'],
+  ['G68', 'ミッション M32：計算機で給電する'],
+  ['G69', 'ミッション M33：総合自動給電'],
+  ['G70', '給電指令所'],
+  ['G71', 'マイクロ波の回線（中継所）'],
+  ['G72', '研究所'],
+  ['G73', '海底ケーブル'],
+  ['G74', '記念の建物：電灯の並ぶ通り'],
+  ['G75', '記念の建物：記念碑'],
+  ['G76', '記念の建物：時計塔'],
+  ['G77', '記念の建物：公園の噴水'],
+  ['G78', '記念の建物：駅舎'],
+  ['G79', '記念の建物：電気館'],
+  ['G80', '記念の建物：テレビ塔'],
+  ['G81', '記念の建物：ネオンの繁華街'],
   ['I01', '事故：落雷（逆フラッシオーバ・地絡のアーク）'],
   ['I02', '事故：塩害（海沿いの送電線の閃絡）'],
   ['I03', '事故：着雪とギャロッピング'],
@@ -75,12 +100,12 @@ export const ALBUM = [
 export const ALBUM_IDS = ALBUM.map((a) => a[0]);
 export const albumName = (id) => ALBUM.find((a) => a[0] === id)?.[1] || id;
 // 画面の絵のキー → 番号（gridui.js の PIC と同じ）
-export const PIC_ID = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56' };
+export const PIC_ID = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56', M21: 'G57', M22: 'G58', M23: 'G59', M24: 'G60', M25: 'G61', M26: 'G62', M27: 'G63', M28: 'G64', M29: 'G65', M30: 'G66', M31: 'G67', M32: 'G68', M33: 'G69', ctrl: 'G70', micro: 'G71', lab: 'G72', cable: 'G73', decor_lamps: 'G74', decor_monument: 'G75', decor_clock: 'G76', decor_fountain: 'G77', decor_station: 'G78', decor_cinema: 'G79', decor_tvtower: 'G80', decor_neon: 'G81' };
 export const LOAD_PIC = { lamp: 'G25', home: 'G26', cool: 'G43', shop: 'G27', factory: 'G28', tram: 'G44' };
-export const MISSION_PIC = { M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56' };
+export const MISSION_PIC = { M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56', M21: 'G57', M22: 'G58', M23: 'G59', M24: 'G60', M25: 'G61', M26: 'G62', M27: 'G63', M28: 'G64', M29: 'G65', M30: 'G66', M31: 'G67', M32: 'G68', M33: 'G69' };
 // 線の種類 → 番号（gridmenu.js の LINE_PIC と同じ）。事故 → 番号（INC_PIC と同じ）
 const LINE_ID = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac66: 'L03', ac110: 'L03', ac154: 'G11', ac275: 'G11', ac500: 'G11' };
-const INC_ID = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', outOfStep: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'I06', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', arcBack: 'G42', commFail: 'G42' };
+const INC_ID = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', outOfStep: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'G73', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', arcBack: 'G42', commFail: 'G42' };
 
 export const emptyRec = () => ({ v: 1, album: {}, firsts: {}, imported: false });
 export function normalizeRec(r) {
@@ -156,6 +181,19 @@ export function recordGrid(rec, G, date) {
   for (const k of milestones(G)) if (!rec.firsts[k]) (rec.firsts[k] = date), fresh.push(k);
   return fresh;
 }
+// 1.34.1 建てた設備の絵（G70〜G81）：給電指令所・マイクロ波の回線・研究所・海を越える線・記念の建物（百貨店は絵なし）
+export function builtPics(G) {
+  if (!G) return [];
+  const t = G.t;
+  const ready = (x) => x && x.readyAt <= t;
+  const s = new Set();
+  if (ready(G.ctrl)) s.add(PIC_ID.ctrl);
+  if ((G.links || []).some(ready)) s.add(PIC_ID.micro);
+  if ((G.labs || []).some(ready)) s.add(PIC_ID.lab);
+  if ([...(G.lines || []), ...(G.hvdcs || [])].some((l) => ready(l) && l.cableKm > 0)) s.add(PIC_ID.cable);
+  for (const ds of Object.values(G.decor || {})) for (const d of ds || []) if (PIC_ID[`decor_${d.kind}`]) s.add(PIC_ID[`decor_${d.kind}`]);
+  return [...s];
+}
 // その系統で、今までに出ているはずの絵（初めて記録を作るとき。わかる範囲で）
 export function picsOf(G) {
   if (!G) return [];
@@ -179,6 +217,7 @@ export function picsOf(G) {
   if ((G.islandNo || 1) > 1 || (G.past || []).length) s.add('G22');
   for (const ld of G.loads || []) if (LOAD_PIC[ld.type]) s.add(LOAD_PIC[ld.type]); // 1.10.3 G25〜G28
   for (const id of Object.keys(G.missions?.done || {})) if (MISSION_PIC[id]) s.add(MISSION_PIC[id]); // 1.10.3 G29〜G36
+  for (const id of builtPics(G)) s.add(id); // 1.34.1 G70〜G81
   return [...s].filter(Boolean);
 }
 // 初めて記録を作るとき：今までの系統（史実・自由。前の島の記録 past の需要の最大）から、わかるものを取り込む

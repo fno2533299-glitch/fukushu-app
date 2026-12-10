@@ -74,6 +74,7 @@ export const TOWN_OBJECTS = {
   // 1.15.0 給電指令所（マイクロ波のアンテナ）
   ctrl: {
     name: '給電指令所',
+    pic: 'ctrl', // 1.34.1 G70
     units: ['power-system-U01', 'power-system-U02', 'telecom-1-U01', 'telecom-1-U05', 'telecom-1-U03', 'rikugi1-a-U03'],
   },
 };
