@@ -848,6 +848,7 @@ export function linePanel(g, lc, id) {
     <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%${l.cableKm > 0 ? ` ・ ケーブル損傷 1年に ${cutPerYear.toFixed(1)}回ほど` : ''}</p>
     ${optOnKeys.length ? `<p class="small">地図の印：${optOnKeys.map(optKey).join(' ／ ')}</p>` : ''}
     <p class="small">送れる量を超えて 120% までは温度が上がるだけ（故障しやすくなる）。120% を2時間超えると保護装置で切れる。</p>`;
+  const loopBody = !K.dc && f && !l.hzTrip && liveC > 0 ? loopSecHtml(g, lc, l, f, hzNet, liveC, cap1) : '';
   return {
     title: A.esc(Gm.lineName(g, l)),
     html: `<div class="gssub glinehead">${linePic(l.kind)}<span>${Gm.lineShort(l)} ・ ${l.km.toFixed(1)} km（${l.route === 'detour' ? '回り道' : 'まっすぐ'}）・ ${l.n}回線${cAdd}${up500Work}${l.proto ? ' ・ 試作' : ''}</span></div>
@@ -857,6 +858,7 @@ export function linePanel(g, lc, id) {
       ${Cu.lineCtrlLine(g, l)}
       <div class="gsrow2">${actBtns.join('')}</div>
       ${dSec('lstat', '状態と設備', stTxt, statBody)}
+      ${loopBody ? dSec('lloop', '流れの分かれ方と相差角', f.loop ? '輪の中の線' : '枝の線', loopBody) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
     bind: ({ onAll }) => {
@@ -877,6 +879,35 @@ export function linePanel(g, lc, id) {
       Cu.bindCtrlLinks(onAll);
     },
   };
+}
+
+// ---- 1.37.0 線の詳細：形・リアクタンス・この線が切れたら（N-1）・相差角 δ と電力相差角曲線 ----
+function loopSecHtml(g, lc, l, f, hz, n, cap1) {
+  const t = g.t;
+  const kv = Gm.lineKv(l);
+  const xo = Gm.lineXohm(l, hz, n);
+  const xp = Gm.lineXpu100(l, hz, n);
+  const cc = Gm.lineCutCheck(g, lc, l.id);
+  const wl = cc?.worst ? g.lines.find((x) => x.id === cc.worst.id) : null;
+  const bad = (cc?.worst && cc.worst.util > 1.2) || (cc?.short || 0) > 1;
+  const cutTxt = !cc ? '—' : `${wl ? `${A.esc(Gm.lineName(g, wl))}が ${pct(cc.worst.util)}（今 ${pct(cc.worst.now)}）` : 'ほかに線がない'}${cc.short > 1 ? `・停電 ${kw(cc.short)}` : ''}`;
+  const P = Math.abs(f.p || 0); // kW
+  const pmax = ((kv * kv) / xo) * 1000; // kW（両端 1 pu）
+  const dDc = Gm.lineDeltaDeg(l, P, hz, t);
+  const dSin = P < pmax ? (Math.asin(P / pmax) * 180) / Math.PI : 90;
+  const capT = cap1 * n;
+  const X = (d) => 20 + (d / 180) * 270, Y = (p) => 86 - (p / pmax) * 74;
+  let path = '';
+  for (let d = 0; d <= 180; d += 5) path += `${d ? 'L' : 'M'}${X(d).toFixed(1)} ${Y(pmax * Math.sin((d * Math.PI) / 180)).toFixed(1)}`;
+  const capY = Math.max(8, Y(Math.min(capT, pmax)));
+  const svg = `<svg class="gpdelta" viewBox="0 0 300 96" role="img" aria-label="電力相差角曲線"><line x1="20" y1="86" x2="292" y2="86" class="ax"/><line x1="${X(90)}" y1="10" x2="${X(90)}" y2="86" class="ax dash"/><path d="${path}" class="cv"/><line x1="20" y1="${capY.toFixed(1)}" x2="292" y2="${capY.toFixed(1)}" class="cap"/><text x="24" y="${(capY - 3).toFixed(1)}" class="capt">送れる量 ${kw(capT)}</text><circle cx="${X(Math.min(90, dDc)).toFixed(1)}" cy="${Y(Math.min(P, pmax)).toFixed(1)}" r="4.5" class="pt"/><text x="${X(90) + 3}" y="20">90°</text><text x="288" y="82" text-anchor="end">δ</text></svg>`;
+  return `<p class="small">形：<b>${f.loop ? '輪の中の線（切れても先へ届く）' : '枝の線（切れると先が切り離される）'}</b></p>
+    <p class="small">リアクタンス：<b>${xo.toFixed(1)} Ω</b>（${n} 回線で）・${xp.toFixed(3)} pu（基準 100 MVA・${hz} Hz）</p>
+    <p class="small">この線が切れたら：<b class="${bad ? 'gneg' : ''}">${cutTxt}</b></p>
+    <p class="small">相差角 δ：<b>${dDc.toFixed(1)}°</b>（直流法）・${dSin.toFixed(1)}°（sin δ で）</p>
+    ${svg}
+    <p class="small">電力相差角曲線 P = V²/X · sin δ（両端 1 pu）。この線の最大は ${kw(pmax)}。直流法は sin δ ≈ δ とみなす。90° を超えると安定に送れない。輪の中では、電気は線のリアクタンスの比で分かれて流れる。</p>
+    ${unitButtons(['transmission-1-U06', 'transmission-1-U09'])}`;
 }
 
 // ---- 1.14.0 直流送電の詳細（下シート）：送る量と向き・つまみ・損失の内訳・畳める見出し ----

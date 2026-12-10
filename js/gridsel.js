@@ -819,7 +819,7 @@ export function renderBuildCardInto(sb) {
     title = `${A.esc(Gm.nodeOf(g, U.B.from).name)} 〜 ${A.esc(Gm.nodeOf(g, U.B.to).name)}<br><small>${run275 ? '交流 500 kV（275 kV で使用中）' : K.name}</small>`;
     ctrl = `${mode500}<div class="gseg groute">${['direct', 'detour'].map((k) => `<button class="btn small ${U.B.route === k ? 'on' : ''}" data-broute="${k}">${k === 'direct' ? 'まっすぐ' : '回り道'}<small>${r[k].km.toFixed(1)} km ・ 危険：${hazardText(r[k].hazards)}</small></button>`).join('')}</div>`;
     price = q.ok ? costRowHtml(q) : whyHtml(q);
-    notes = `${protoWarn(q)}${q.ok && q.hzDiff ? `<p class="gwarnhz">${A.esc(q.warn)}</p>` : ''}${q.ok && q.needSub.length ? `<div class="gswarn">建設はできますが、${q.needSub.map((x) => Gm.nodeOf(g, x).name).join('・')}に変電所（建設 → 変圧器）を建てるまで電気は流れません。</div>` : ''}`;
+    notes = `${protoWarn(q)}${q.ok && q.hzDiff ? `<p class="gwarnhz">${A.esc(q.warn)}</p>` : ''}${q.ok && q.loop ? `<p class="small gloopnote">${A.esc(Gm.LOOP_NOTE)}</p>` : ''}${q.ok && q.needSub.length ? `<div class="gswarn">建設はできますが、${q.needSub.map((x) => Gm.nodeOf(g, x).name).join('・')}に変電所（建設 → 変圧器）を建てるまで電気は流れません。</div>` : ''}`;
     optsHtml = opts ? `<details class="gopts"><summary>対策（${Object.values(U.B.opts).filter(Boolean).length}）${r[U.B.route].hazards.length ? `<span class="ghaz">この区間：${hazardText(r[U.B.route].hazards, true)}</span>` : ''}</summary>${opts}</details>` : '';
     perf = `<p class="small">1回線で送れる量 ${kw(capNow)} ・ いっぱいに流すと損失 ${(lossFull * 100).toFixed(1)}%${lossFull > 0.1 ? '（<b class="gneg">大きい</b>）' : ''}${run275 ? '（太い電線なのでふつうの 275 kV より損失が小さい。あとから 500 kV に上げられる）' : ''}</p>${straitNote}${cableNote}`;
     what = `${run275 ? '交流 500 kV（275 kV で使用）' : K.short}（${(q.km || 0).toFixed(1)} km）`;

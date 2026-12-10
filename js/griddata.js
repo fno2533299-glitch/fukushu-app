@@ -174,6 +174,11 @@ export const LINES = {
 };
 export const lineKv = (l) => l?.runKv || LINES[l.kind].kv;
 export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap);
+// 1.37.0 送電線の輪：線の作用インダクタンス mH/km（架空。講義の概略 1.3。275・500 kV は多導体で小さくした〔ゲームの値〕。500 kV を 275 kV で使う線も 0.85）。海底ケーブルの部分は 0.35
+export const LINE_L = { ac275: 1.0, ac500: 0.85 };
+export const LINE_L0 = 1.3;
+export const CABLE_L = 0.35;
+export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - (l.cableKm || 0)) + CABLE_L * (l.cableKm || 0);
 // 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
 export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
 export function cableLc(kv, capKw, hz = 50) {
@@ -460,6 +465,8 @@ export const GATES = {
   vector: ['machinery-2-U05', 'machinery-2-U07', 'machinery-2-U08'], // 1.34.0 研究「ベクトル制御」（1問正解）
   cycle: ['generation-U05', 'generation-U06'], // 1.36.0 火力の改造の研究（再生・再熱・超臨界圧・燃料の転換。1問正解）
   genCool: ['generation-U07'], // 1.36.0 研究「発電機の水素冷却」（1問正解）
+  loop: ['transmission-1-U08', 'power-system-U04', 'denken2-denryoku-U08'], // 1.37.0 送電線の輪（1問正解）
+  sps: ['power-system-U14'], // 1.37.0 研究「事故波及防止リレー」（1問正解）
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -484,7 +491,7 @@ export const PERF = {
   micro: ['telecom-1-U03', 'telecom-1-U04', 'telecom-1-U05', 'rikugi1-a-U01', 'rikugi1-a-U03'], // 1.15.0 マイクロ波（フェージングの起きにくさ）
   cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 符号の誤りの起きにくさ
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

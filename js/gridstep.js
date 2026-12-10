@@ -7,7 +7,7 @@ import {
   NUC_INSPECT_DAYS, openEra, optOn, plantFuel, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
-  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
+  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
   restrictOn, solve,
 } from './gridnet.js';
 import {
@@ -21,6 +21,7 @@ import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridcon
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods } from './gridmod.js';
+import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -82,7 +83,12 @@ export function step(G, lc) {
   for (const f of G.fcs || []) if (!f.done && f.readyAt <= t) (f.done = true), note(G, `${nodeOf(G, f.site).name}の${FCS[f.type].short}（${fmtKw(f.kw)}）が使えるようになった`);
   for (const h of G.hvdcs || []) if (!h.done && h.readyAt <= t) (h.done = true), note(G, `${hvdcName(G, h)}（${fmtKw(h.kw)}）が開通した`);
   for (const lb of G.labs || []) if (!lb.done && lb.readyAt <= t) (lb.done = true), note(G, `${nodeOf(G, lb.site).name}の${labName(G.era)}が完成した（研究の枠 +1）`);
-  for (const l of G.lines) if (!l.done && l.readyAt <= t) (l.done = true), note(G, `${lineName(G, l)}が開通した`);
+  for (const l of G.lines) {
+    if (l.done || l.readyAt > t) continue;
+    l.done = true;
+    note(G, `${lineName(G, l)}が開通した`);
+    kvMixCheck(G, lc, l, t); // 1.37.0 変電所のない町で電圧の違う線が出会った
+  }
   finishCircuits(G, t);
   finishUpgradeLines(G, t);
   finishDualHz(G, t);
@@ -94,6 +100,11 @@ export function step(G, lc) {
   const dFails = (G.acc.fails || 0) - failsBefore, dRepair = (G.acc.repair || 0) - repairBefore;
   ctrlHour(G, lc, t); // 1.15.0 マイクロ波の開通・フェージング
   const reach = ctrlReach(G, t); // 1.15.0 指令所から回線でたどって届く地点（この 1 時間の AFC・ミッション。故障の停止時間と保守費は前の 1 時間の分）
+  // 1.37.0 この時間に切れた線（流れの移りの報告）と、事故波及防止リレー（研究したあと）
+  const tripped = trackTrips(G, t);
+  const tS = globalThis.__dc ? performance.now() : 0;
+  spsHour(G, lc, t, { trip, ctrlReach: reach }, tripped);
+  if (globalThis.__dc) (globalThis.__dc.sps = (globalThis.__dc.sps || 0) + performance.now() - tS), tripped.length && (globalThis.__dc.trips = (globalThis.__dc.trips || 0) + 1);
   const sol = solve(G, lc, t, { trip, ctrlReach: reach });
   let orderNowDry = 0, orderPrevDry = 0;
   if (G.runChg?.order?.status === 'pending') {
@@ -224,17 +235,19 @@ export function step(G, lc) {
       const f = r.flows.get(e.id);
       if (!f) continue;
       // 向き（1.5.1）：treeFlows の流れは親 → 子。f.p が正なら子の側へ、負なら子の側から流れ出す。to＝電気が流れ込む側の地点
+      // 1.37.0 輪の網（直流法）でも child は b の側なので、向きはこのままで正しい。n：動いている回線の数（切れた線を見つける）・loop：輪の中の線
       const childId = nodeIdOf(f.child);
-      last.lines[e.id] = { util: f.util, loss: f.loss, p: Math.abs(f.p), to: f.p >= 0 ? childId : childId === e.a ? e.b : e.a };
+      last.lines[e.id] = { util: f.util, loss: f.loss, p: Math.abs(f.p), to: f.p >= 0 ? childId : childId === e.a ? e.b : e.a, n: e.hzTrip ? 0 : lineCircuits(e, t), ...(f.loop ? { loop: true } : {}) };
       // 送れる量の 120% を超えると温度が上がる。2時間続くと保護で切れる
       if (f.util > 1.2) {
-        if (!e.overH && e.graceUntil <= t) raise(G, lc, 'lineOver', { line: e.id, what: `${lineName(G, e)}の使用率が ${Math.round(f.util * 100)}% になった。`, cool: 48 });
+        const shift = net.dc ? '' : shiftText(G, net, e, t); // 1.37.0 同じ網で 2 時間以内に線が切れていたら
+        if (!e.overH && e.graceUntil <= t) raise(G, lc, 'lineOver', { line: e.id, what: `${lineName(G, e)}の使用率が ${Math.round(f.util * 100)}% になった。${shift}`, cool: 48 });
         e.overH = (e.overH || 0) + 1;
         if (e.overH >= 2 && !((e.graceUntil || 0) > t)) {
           e.downUntil = t + 12;
           e.downCause = 'over';
           e.overH = 0;
-          addReport(G, { title: `${lineName(G, e)}が過負荷で切れた`, what: `送れる量の 120% を超えたまま2時間たち、保護装置が働いた。半日止まる。`, why: '過負荷', units: INCIDENTS.lineOver.units });
+          addReport(G, { title: `${lineName(G, e)}が過負荷で切れた`, what: `${shift}送れる量の 120% を超えたまま2時間たち、保護装置が働いた。半日止まる。`, why: '過負荷', units: INCIDENTS.lineOver.units });
           note(G, `${lineName(G, e)}が過負荷で切れた`);
         }
       } else e.overH = 0;
@@ -479,6 +492,14 @@ export function step(G, lc) {
   y.hours++;
   y.profit += rev - loan - fuel;
   y.unserved += unserved;
+  // 1.37.0 事故波及防止リレーで切った負荷（停電とは別に数える。売れない）
+  if (sol.spsCut?.size) {
+    const c = [...sol.spsCut.values()].reduce((x, v) => x + v, 0);
+    y.spsCut = (y.spsCut || 0) + c;
+    a.spsCut = (a.spsCut || 0) + c;
+    ec.spsCut = (ec.spsCut || 0) + c;
+    last.spsCut = c;
+  }
   y.served += served;
   y.maxD = Math.max(y.maxD || 0, demand);
   const sn = seasonOf(t);
