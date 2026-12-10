@@ -1281,6 +1281,8 @@ export function solve(G, lc, t, o = {}) {
   const demGen = new Map(); // 一般需要（直流・交流どちらでも届く）
   const tramInfo = new Map(); // 電鉄需要と変換所 { f, a, cap, eff, ok, acA, acF, why }
   const f0 = fcTownSplit(t);
+  const loadsByTown = new Map();
+  for (const ld of G.loads) (loadsByTown.get(ld.town) || loadsByTown.set(ld.town, []).get(ld.town)).push(ld);
   for (const n of nodesOf(G)) {
     if (!n.town) continue;
     const fg = f0.gen.get(n.id) || 0;
@@ -1290,7 +1292,7 @@ export function solve(G, lc, t, o = {}) {
     const ag = Math.max(0, fg * noise);
     const at = Math.max(0, ft * noise);
     if (!(fg + ft > 0 || ag + at > 0)) continue;
-    const qg = G.loads.filter((ld) => ld.town === n.id && ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0) * (1 - (f0.cut.get(n.id) || 0));
+    const qg = (loadsByTown.get(n.id) || []).filter((ld) => ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0) * (1 - (f0.cut.get(n.id) || 0));
     dem.set(n.id, { f: fg + ft, a: ag + at, q: qg, genA: ag, tramA: at });
     if (fg > 0 || ag > 0) demGen.set(n.id, { f: fg, a: ag, q: qg });
     if (ft > 0 || at > 0) {
@@ -1332,7 +1334,15 @@ export function solve(G, lc, t, o = {}) {
     if (!fcShare.has(key)) fcShare.set(key, share(d, dcCap(d, t) * 0.95, (n) => fcTownSplit(tt).gen.get(n) || 0));
     return fcShare.get(key);
   };
+  // 町の数 × 呼ぶ回数で重くなるので、同じ網・同じ時刻の値は覚えておく（1 回の solve の中だけ）
+  const acFcMemo = new Map();
   const acFc = (net, tt) => {
+    let mm = acFcMemo.get(net);
+    if (!mm) acFcMemo.set(net, (mm = new Map()));
+    if (!mm.has(tt)) mm.set(tt, acFcRaw(net, tt));
+    return mm.get(tt);
+  };
+  const acFcRaw = (net, tt) => {
     const sp = fcTownSplit(tt);
     let x = 0;
     for (const n of net.nodes) {

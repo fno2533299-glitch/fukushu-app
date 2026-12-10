@@ -391,6 +391,8 @@ export function step(G, lc) {
   const drDisc = new Map();
   const war = evOn(G, 'priceWar', t) ? 0.8 : 1;
   const bustle = bustleAll(G); // 1.31.0 賑わいの段で売電の単価が上がる（段 2〜5 で ×1.01〜1.04。電鉄も含む）
+  const loadsByTown = new Map();
+  for (const ld of G.loads) (loadsByTown.get(ld.town) || loadsByTown.set(ld.town, []).get(ld.town)).push(ld);
   for (const [n, d] of sol.dem) {
     const ratio = Math.min(1, sol.served.get(n) || 0);
     const gr = Math.min(1, sol.genServed?.get(n) || 0);
@@ -409,7 +411,7 @@ export function step(G, lc) {
     }
     // 停電のあった町は申し込みが減る（1か月で回復）
     if (ratio < 0.95) G.rep[n] = Math.max(0.2, (G.rep[n] ?? 1) - 0.02);
-    const loadsN = G.loads.filter((ld) => ld.town === n);
+    const loadsN = loadsByTown.get(n) || [];
     const fg = loadsN.filter((ld) => ld.type !== 'tram').reduce((a, ld) => a + loadKw(G, ld, t), 0);
     const ft = loadsN.filter((ld) => ld.type === 'tram').reduce((a, ld) => a + loadKw(G, ld, t), 0);
     const kg = fg > 0 ? (d.genA ?? d.a) / fg : 0;
