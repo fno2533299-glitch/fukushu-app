@@ -161,7 +161,7 @@ export function townSceneState(g, townId) {
       maxKw,
       shape,
       cap: ls.every((l) => Gm.loadHasGoodPf(l)),
-      inv: ls.some((l) => l.mach && !l.mach.auto && l.mach.start === 'inv'),
+      inv: ls.some((l) => (l.mach && !l.mach.auto && l.mach.start === 'inv') || Gm.driveGoodPf(l)), // 1.34.0 抄紙機の駆動のインバータも
     };
     totalNow += nowKw;
     totalMax += maxKw;
@@ -221,6 +221,7 @@ export function townSceneState(g, townId) {
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
   const shopLight = Gm.townLightSrc(g, townId); // 1.32.0 蛍光灯・水銀灯の型番が入った町は、夜の店先の灯りを白・青白に
+  const vecDrive = Gm.townHasVecDrive(g, townId); // 1.34.0 ベクトル制御の型番が入った工場は、制御盤の緑の灯り
   const crowd = crowdOf({
     stage: hasLoad ? bustle.stage : 1,
     h,
@@ -251,6 +252,7 @@ export function townSceneState(g, townId) {
     ctrl ? `c${ctrl.stage}m${ctrl.micro}` : '',
     hasAsk ? 'ask' : '',
     shopLight || '',
+    vecDrive ? 'vec' : '',
     `b${hasLoad ? bustle.stage : 1}`,
     tev ? tev.key : '',
   ].join('|');
@@ -301,6 +303,7 @@ export function townSceneState(g, townId) {
     coolRunning,
     hasAsk,
     shopLight,
+    vecDrive,
     ctrl,
     bustle,
     tev,
@@ -596,10 +599,12 @@ export function townObjectInfo(g, townId, key, sub = null) {
       const f = st.demandBy.factory;
       const pf = f?.inv ? '0.95（インバータあり）' : f?.cap ? '0.95（進相コンデンサあり）' : '0.75（進相コンデンサ等で 0.95 に改善可）';
       const u = Gm.machUsageCounts(g, townId);
-      const list = [...Object.entries(u.byModel).map(([id, n]) => `${id} ×${n}`), ...(u.autoCount ? [`標準品 ×${u.autoCount}`] : [])];
+      const list = [...Object.entries(u.byModel).filter(([id]) => id.startsWith('IM-')).map(([id, n]) => `${id} ×${n}`), ...(u.autoCount ? [`標準品 ×${u.autoCount}`] : [])]; // 1.34.0 電動機（ポンプ）の型番だけ
+      const drv = (g.loads || []).filter((l) => l.town === townId && l.type === 'factory' && l.drive);
+      const drvLine = drv.length ? ` 製紙工場の抄紙機の駆動：${[...new Set(drv.map((l) => (l.drive.auto ? '直流・速度発電機（おまかせ）' : `${l.drive.modelId}（${Gm.DRIVE_SYS[l.drive.sys]?.short || ''}）`)))].join('・')}。` : '';
       const nextDays = u.nextAt != null ? Math.max(0, Math.ceil((u.nextAt - st.t) / 24)) : null;
       const machLine = list.length ? ` この町の工場の電動機：${list.join('・')}${nextDays != null ? `（次の入れ替え あと ${nextDays} 日・実際は 15 年、ゲームでは 5 年）` : '（寿命：実際は 15 年、ゲームでは 5 年）'}。` : '';
-      text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。${machLine}`;
+      text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。${machLine}${drvLine}`;
       break;
     }
     case 'furnace':
@@ -924,6 +929,7 @@ export function townSvgHtml(st) {
           .join('')}
         <g transform="translate(${x + 42} 290)"><rect x="-12" y="-10" width="24" height="12" rx="3" fill="#2f6d8f"/><g class="tgear"><circle cx="0" cy="-4" r="3.6" fill="none" stroke="#e8ecf6" stroke-width="1.5" stroke-dasharray="2 1.5"/></g></g>
         ${big ? `<g data-k="furnace" class="tobj"><rect x="${x + 88}" y="264" width="24" height="24" rx="4" fill="#7a3222"/><circle cx="${x + 100}" cy="276" r="5" class="tbulb"/></g>` : ''}
+        ${st.vecDrive && b.idx === 0 ? `<g class="tvecpanel"><rect x="${x + 112}" y="238" width="10" height="16" rx="1.5" fill="#3d4654"/><circle cx="${x + 117}" cy="243" r="2" class="tvecled"/><circle cx="${x + 117}" cy="249" r="1.4" fill="#9aa3b2"/></g>` : ''}
         <rect x="${x + 126}" y="282" width="38" height="20" fill="#2b2b30"/>
         <g class="tboxes">${[0, 1].map((i) => `<rect x="${x + 128}" y="286" width="9" height="8" fill="#c08a4a" class="tbox" style="animation-delay:${i * 2}s"/>`).join('')}</g>
         ${st.hasAsk && b.idx === 0 ? `<g class="taskbadge"><rect x="${x + 56}" y="170" width="52" height="22" rx="11" fill="#fff8dc" stroke="#c97a00" stroke-width="1.8"/><polygon points="${x + 76},192 ${x + 86},192 ${x + 81},199" fill="#fff8dc" stroke="#c97a00" stroke-width="1.4"/><line x1="${x + 77}" y1="192" x2="${x + 85}" y2="192" stroke="#fff8dc" stroke-width="2.4"/><text x="${x + 82}" y="185" text-anchor="middle" font-size="11" font-weight="700" fill="#7a4400">相談</text></g>` : ''}

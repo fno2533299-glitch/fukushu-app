@@ -358,6 +358,8 @@ export function listPanel(g, lc) {
         const tAsk = a.type === 'tram' ? Gm.trainAskForTown(gg, a.town) : null; // 1.29.0
         if (tAsk?.at === gg.t && tAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の電鉄から相談が届いた（新しい電車の制御装置）`, { label: '相談を見る', onClick: () => openConsultFromGrid(tAsk.id) });
         const lAsk = a.type === 'lamp' ? Gm.lightAskForTown(gg, a.town) : null; // 1.32.0
+        const dAsk = a.type === 'factory' ? Gm.driveAskForTown(gg, a.town) : null; // 1.34.0
+        if (dAsk?.at === gg.t && dAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の製紙工場から相談が届いた（抄紙機の駆動）`, { label: '相談を見る', onClick: () => openConsultFromGrid(dAsk.id) });
         if (lAsk?.at === gg.t && lAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の商店街から相談が届いた（売り場の照明）`, { label: '相談を見る', onClick: () => openConsultFromGrid(lAsk.id) });
         if (tf) band(`史実：${tf.text}（${J.confText(tf.conf)}）`);
         tutEv('app:accept');

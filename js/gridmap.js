@@ -143,12 +143,14 @@ function townObjectSheet(townId, key, sub = null) {
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
   const ask = key === 'factory' ? Gm.askForTown(g, townId) : key === 'tram' ? Gm.trainAskForTown(g, townId) : key === 'shop' || key === 'lamp' ? Gm.lightAskForTown(g, townId) : null; // 1.29.0 電鉄・1.32.0 商店街の相談
+  const dAsk = key === 'factory' ? Gm.driveAskForTown(g, townId) : null; // 1.34.0 製紙工場の相談（抄紙機の駆動）
   const showModels = key === 'factory' && (g.era || 1) >= Gm.MACH_MIN_ERA;
   sheet(
     `<h2>${A.esc(info.title)}</h2>
     ${info.decorKind ? decorPicHtml(info.decorKind) : info.pic ? pic(info.pic, 'wide') : ''}
     <p>${A.esc(info.text)}</p>
     ${ask ? `<p><button class="btn primary gwide" data-openconsult="${A.esc(ask.id)}">相談を見る（あと ${Math.max(1, Math.ceil((ask.until - g.t) / 24))} 日）</button></p>` : ''}
+    ${dAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(dAsk.id)}">製紙工場の相談を見る（あと ${Math.max(1, Math.ceil((dAsk.until - g.t) / 24))} 日）</button></p>` : ''}
     ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}
     ${showModels ? '<p><button class="btn gwide" data-openmodels>型番の一覧</button></p>' : ''}
     ${info.units.length ? `<h3>関係する単元</h3>${unitButtons(info.units)}` : ''}`,

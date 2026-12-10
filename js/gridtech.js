@@ -8,6 +8,7 @@ import { addReport, newMissions, note } from './gridevents.js';
 import { canSpend, eraStatus, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
 import { CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
 import { openedAreas } from './gridstep.js';
+import { askDriveOnTech } from './griddrive.js';
 
 export const TECHS = [
   // ---- 明治後期（era: 2） ----
@@ -275,9 +276,13 @@ export const TECHS = [
     opensText: '指令所 段 5「総合自動給電」',
     src: 'S50（東北電力 1967）',
   },
+  // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談でベクトル制御が選べる）
+  { id: 'vector', era: 6, year: 1979, conf: true, name: 'ベクトル制御（誘導電動機）', gates: ['vector'], k: 25, days: 12, opens: [{ drive: 'vec' }], opensText: '工場の相談でベクトル制御', src: '電気学会 でんきの礎 第9回（1979 東芝・安川）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
+// 研究で開くものの言い方（設備は「建てられる」、相談の選択肢は「選べる」）
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive) ? '選べる' : '建てられる');
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
 function matchOpen(o, q) {
@@ -294,6 +299,7 @@ function matchOpen(o, q) {
   if (q.strait && o.strait) return true;
   if (q.hop && o.hop) return true;
   if (q.cable && o.cable) return true;
+  if (q.drive !== undefined && o.drive === q.drive) return true; // 1.34.0
   return false;
 }
 
@@ -431,8 +437,9 @@ export function finishTechRecord(G, t, { report = true, lc = null } = {}) {
   if (report) {
     const yr = t.conf && t.year ? `史実 ${t.year}年` : '年未確認';
     note(G, `「${t.name}」の研究が終わった（${t.opensText}が使える）`);
-    addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が建てられるようになった（${yr}）。`, units: [], ok: true });
+    addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が${techVerb(t)}ようになった（${yr}）。`, units: [], ok: true });
   }
+  if (t.id === 'vector') askDriveOnTech(G); // 1.34.0 研究を終えた日に抄紙機の駆動の相談を 1 件
   if (lc) tryAdvanceEra(G, lc);
 }
 
@@ -504,6 +511,7 @@ export function hasBuiltTech(G, t) {
     if (o.strait) return (G.lines || []).some((l) => !LINES[l.kind]?.dc && !l.hop && !(l.cableKm > 0) && ((l.seaKm || 0) > 0 || (G.terrain === 'japan' && ((l.a === 'shimonoseki' && l.b === 'kokura') || (l.a === 'kokura' && l.b === 'shimonoseki')))));
     if (o.hop) return (G.lines || []).some((l) => l.hop || (!LINES[l.kind]?.dc && ((l.a === 'hiroshima' && l.b === 'matsuyama') || (l.a === 'matsuyama' && l.b === 'hiroshima'))));
     if (o.cable) return (G.lines || []).some((l) => (l.cableKm || 0) > 0);
+    if (o.drive) return (G.loads || []).some((l) => l.type === 'factory' && l.drive && !l.drive.auto && l.drive.sys === o.drive); // 1.34.0
     return false;
   });
 }

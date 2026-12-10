@@ -320,7 +320,7 @@ export function managePanel(g, lc) {
             <p class="spread"><b>${A.esc(t.name)}</b><span class="mtags"><span class="mtag mut">${yrTag}</span>${stTag}</span></p>
             <p class="small muted">開く：${A.esc(t.opensText)}${reqSet.has(t.id) ? ' ・ 次の時代への条件' : ''}</p>
             ${!done ? `<p class="small">${yen(cost)} ・ ${t.days}日${t.master ? ' ・ 定着が要る' : ''}</p>` : ''}
-            ${lt ? `<div class="res ok"><p class="small"><b>完了</b>：${A.esc(lt.opensText || t.opensText)}が建てられるようになった</p></div>` : ''}
+            ${lt ? `<div class="res ok"><p class="small"><b>完了</b>：${A.esc(lt.opensText || t.opensText)}が${Gm.techVerb(t)}ようになった</p></div>` : ''}
             ${!done && !doing ? `<div class="rdbtns"><button class="btn small${q.ok ? ' primary' : ''}" data-tech="${t.id}" ${q.ok ? '' : 'disabled'}>研究を始める<small>${yen(cost)}・${t.days}日</small></button></div>` : ''}
             ${!done && !doing && !q.ok && q.why ? `<p class="small gwhy">${A.esc(q.why)}</p>` : ''}
             ${!done && !doing && !DEV.demo && q.gates ? unitButtons(units) : ''}

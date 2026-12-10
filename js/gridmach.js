@@ -458,8 +458,23 @@ export function lightModelsTableHtml(grid, { interactive = false } = {}) {
     <p class="gm-note">売り場 1 つ（${Gm.LIGHT_ROOM.X} m × ${Gm.LIGHT_ROOM.Y} m・1 日 5 時間点灯・${Gm.LOADS.lamp.rate} 円/kWh。ゲームの値）。元が取れる年数は今の売り場（白熱・直接形・暗い・年 1 回 ${Gm.LIGHT_BASE_KW.toFixed(2)} kW）と比べる。寿命は実際 8〜10 年（未確認）、ゲームでは工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い ○ の型番を選ぶ。</p>`;
 }
 
+// 1.34.0 抄紙機の駆動の型番の表（元が取れる年数は おまかせ＝直流・速度発電機と比べる）
+export function driveModelsTableHtml(grid, { interactive = false } = {}) {
+  const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'drive');
+  if (!ms.length) return '<p class="small">まだありません（設計画面の「型番として残す」で残せます。工場・電鉄・照明の型番と合わせて 20 個まで）。</p>';
+  const usage = Gm.machUsageCounts(grid);
+  const rows = [...ms].reverse().map((x) => {
+    const ev = Gm.evaluateDrive(x.d);
+    const py = ev.pass ? Gm.drivePayYears(ev) : null;
+    const base = ev.id === Gm.driveModelId(Gm.DRIVE_STD_DESIGN);
+    return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-dcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.upkeep)}</td><td class="num">${ev.pf.toFixed(2)}</td><td class="num">${base ? '基準' : py == null ? '—' : `${py.toFixed(1)} 年`}</td></tr>`;
+  }).join('');
+  return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>設備費</th><th>保守/年</th><th>力率</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note">抄紙機の区画 1 つ（100 kW 級。費用はゲームの値）。電力はどれも同じ。元が取れる年数は おまかせ（直流・速度発電機 ${fmtYen(Gm.driveCost(Gm.DRIVE_STD_DESIGN))}・保守 ${fmtYen(Gm.driveUpkeep(Gm.DRIVE_STD_DESIGN))}/年）と比べる。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用（設備費＋保守費）がいちばん安い ○ の型番を選ぶ（ベクトル制御は研究の後）。</p>`;
+}
+
 function renderModelsTableHtml(grid, { fNet = 50, townId = null, reverse = false, interactiveLoad = false, showStandardCol = true } = {}) {
-  const raw = (grid?.mach?.models || []).filter((x) => !x.kind); // 1.29.0 電車・1.32.0 照明の型番は別の表
+  const raw = (grid?.mach?.models || []).filter((x) => !x.kind); // 1.29.0 電車・1.32.0 照明・1.34.0 抄紙機の駆動の型番は別の表
   const models = reverse ? [...raw].reverse() : [...raw];
   const usage = Gm.machUsageCounts(grid);
   const stdId = grid?.mach?.standard || null;
@@ -1122,6 +1137,13 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
         .map((a) => {
           const tname = Gm.nodeOf(grid, a.town)?.name || a.town;
           const leftD = Math.max(1, Math.ceil((a.until - grid.t) / 24));
+          if (a.kind === 'drive') {
+            return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}の製紙工場（抄紙機の駆動）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(Gm.DRIVE_TRIGGERS[a.trigger] || Gm.DRIVE_TRIGGERS.app)}：方式・速さの検出・磁束の位相の求め方を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+          }
           if (a.kind === 'light') {
             return `<div class="gc-card gc-askrow">
             <p class="spread"><b>${esc(tname)}の商店街（売り場の照明）</b><small>あと ${leftD} 日</small></p>
@@ -1160,6 +1182,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       <div data-gc="modelsWrap"></div>
       ${models.some((x) => x.kind === 'train') ? `<h3 class="gc-h">電車の制御装置の型番</h3>${trainModelsTableHtml(grid)}` : ''}
       ${models.some((x) => x.kind === 'light') ? `<h3 class="gc-h">売り場の照明の型番</h3>${lightModelsTableHtml(grid)}` : ''}
+      ${models.some((x) => x.kind === 'drive') ? `<h3 class="gc-h">抄紙機の駆動の型番</h3>${driveModelsTableHtml(grid)}` : ''}
     </div>
   </div>`;
 
