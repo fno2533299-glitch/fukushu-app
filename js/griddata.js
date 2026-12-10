@@ -58,7 +58,7 @@ export function initFuel() {
 export const PLANTS = {
   dcCoal: { name: '直流の石炭火力', short: '直流火力', era: 1, ac: false, coal: true, fuel: 'coal', eff: [0.05, 0.1], start: 4, min: 0.3, bs: true, build: 24, gates: ['dc'], perf: 'dc', at: 'town', sizes: [[25, 3000], [50, 4000], [100, 5500], [200, 8000]] },
   acCoal: { name: '石炭火力（汽力・交流）', short: '石炭火力', era: 2, ac: true, coal: true, fuel: 'coal', eff: [0.08, 0.18], start: 6, min: 0.3, bs: true, build: 72, gates: ['gen', 'coal'], perf: 'coal', at: 'coal', sizes: [[500, 15000], [1000, 18000], [2000, 24000], [5000, 40000]] },
-  bigCoal: { name: '大型の石炭火力（高圧ボイラ）', short: '大型火力', era: 4, ac: true, coal: true, fuel: 'coal', eff: [0.15, 0.28], start: 12, min: 0.4, bs: false, build: 240, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'bigcoal', blueprint: 'bigCoal', sizes: [[20000, 80000], [40000, 125000], [75000, 200000], [125000, 300000, { era: 6 }]] },
+  bigCoal: { name: '大型の石炭火力', short: '大型火力', era: 4, ac: true, coal: true, fuel: 'coal', eff: [0.15, 0.28], start: 12, min: 0.4, bs: false, build: 240, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'bigcoal', blueprint: 'bigCoal', sizes: [[20000, 80000], [40000, 125000], [75000, 200000], [125000, 300000, { era: 6 }]] },
   oilFire: { name: '重油専焼の火力', short: '重油火力', era: 6, ac: true, coal: true, fuel: 'oil', eff: [0.28, 0.36], start: 8, min: 0.3, bs: false, build: 360, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[125000, 250000], [325000, 520000, { blueprint: 'bigOil' }], [600000, 840000, { blueprint: 'bigOil' }]] },
   lngFire: { name: 'LNG 火力', short: 'LNG 火力', era: 6, ac: true, coal: true, fuel: 'lng', eff: [0.33, 0.38], start: 6, min: 0.3, bs: false, build: 420, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[350000, 650000], [600000, 1000000], [1000000, 1500000, { blueprint: 'bigLng' }]] },
   nuclear: { name: '原子力発電所', short: '原子力', era: 6, ac: true, coal: true, fuel: 'nuclear', eff: [0.31, 0.34], start: 72, min: 0.95, bs: false, build: 1440, gates: ['gen', 'nuclear'], masteredGate: true, perf: 'nuclear', at: 'nuclear', sizes: [[166000, 600000], [340000, 1100000], [460000, 1400000], [560000, 1650000, { blueprint: 'bigNuc' }]] },
@@ -67,6 +67,38 @@ export const PLANTS = {
   dam: { name: '貯水池式の水力（ダム）', short: '水力（ダム）', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 720, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'dam', sizes: [[100000, 400000], [200000, 700000], [350000, 1050000, { blueprint: 'dam350' }]] },
   pumped: { name: '揚水発電所', short: '揚水', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 900, gates: ['gen', 'hydro', 'pumped'], masteredGate: true, perf: 'pumped', at: 'pumped', sizes: [[100000, 300000], [250000, 650000], [500000, 1150000], [1200000, 2400000, { blueprint: 'bigPump' }]] },
 };
+// ---- 1.35.0 発電所を見る：火力の方式と効率の鎖（送電端の上限 ＝ ボイラ × 熱サイクル × 発電機 ×（1 − 所内率））----
+// 熱サイクル効率は ツール/発電所/make_plant_ts.py の結果（蒸気表 IAPWS-IF97・復水器 5 kPa・タービンの内部効率 85%）。gridplantts.js の eta と同じ値（テストで確かめる）
+export const CYCLE_ETA = { small: 0.271748, small_regen: 0.29033, regen: 0.35442, reheat: 0.415263, sc: 0.443631 };
+// cyc：建てたときの方式（gridplantts.js のキー）・gen：発電機の効率・aux：所内率・H：燃料の発熱量 kJ/kg（ゲームの値）・W：景色の幅
+// ボイラ効率は上限 eff[1] から逆算する（今の発電所の効率は変えない）。直流の石炭火力は方式を持たない（T-s 線図なし）
+export const PLANT_VIEW = {
+  dcCoal: { cyc: null, gen: null, aux: null, H: 25000, W: 600 },
+  acCoal: { cyc: 'small', gen: 0.975, aux: 0.07, H: 25000, W: 960 },
+  bigCoal: { cyc: 'regen', gen: 0.975, aux: 0.06, H: 25000, W: 960 },
+  oilFire: { cyc: 'reheat', gen: 0.975, aux: 0.035, H: 41000, W: 960 },
+  lngFire: { cyc: 'sc', gen: 0.975, aux: 0.035, H: 54000, W: 960 },
+};
+// 燃料を運ぶ船（1 隻の量 t。ゲームの値）
+export const FUEL_SHIP = { coal: { name: '石炭船', t: 3000 }, oil: { name: 'タンカー', t: 20000 }, lng: { name: 'LNG 船', t: 60000 } };
+export const plantViewable = (p) => !!PLANT_VIEW[typeof p === 'string' ? p : p?.type];
+export function plantChain(p) {
+  const type = typeof p === 'string' ? p : p?.type;
+  const V = PLANT_VIEW[type];
+  if (!V?.cyc) return null;
+  const cyc = CYCLE_ETA[V.cyc];
+  const top = PLANTS[type].eff[1];
+  const boiler = top / (cyc * V.gen * (1 - V.aux));
+  return { cycKey: V.cyc, boiler, cyc, gen: V.gen, aux: V.aux, top: boiler * cyc * V.gen * (1 - V.aux) };
+}
+// 1 時間に燃やす燃料 B ＝ 3600P ÷（η_発電端 × H）（t/h）。effSend：いまの送電端効率（plantEff）。η_発電端 ＝ effSend ÷（1 − 所内率）
+export function plantFuelTph(p, kw, effSend) {
+  const type = typeof p === 'string' ? p : p?.type;
+  const V = PLANT_VIEW[type];
+  if (!V || !(effSend > 0) || !(kw > 0)) return 0;
+  const etaGen = effSend / (1 - (V.aux || 0));
+  return (3600 * kw) / (etaGen * V.H) / 1000;
+}
 export const POND_HOURS = 6; // 池の大きさ＝出力の6時間分。1日に入る水も同じ量（流量 1.0 のとき）
 export const DAM_HOURS = 480; // 1.11.0 貯水池式：池＝出力の20日分（480時間分）。1時間に入る水＝出力×流量×0.4（1日に9.6時間分）
 export const PUMPED_HOURS = 8; // 1.12.0 揚水：池＝出力の8時間分（くみ上げ量 kWh）。往復効率 0.66〜0.72

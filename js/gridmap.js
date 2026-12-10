@@ -17,7 +17,7 @@ import {
 import { mapAnimOn, markOf, marks, still, terrainOn, waveOf } from './gridfx.js';
 import { buildTap, candidates, closeSel, drawMenu, goUnit, openSel, pick, sheet, unitButtons } from './gridsel.js';
 import { bindOutlook, outlookHtml, townSupplyText } from './griddetail.js';
-import { tutEv, tutFollow, openConsultFromGrid, openConsultListFromGrid, openMotorFromGrid } from './gridquiz.js';
+import { tutEv, tutFollow, openConsultFromGrid, openConsultListFromGrid, openMotorFromGrid, openPlantFromGrid } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 
 export let panTimer = 0;
@@ -34,7 +34,7 @@ export function openTownView(id) {
   drawMenu();
   showTownViewDom(true);
 }
-function closeTownView() {
+export function closeTownView() {
   if (!U.townView) return;
   U.townView = null;
   const tv = document.querySelector('[data-townview]');
@@ -139,7 +139,7 @@ function decorPicHtml(kind) {
 }
 function townObjectSheet(townId, key, sub = null) {
   const g = G();
-  const info = Tw.townObjectInfo(g, townId, key, sub);
+  const info = Tw.townObjectInfo(g, townId, key, sub, learningNow());
   if (!info) return;
   if (info.pic) seen(PIC[info.pic]);
   const hasMotor = key === 'factory' && (g.loads || []).some((l) => l.town === townId && l.type === 'factory' && l.kw > 0);
@@ -154,6 +154,7 @@ function townObjectSheet(townId, key, sub = null) {
     ${dAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(dAsk.id)}">製紙工場の相談を見る（あと ${Math.max(1, Math.ceil((dAsk.until - g.t) / 24))} 日）</button></p>` : ''}
     ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}
     ${showModels ? '<p><button class="btn gwide" data-openmodels>型番の一覧</button></p>' : ''}
+    ${info.plants ? info.plants.map((x) => `<p><button class="btn ${x.on ? 'primary ' : ''}gwide" data-openplant="${A.esc(x.id)}">発電所を見る${info.plants.length > 1 ? `（${A.esc(x.label)}）` : ''}</button></p>`).join('') : ''}
     ${info.units.length ? `<h3>関係する単元</h3>${unitButtons(info.units)}` : ''}`,
     ({ onAll, close }) => {
       onAll('[data-openconsult]', 'click', (e) => {
@@ -164,6 +165,11 @@ function townObjectSheet(townId, key, sub = null) {
       onAll('[data-openmotor]', 'click', () => {
         close();
         openMotorFromGrid(townId, 'now');
+      });
+      onAll('[data-openplant]', 'click', (e) => {
+        const id = e.currentTarget.dataset.openplant;
+        close();
+        openPlantFromGrid(id);
       });
       onAll('[data-openmodels]', 'click', () => {
         close();

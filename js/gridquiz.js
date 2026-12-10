@@ -6,9 +6,10 @@ import * as L from './logic.js';
 import * as Dv from './griddev.js';
 import * as Mn from './gridmenu.js';
 import { U } from './gridstate.js';
-import { A, bindDevBand, demoNoQuestion, DEV, devBand, drawPanel, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
+import { A, bindDevBand, demoNoQuestion, detailOpen, DEV, devBand, drawPanel, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
 import { act, announceDone, band } from './gridfx.js';
-import { goUnit, sheet, unitButtons } from './gridsel.js';
+import { goUnit, openSel, sheet, unitButtons } from './gridsel.js';
+import { closeTownView } from './gridmap.js';
 
 export async function openMotorFromGrid(townId, startMode = 'now') {
   const M = await import('./gridmach.js');
@@ -19,6 +20,26 @@ export async function openMotorFromGrid(townId, startMode = 'now') {
     unitButtonsHtml: unitButtons(M.SHEET_UNITS),
     onGoUnit: goUnit,
     onOpenConsult: (askId) => openConsultFromGrid(askId),
+  });
+}
+
+// 1.35.0 発電所を見る（火力）。町を見る・地点の詳細・地点のメニューから
+export async function openPlantFromGrid(plantId) {
+  const M = await import('./gridplant.js');
+  M.openPlantView({
+    getGrid: G,
+    getLc: learningNow,
+    plantId,
+    unitButtons,
+    onGoUnit: goUnit,
+    // 調速機の「設定を変える」：地点の詳細の設備の欄で、その発電所の調速機を開く（1.23.0）
+    onGov: (p) => {
+      if (!p) return;
+      if (U.townView) closeTownView();
+      detailOpen.add('facil');
+      detailOpen.add(`gov-${p.id}`);
+      openSel('node', p.site, true);
+    },
   });
 }
 

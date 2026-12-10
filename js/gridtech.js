@@ -90,7 +90,7 @@ export const TECHS = [
   // ---- 昭和前期（era: 4） ----
   {
     id: 'bigCoal', era: 4, year: null, conf: false,
-    name: '大型の石炭火力（高圧ボイラ）',
+    name: '大型の石炭火力',
     gates: ['gen', 'coal'], k: 25, days: 12,
     opens: [{ plant: 'bigCoal' }],
     opensText: '大型の石炭火力',

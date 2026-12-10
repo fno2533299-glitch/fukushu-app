@@ -133,6 +133,7 @@ export function nodeMenu(g, lc, id) {
   if (buildChoices(g, lc, id).length) items.push({ k: 'build', label: '建設', branch: true });
   if (lineChoices(g, lc, id).length) items.push({ k: 'line', label: '線を引く', branch: true });
   if (Gm.nodeOf(g, id)?.town) items.push({ k: 'town', label: '町を見る' });
+  if ((g.plants || []).some((p) => p.site === id && Gm.plantViewable(p))) items.push({ k: 'plant', label: '発電所を見る' }); // 1.35.0（火力があるとき）
   if (g.ctrl?.site === id) items.push({ k: 'ctrl', label: '指令所' }); // 1.15.0
   items.push({ k: 'detail', label: '詳細' });
   const rm = removables(g, id);
