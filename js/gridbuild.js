@@ -20,6 +20,7 @@ import { step } from './gridstep.js';
 import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFactory } from './gridconsult.js';
 import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen, tramVolt } from './gridtrain.js';
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
+import { maybeAskDriveOnFactory } from './griddrive.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -1181,7 +1182,10 @@ export function acceptApp(G, appId) {
   if (app.type === 'factory') {
     const ask = maybeAskOnFactory(G, ld);
     if (ask) initFactoryMachLife(G, ld, { existing: false });
-    else installOnNewFactory(G, ld);
+    else {
+      installOnNewFactory(G, ld);
+      maybeAskDriveOnFactory(G, ld); // 1.34.0 高度成長から：ポンプの相談が来なかったら 30% で製紙工場から抄紙機の駆動の相談
+    }
   }
   // 1.29.0 電鉄（高度成長から）：50% で電車の制御装置の相談。来なければ残した型番のいちばん安いもの（なければ抵抗制御）
   if (app.type === 'tram' && trainOpen(G)) {

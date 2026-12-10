@@ -2278,3 +2278,12 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .glight .gc-formula { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .glight .glray { animation: none; } }
 .glight .glmut { fill: #cfd4de; font-size: 10px; }
+/* 1.34.0 工場のベクトル制御：制御盤の緑の灯り（町を見る）・相談の画面 */
+.gtownsvg .tvecled { fill: #3ddc84; }
+.gtownsvg .tdark .tvecled { fill: #2a5a3e; }
+.gdrive .gd-eq { font-size: 0.78rem; overflow-wrap: anywhere; }
+.gdrive .gd-cap { margin-top: 2px; }
+.gdrive .gc-seg button[disabled] { opacity: 0.4; }
+.gdrive .gm-barbot button[disabled] { opacity: 0.4; }
+.gdrive .gm-vals p { margin: 0; display: flex; flex-direction: column; }
+.gdrive .gm-vals span { font-size: 0.72rem; color: var(--muted); }

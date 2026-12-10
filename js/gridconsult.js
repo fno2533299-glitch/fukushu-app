@@ -328,6 +328,7 @@ export function ensureMach(G) {
   if (typeof G.mach.standard !== 'string') G.mach.standard = null;
   if (!G.mach.trainByTown || typeof G.mach.trainByTown !== 'object') G.mach.trainByTown = {};
   if (!G.mach.lightByTown || typeof G.mach.lightByTown !== 'object') G.mach.lightByTown = {}; // 1.32.0 照明を納めた数
+  if (!G.mach.driveByTown || typeof G.mach.driveByTown !== 'object') G.mach.driveByTown = {}; // 1.34.0 抄紙機の駆動を納めた数
   return G.mach;
 }
 
@@ -340,20 +341,20 @@ export function townMachHz(G, townId) {
 }
 
 // 1.29.0 相談の種類：'motor'（工場の電動機）・'train'（電鉄の電車の制御装置）。古い相談は kind なし＝motor
-export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : 'motor'); // 1.32.0 'light'（商店街の売り場の照明）
+export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : a?.kind === 'drive' ? 'drive' : 'motor'); // 1.32.0 'light'（商店街の売り場の照明）・1.34.0 'drive'（製紙工場の抄紙機の駆動）
 export function askForTown(G, townId, kind = 'motor') {
   return (G?.mach?.asks || []).find((a) => a.town === townId && askKind(a) === kind) || null;
 }
 
 // その町の申し込みの届きやすさ倍率（納めた数で 3 件まで ×1.1）
 export function machAppK(G, townId) {
-  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0)); // 1.29.0 電鉄・1.32.0 照明に納めた数も
+  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0) + (G?.mach?.driveByTown?.[townId] || 0)); // 1.29.0 電鉄・1.32.0 照明・1.34.0 抄紙機の駆動に納めた数も
   return Math.pow(MACH_APP_K, n);
 }
 
-// インバータ納品済みなら進相コンデンサと同等に力率 0.95 を効かせる
+// インバータ納品済みなら進相コンデンサと同等に力率 0.95 を効かせる（1.34.0 抄紙機の駆動の V/f・ベクトル制御も）
 export function loadHasGoodPf(ld) {
-  return !!(ld && (ld.cap || (ld.mach && !ld.mach.auto && ld.mach.start === 'inv')));
+  return !!(ld && (ld.cap || (ld.mach && !ld.mach.auto && ld.mach.start === 'inv') || (ld.drive && !ld.drive.auto && (ld.drive.sys === 'vf' || ld.drive.sys === 'vec'))));
 }
 
 // モータちらつき事故の発生率（通常 0.02、Y-Δ 納品 1/3、インバータ納品 0）
@@ -421,6 +422,7 @@ export function machUsageCounts(G, townId = null) {
   for (const ld of G?.loads || []) {
     if (ld.type === 'tram' && ld.train && !ld.train.auto && ld.train.modelId && (!townId || ld.town === townId)) byModel[ld.train.modelId] = (byModel[ld.train.modelId] || 0) + 1; // 1.29.0
     if (ld.type === 'lamp' && ld.light && !ld.light.auto && ld.light.modelId && (!townId || ld.town === townId)) byModel[ld.light.modelId] = (byModel[ld.light.modelId] || 0) + 1; // 1.32.0
+    if (ld.type === 'factory' && ld.drive && !ld.drive.auto && ld.drive.modelId && (!townId || ld.town === townId)) byModel[ld.drive.modelId] = (byModel[ld.drive.modelId] || 0) + 1; // 1.34.0
     if (ld.type !== 'factory') continue;
     if (townId && ld.town !== townId) continue;
     total += 1;
@@ -463,7 +465,7 @@ export function pickMachForTown(G, townId) {
   }
   let best = null;
   for (const mod of m?.models || []) {
-    if (mod.kind) continue; // 1.29.0 電車・1.32.0 照明の型番は工場に入れない
+    if (mod.kind) continue; // 1.29.0 電車・1.32.0 照明・1.34.0 抄紙機の駆動の型番はポンプに入れない
     const r = evalModelForTown(mod, fNet, era);
     if (!r.ok) continue;
     if (!best || r.cost15y < best.cost15y) best = { kind: 'autoModel', model: mod, d: mod.d, fNet, ev: r.ev, cost15y: r.cost15y, auto: false };
@@ -666,7 +668,7 @@ export function deliverMach(G, askId, rawD) {
   const idx = m.asks.findIndex((a) => a.id === askId);
   if (idx < 0) return { ok: false, why: 'この相談はもう終わっている' };
   const ask = m.asks[idx];
-  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : '電鉄の相談は電車の制御装置で答える' };
+  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : askKind(ask) === 'drive' ? '製紙工場の相談は抄紙機の駆動で答える' : '電鉄の相談は電車の制御装置で答える' };
   const fNet = townMachHz(G, ask.town);
   const era = G.era || MACH_MIN_ERA;
   const ev = evaluateMach(rawD, fNet, era);
@@ -731,7 +733,7 @@ export const DR_DISC = 0.05;
 export const DR_WHY = '需給がひっ迫したとき、電力会社の通告で大口の工場が使う量を抑え、代わりに料金を割り引く契約。昭和 40 年代の特約料金制度に始まり、1979 年に需給調整契約へ名前が変わった（出典 RIETI DP 15-J-053）';
 export const DR_RULE = '運転中の発電機の余力が需要 × 予備力の目標に届かない時間に、調整できる分だけ工場の需要を下げる（負荷遮断より先に効く。下げた分は停電に数えず、売電もない）。調整できる分の料金は、ふだんから 5% 割り引く';
 export const drOpen = (G) => (G?.era || 1) >= DR_ERA;
-export const drShare = (G, town) => Math.min(DR_CAP, DR_STEP * (G?.mach?.byTown?.[town] || 0));
+export const drShare = (G, town) => Math.min(DR_CAP, DR_STEP * ((G?.mach?.byTown?.[town] || 0) + (G?.mach?.driveByTown?.[town] || 0))); // 1.34.0 抄紙機の駆動も工場なので数える
 export const drOn = (G, town) => drOpen(G) && !!G?.dr?.towns?.[town] && drShare(G, town) > 0;
 export function townFactoryKw(G, town, t = G?.t || 0) {
   let s = 0;

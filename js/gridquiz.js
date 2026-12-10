@@ -56,6 +56,7 @@ export async function openConsultFromGrid(askId) {
   const kind = (g?.mach?.asks || []).find((a) => a.id === askId)?.kind;
   if (kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
   if (kind === 'light') return openLightConsultFromGrid(askId); // 1.32.0
+  if (kind === 'drive') return openDriveConsultFromGrid(askId); // 1.34.0
   const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
@@ -143,6 +144,36 @@ export async function openLightConsultFromGrid(askId) {
       const r = Gm.deliverLightAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の商店街はおまかせ（今の白熱電球のまま・見返りなし）で済ませた`);
+      return r;
+    },
+  });
+}
+
+// 1.34.0 製紙工場の相談（抄紙機の区画の駆動。ベクトル制御）
+export async function openDriveConsultFromGrid(askId) {
+  const T = await import('./griddriveui.js');
+  const g = G();
+  T.openDriveConsultSheet({
+    grid: g,
+    askId,
+    vecOpen: Gm.driveVecOpen(g, learningNow()),
+    unitButtonsHtml: unitButtons(Gm.DRIVE_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveDriveModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverDrive(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の製紙工場に ${r.id} を納めた（相談料 +${yenShort(r.fee)}・${r.ev.inverter ? `力率 ${r.pf0.toFixed(2)}→${r.pf1.toFixed(2)}` : '力率は今のまま'}）`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverDriveAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の製紙工場はおまかせ（直流・速度発電機・見返りなし）で済ませた`);
       return r;
     },
   });

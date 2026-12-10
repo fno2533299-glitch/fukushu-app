@@ -19,6 +19,7 @@ import { runChgDaily, updateAutoGamma } from './gridecon.js';
 import { drDayLog, factoryFlickerProb, machAppK, replaceExpiredMachs } from './gridconsult.js';
 import { replaceExpiredTrains } from './gridtrain.js';
 import { replaceExpiredLights } from './gridlight.js';
+import { replaceExpiredDrives } from './griddrive.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -677,6 +678,7 @@ export function daily(G, lc) {
   replaceExpiredMachs(G);
   replaceExpiredTrains(G); // 1.29.0
   replaceExpiredLights(G); // 1.32.0
+  replaceExpiredDrives(G); // 1.34.0
   // 年の変わり目：スコアを残す
   if (day > 0 && day % YEAR_DAYS === 0) closeYear(G);
   G.dayMark = { idx: G.yr.idx, profit: G.yr.profit };
