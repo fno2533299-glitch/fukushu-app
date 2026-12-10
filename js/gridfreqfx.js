@@ -425,7 +425,8 @@ export function openFreqOverlay(g, lc, opts = {}) {
     const area = (lo, hi) => (hs.length === 1
       ? `M0,${Y(hi(hs[0])).toFixed(1)} L${W},${Y(hi(hs[0])).toFixed(1)} L${W},${Y(lo(hs[0])).toFixed(1)} L0,${Y(lo(hs[0])).toFixed(1)}Z`
       : `M${hs.map((h, i) => `${X(i).toFixed(1)},${Y(hi(h)).toFixed(1)}`).join(' L')} L${hs.map((h, i) => `${X(hs.length - 1 - i).toFixed(1)},${Y(lo(hs[hs.length - 1 - i])).toFixed(1)}`).join(' L')}Z`);
-    const line = (f) => (hs.length === 1 ? `M0,${Y(f(hs[0])).toFixed(1)} L${W},${Y(f(hs[0])).toFixed(1)}` : `M${hs.map((h, i) => `${X(i).toFixed(1)},${Y(f(h)).toFixed(1)}`).join(' L')}`);
+    // 1.33.1 縦の目盛り（Yf）を受け取る。周波数の線は FY で描く（電力の Y のままだと枠の外に出て見えなかった）
+    const line = (f, Yf = Y) => (hs.length === 1 ? `M0,${Yf(f(hs[0])).toFixed(1)} L${W},${Yf(f(hs[0])).toFixed(1)}` : `M${hs.map((h, i) => `${X(i).toFixed(1)},${Yf(f(h)).toFixed(1)}`).join(' L')}`);
     const stepMark = zRange > 72 ? 24 : zRange > 24 ? 6 : zRange > 6 ? 3 : 1;
     const marks = hs.map((h, i) => {
       const hr = h[0] % 24;
@@ -460,7 +461,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
         <svg class="gchart gmo" viewBox="0 0 ${W} ${FH}" data-zsvg>
           <rect x="0" y="${FY(Gm.FREQ.ok)}" width="${W}" height="${FY(-Gm.FREQ.ok) - FY(Gm.FREQ.ok)}" fill="var(--ok-bg)"/>
           <line x1="0" x2="${W}" y1="${FY(-Gm.FREQ.shed1)}" y2="${FY(-Gm.FREQ.shed1)}" stroke="var(--idk)" stroke-dasharray="3 3"/>
-          <path d="${line((h) => h[6])}" fill="none" stroke="var(--text)" stroke-width="1.6"/>${freqDots}${curF}
+          <path d="${line((h) => h[6], FY)}" fill="none" stroke="var(--text)" stroke-width="1.6"/>${freqDots}${curF}
         </svg>`
       : '<p class="small note">直流のあいだは周波数がありません。</p>';
 
