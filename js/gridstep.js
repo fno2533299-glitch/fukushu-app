@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, openEra, optOn, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
+  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -20,6 +20,7 @@ import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
+import { finishPlantMods } from './gridmod.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -85,6 +86,7 @@ export function step(G, lc) {
   finishCircuits(G, t);
   finishUpgradeLines(G, t);
   finishDualHz(G, t);
+  finishPlantMods(G, lc, t); // 1.36.0 火力の改造の完成
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
   const failsBefore = G.acc.fails || 0, repairBefore = G.acc.repair || 0;
@@ -142,7 +144,7 @@ export function step(G, lc) {
     if (!net.dc && r.K) last.K = Math.max(last.K, r.K);
     for (const st of r.started || []) {
       fuel += st.cost;
-      fuelEntries.push({ fk: P(st.p).fuel || 'coal', pf: st.cost });
+      fuelEntries.push({ fk: plantFuel(st.p), pf: st.cost });
       ec.startCost = (ec.startCost || 0) + st.cost;
       ec.starts = (ec.starts || 0) + 1;
       const ep = (ec.plants[st.p.id] ||= { gen: 0, fuel: 0, waste: 0, startCost: 0, starts: 0 });
@@ -160,7 +162,7 @@ export function step(G, lc) {
       const pf = plantFuelCost(G, lc, p, o, t); // 1.15.2 部分負荷の効率（捨てた分も燃料は使う。直流火力・原子力も同じ式）
       fuel += pf;
       opFuel += pf;
-      if (pf > 0) fuelEntries.push({ fk: P(p).fuel || 'coal', pf });
+      if (pf > 0) fuelEntries.push({ fk: plantFuel(p), pf });
       const pw = r.plantWaste?.get(p.id) || 0;
       if (o > 0 || pf > 0 || pw > 0) {
         const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
@@ -178,7 +180,7 @@ export function step(G, lc) {
       }
       const yg = (G.yr.gen ||= { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 });
       if (P(p).coal) {
-        const fk = P(p).fuel || 'coal';
+        const fk = plantFuel(p);
         yg[fk] = (yg[fk] || 0) + o;
       } else {
         yg.hydro = (yg.hydro || 0) + o;
@@ -506,6 +508,7 @@ export function step(G, lc) {
   finishCircuits(G, G.t);
   finishUpgradeLines(G, G.t);
   finishDualHz(G, G.t);
+  finishPlantMods(G, lc, G.t);
 }
 // 1.10.2 回線の増設の完成（工事の間は l.n に数えず、終わってから増やす）
 function finishCircuits(G, t) {

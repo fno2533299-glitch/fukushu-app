@@ -8,7 +8,7 @@ import * as Mn from './gridmenu.js';
 import { U } from './gridstate.js';
 import { A, bindDevBand, demoNoQuestion, detailOpen, DEV, devBand, drawPanel, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
 import { act, announceDone, band } from './gridfx.js';
-import { goUnit, openSel, sheet, unitButtons } from './gridsel.js';
+import { costRowHtml, goUnit, openSel, pay, sheet, unitButtons, yenPayHtml } from './gridsel.js';
 import { closeTownView } from './gridmap.js';
 
 export async function openMotorFromGrid(townId, startMode = 'now') {
@@ -39,6 +39,15 @@ export async function openPlantFromGrid(plantId) {
       detailOpen.add('facil');
       detailOpen.add(`gov-${p.id}`);
       openSel('node', p.site, true);
+    },
+    // 1.36.0 改造：費用の行と払うボタン（建設と同じ。円が足りなければ社債・肩代わり）
+    payHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '改造する')}`,
+    onPayMod: (id, key, mode) => {
+      const g = G(), lc = learningNow();
+      const q = Gm.quotePlantMod(g, lc, id, key);
+      if (!q.ok) return A.toast(q.why);
+      const what = `${Gm.nodeOf(g, q.plant.site).name}の${Gm.PLANTS[q.plant.type].short}の改造（${q.mod.name}）`;
+      return pay(q, what, () => Gm.startPlantMod(G(), learningNow(), id, key), null, 'plantMod', mode);
     },
   });
 }

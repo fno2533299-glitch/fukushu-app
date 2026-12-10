@@ -278,11 +278,19 @@ export const TECHS = [
   },
   // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談でベクトル制御が選べる）
   { id: 'vector', era: 6, year: 1979, conf: true, name: 'ベクトル制御（誘導電動機）', gates: ['vector'], k: 25, days: 12, opens: [{ drive: 'vec' }], opensText: '工場の相談でベクトル制御', src: '電気学会 でんきの礎 第9回（1979 東芝・安川）' },
+  // 1.36.0 火力の改造（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
+  { id: 'regen', era: 3, year: null, conf: false, opt: true, name: '再生サイクル（給水加熱器）', gates: ['cycle'], k: 18, days: 9, opens: [{ mod: 'regen' }], opensText: '石炭火力の改造「再生（給水加熱器）」', src: '未確認' },
+  { id: 'h2cool', era: 5, year: null, conf: false, opt: true, name: '発電機の水素冷却', gates: ['genCool'], k: 18, days: 9, opens: [{ mod: 'h2' }], opensText: '火力の改造「発電機の水素冷却」', src: '未確認' },
+  { id: 'oilConv', era: 5, year: 1951, conf: true, opt: true, name: '重油専焼への転換', gates: ['cycle'], k: 20, days: 10, opens: [{ mod: 'toOil' }], opensText: '海沿いの石炭火力の改造「燃料の転換（石炭 → 重油）」', src: '清水火力（中部電力）1951' },
+  { id: 'reheat', era: 6, year: null, yearText: '1950 年代半ば', conf: false, opt: true, name: '高温高圧・再熱', gates: ['cycle'], k: 25, days: 12, opens: [{ mod: 'reheat' }], opensText: '大型の石炭火力の改造「高温高圧＋再熱」', src: '未確認（三重火力 1955）' },
+  { id: 'sc', era: 6, year: 1968, conf: true, opt: true, after: 'reheat', name: '超臨界圧', gates: ['cycle'], k: 30, days: 14, opens: [{ mod: 'sc' }], opensText: '大型の石炭火力・重油火力の改造「超臨界圧（貫流ボイラ）」', src: '姫路第二 4 号（1968、超臨界圧・初の 2 段再熱）' },
+  { id: 'coalConv', era: 6, year: 1981, conf: true, opt: true, oilShock: true, name: '石炭への再転換', gates: ['cycle'], k: 22, days: 10, opens: [{ mod: 'toCoal' }], opensText: '重油の火力の改造「燃料の転換（重油 → 石炭）」', src: '西条 1・2 号（四国電力 1981〜84）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive) ? '選べる' : '建てられる');
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive) ? '選べる' : t?.opens?.some((o) => o.mod) ? 'できる' : '建てられる'); // 1.36.0 改造は「改造できる」
+export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
 function matchOpen(o, q) {
@@ -300,6 +308,7 @@ function matchOpen(o, q) {
   if (q.hop && o.hop) return true;
   if (q.cable && o.cable) return true;
   if (q.drive !== undefined && o.drive === q.drive) return true; // 1.34.0
+  if (q.mod !== undefined && o.mod === q.mod) return true; // 1.36.0
   return false;
 }
 
@@ -361,7 +370,7 @@ export function techDone(G, id, lc = null) {
   if (v) return true;
   const t = techOf(id);
   const era = G ? G.era || 1 : lc?.era || 1;
-  if (t && t.era < era) return true; // 過ぎた時代に足された技術は研究済みとして扱う
+  if (t && t.era < era && !t.opt) return true; // 過ぎた時代に足された技術は研究済みとして扱う（1.36.0 任意の研究は除く）
   return false;
 }
 
@@ -395,6 +404,9 @@ export function quoteTech(G, lc, id) {
       return { ok: false, why: `先に「${techOf(prevId)?.name || `段 ${t.ctrlStage - 1}`}」を研究する`, tech: prevId };
     }
   }
+  // 1.36.0 研究の順（超臨界圧は再熱のあと）・石油危機のあとに研究できるもの
+  if (t.after && !techDone(G, t.after, lc)) return { ok: false, why: `先に「${techOf(t.after)?.name || t.after}」を研究する`, tech: t.after };
+  if (t.oilShock && G?.lastOilShock == null) return { ok: false, why: '石油危機のあとに研究できる', shock: true };
   const gc = gateCheck(lc, t.gates, !!t.master);
   if (gc) return gc;
   if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G), full: true };
@@ -435,7 +447,7 @@ export function finishTechRecord(G, t, { report = true, lc = null } = {}) {
   ((G.rd ||= {}).lastTech ||= {})[t.id] = { t: G.t, name: t.name, opensText: t.opensText, year: t.year, conf: t.conf };
   syncCtrlTechStage(G);
   if (report) {
-    const yr = t.conf && t.year ? `史実 ${t.year}年` : '年未確認';
+    const yr = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `史実 ${t.yearText}（年は未確認）` : '年未確認';
     note(G, `「${t.name}」の研究が終わった（${t.opensText}が使える）`);
     addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が${techVerb(t)}ようになった（${yr}）。`, units: [], ok: true });
   }
@@ -447,7 +459,7 @@ export function finishTechRecord(G, t, { report = true, lc = null } = {}) {
 export function eraReqTechs(G, era = G?.era || 1) {
   if (era <= 1) return []; // 明治前期 → 明治後期はレベルだけ
   if (Array.isArray(G?.eraTechs?.[era])) return G.eraTechs[era];
-  return techsOfEra(era).map((t) => t.id);
+  return techsOfEraReq(era).map((t) => t.id);
 }
 
 export function eraProgress(G, lc) {
@@ -476,7 +488,7 @@ export function tryAdvanceEra(G, lc) {
   const req = eraReqTechs(G, cur);
   if (!req.every((id) => techDone(G, id, lc))) return false;
   G.era = next;
-  (G.eraTechs ||= {})[next] = techsOfEra(next).map((t) => t.id);
+  (G.eraTechs ||= {})[next] = techsOfEraReq(next).map((t) => t.id);
   if (next >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
   G.eraUp = next;
   G.eraUpFrom = Math.min(G.eraUpFrom ?? cur, cur);
@@ -511,6 +523,7 @@ export function hasBuiltTech(G, t) {
     if (o.strait) return (G.lines || []).some((l) => !LINES[l.kind]?.dc && !l.hop && !(l.cableKm > 0) && ((l.seaKm || 0) > 0 || (G.terrain === 'japan' && ((l.a === 'shimonoseki' && l.b === 'kokura') || (l.a === 'kokura' && l.b === 'shimonoseki')))));
     if (o.hop) return (G.lines || []).some((l) => l.hop || (!LINES[l.kind]?.dc && ((l.a === 'hiroshima' && l.b === 'matsuyama') || (l.a === 'matsuyama' && l.b === 'hiroshima'))));
     if (o.cable) return (G.lines || []).some((l) => (l.cableKm || 0) > 0);
+    if (o.mod) return (G.plants || []).some((p) => (p.mods || []).includes(o.mod)); // 1.36.0
     if (o.drive) return (G.loads || []).some((l) => l.type === 'factory' && l.drive && !l.drive.auto && l.drive.sys === o.drive); // 1.34.0
     return false;
   });
@@ -531,12 +544,13 @@ export function migrateTech125(G) {
   const era = G.era || 1;
   let count = 0;
   for (const t of TECHS) {
+    if (t.opt) continue; // 1.36.0 任意の研究は引き継がない
     if (t.era < era || (t.era === era && hasBuiltTech(G, t))) {
       G.tech[t.id] = { t: G.t || 0, migrated: true };
       count++;
     }
   }
-  if (!Array.isArray(G.eraTechs[era])) G.eraTechs[era] = techsOfEra(era).map((t) => t.id);
+  if (!Array.isArray(G.eraTechs[era])) G.eraTechs[era] = techsOfEraReq(era).map((t) => t.id);
   G.techRule125 = true;
   if ((G.t || 0) > 6 || era > 1 || count > 0) {
     addReport(G, {

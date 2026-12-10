@@ -709,12 +709,12 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       const p = list.find((x) => x.id === sub) || list[0];
       if (!p) break;
       const D = Gm.PLANTS[p.type];
-      const fk = D.fuel || 'coal';
+      const fk = Gm.plantFuel(p);
       const eff = Gm.plantEff(p, L, g);
       const stt = Gm.plantStatus(g, L, p);
       const out = g.last?.plants?.[p.id] || 0;
       title = `${D.name} ${kw(p.kw)}`;
-      text = `${p.readyAt > g.t ? '工事中' : `${stt.label}（いま ${kw(out)}）`}。送電端の効率 いま ${(eff * 100).toFixed(1)}%（上限 ${(D.eff[1] * 100).toFixed(0)}%）、燃料は${Gm.FUELS[fk]?.name || '石炭'}で燃料費 ${(Gm.fuelPrice(g, g.t, p.site, fk) / eff).toFixed(1)} 円/kWh。${p.type === 'dcCoal' ? '蒸気機関で直流発電機を回す。' : 'ボイラで蒸気をつくり、タービンで発電機を回す。'}「発電所を見る」で中の流れと T-s 線図を見られる。`;
+      text = `${p.readyAt > g.t ? '工事中' : p.modAt > g.t ? '改造中' : `${stt.label}（いま ${kw(out)}）`}。送電端の効率 いま ${(eff * 100).toFixed(1)}%（上限 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）、燃料は${Gm.FUELS[fk]?.name || '石炭'}で燃料費 ${(Gm.fuelPrice(g, g.t, p.site, fk) / eff).toFixed(1)} 円/kWh。${p.type === 'dcCoal' ? '蒸気機関で直流発電機を回す。' : 'ボイラで蒸気をつくり、タービンで発電機を回す。'}「発電所を見る」で中の流れと T-s 線図を見られる。`;
       return { key, title, text, units: base.units, pic: null, plants: list.map((x, i) => ({ id: x.id, label: `${list.length > 1 ? `#${i + 1} ` : ''}${Gm.PLANTS[x.type].short} ${kw(x.kw)}`, on: x.id === p.id })) };
     }
     case 'ctrl': {

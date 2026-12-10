@@ -145,7 +145,7 @@ export function buildWhatIfRec(g, lc) {
     p,
     kw: p.kw,
     head: Math.max(0, Gm.capNow(g, p, g.t, false, lc) - (l.plants[p.id] || 0)),
-    min: Gm.P(p).min * p.kw,
+    min: Gm.plantMin(p) * p.kw,
     out: l.plants[p.id] || 0,
   }));
   const fo = Gm.freqOutcome(units, dP, load, f0);

@@ -296,7 +296,9 @@ export function managePanel(g, lc) {
   </div>`;
 
   const reqSet = new Set(Gm.eraReqTechs(g, g.era));
-  const curTechIds = [...new Set([...Gm.techsOfEra(g.era).map((t) => t.id), ...reqSet])];
+  // 1.36.0 任意の研究（火力の改造）は、過ぎた時代のものも研究するまで並べる
+  const optPast = Gm.TECHS.filter((t) => t.opt && t.era < g.era && !Gm.techDone(g, t.id, lc)).map((t) => t.id);
+  const curTechIds = [...new Set([...optPast, ...Gm.techsOfEra(g.era).map((t) => t.id), ...reqSet])];
   const curTechObjs = curTechIds.map((id) => Gm.techOf(id)).filter(Boolean);
   const techRowsHtml = curTechObjs.length
     ? curTechObjs
@@ -305,7 +307,7 @@ export function managePanel(g, lc) {
           const doing = Gm.isTechDoing(g, t.id);
           const q = done ? null : Gm.quoteTech(g, lc, t.id);
           const cost = q?.cost != null ? q.cost : Gm.techCost(g, lc, t);
-          const yrTag = t.conf && t.year ? `史実 ${t.year}年` : '年未確認';
+          const yrTag = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `${t.yearText}（未確認）` : '年未確認';
           const stTag = done
             ? '<span class="mtag ok">研究済み</span>'
             : doing
@@ -318,8 +320,8 @@ export function managePanel(g, lc) {
           const lt = g.rd?.lastTech?.[t.id];
           const units = t.gates.flatMap((k) => T.gate[k] || Gm.GATES[k] || []);
           return `<div class="rdrow${done ? ' is-done' : ''}" data-techrow="${t.id}">
-            <p class="spread"><b>${A.esc(t.name)}</b><span class="mtags"><span class="mtag mut">${yrTag}</span>${stTag}</span></p>
-            <p class="small muted">開く：${A.esc(t.opensText)}${reqSet.has(t.id) ? ' ・ 次の時代への条件' : ''}</p>
+            <p class="spread"><b>${A.esc(t.name)}</b><span class="mtags">${t.opt ? '<span class="mtag mut">任意</span>' : ''}<span class="mtag mut">${yrTag}</span>${stTag}</span></p>
+            <p class="small muted">開く：${A.esc(t.opensText)}${reqSet.has(t.id) ? ' ・ 次の時代への条件' : t.opt ? ' ・ 任意（次の時代への条件には入らない）' : ''}</p>
             ${!done ? `<p class="small">${yen(cost)} ・ ${t.days}日${t.master ? ' ・ 定着が要る' : ''}</p>` : ''}
             ${lt ? `<div class="res ok"><p class="small"><b>完了</b>：${A.esc(lt.opensText || t.opensText)}が${Gm.techVerb(t)}ようになった</p></div>` : ''}
             ${!done && !doing ? `<div class="rdbtns"><button class="btn small${q.ok ? ' primary' : ''}" data-tech="${t.id}" ${q.ok ? '' : 'disabled'}>研究を始める<small>${yen(cost)}・${t.days}日</small></button></div>` : ''}
@@ -332,7 +334,7 @@ export function managePanel(g, lc) {
 
   const nextTechs = g.era < Gm.MAX_ERA ? Gm.techsOfEra(g.era + 1) : [];
   const nextTechHtml = nextTechs.length
-    ? `<div class="mng-nexttech"><p class="small muted"><b>次の時代（${eraName(g.era + 1)}）から：</b>${nextTechs.map((t) => A.esc(t.name)).join(' ／ ')}</p></div>`
+    ? `<div class="mng-nexttech"><p class="small muted"><b>次の時代（${eraName(g.era + 1)}）から：</b>${nextTechs.map((t) => `${A.esc(t.name)}${t.opt ? '（任意）' : ''}`).join(' ／ ')}</p></div>`
     : '';
 
   const perfRowsHtml = Gm.rdKeys(g)

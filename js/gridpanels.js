@@ -64,12 +64,12 @@ function perfUnitLabel(lc, key) {
 export function plantFuelText(g, lc, p) {
   const D = Gm.PLANTS[p.type];
   if (!D.coal) return '燃料なし';
-  const fk = D.fuel || 'coal';
+  const fk = Gm.plantFuel(p);
   const fName = Gm.FUELS[fk]?.name || '石炭';
   const eff = Gm.plantEff(p, lc, g);
   const cost = Gm.fuelPrice(g, g.t, p.site, fk) / eff;
   const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
-  return `燃料費（${fName}） ${cost.toFixed(1)} 円/kWh（効率 ${(eff * 100).toFixed(1)}%${haul}。${A.esc(perfUnitLabel(lc, D.perf))}の定着で最大 ${(D.eff[1] * 100).toFixed(0)}%）`;
+  return `燃料費（${fName}） ${cost.toFixed(1)} 円/kWh（効率 ${(eff * 100).toFixed(1)}%${haul}。${A.esc(perfUnitLabel(lc, D.perf))}の定着で最大 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）`;
 }
 // 1.12.1 運転・収支パネルに料金（売値）を並べて、燃料費（円/kWh）と比べられるようにする
 export function tariffLineHtml(g) {

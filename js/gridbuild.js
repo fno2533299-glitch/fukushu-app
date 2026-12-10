@@ -7,7 +7,7 @@ import {
   BLUEPRINTS, buildPrice, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
   dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, optCostK, peakHour, PERF, plantEra, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_OPTS, SUB_SIZES, subCost, subSizeEra,
+  OPT_K, optCostK, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_OPTS, SUB_SIZES, subCost, subSizeEra,
   TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
@@ -46,7 +46,7 @@ export function gateCheck(lc, gates, needMaster = false) {
   const names = `「${miss.map((k) => GATE_NAMES[k]).join('」「')}」`;
   return { ok: false, why: `${names}の単元の問題を 1 問、定着させると開く（定着：日をあけて続けて正解）${hasCorrect ? '。正解はある。あと少しで定着' : ''}`, gates: miss, needMaster: true };
 }
-const buildHours = (base, lc, perf, G = null) => Math.max(1, Math.round(base * (1 - 0.3 * perfNow(G, lc, perf))));
+export const buildHours = (base, lc, perf, G = null) => Math.max(1, Math.round(base * (1 - 0.3 * perfNow(G, lc, perf))));
 // 建てられる場所か
 export function siteAllows(G, type, siteId) {
   const n = nodeOf(G, siteId);
@@ -1403,11 +1403,11 @@ export function researchHour(G, lc = null) {
       const k = d.key;
       const before = lc ? perfNow(G, lc, k) : null;
       const coalPlant = k === 'coal' && lc ? (G.plants || []).find((p) => PLANTS[p.type]?.coal && !p.idle) : null;
-      const beforeFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, PLANTS[coalPlant.type].fuel || 'coal') / plantEff(coalPlant, lc, G) : null;
+      const beforeFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant)) / plantEff(coalPlant, lc, G) : null;
       (G.rd.lv ||= {})[k] = Math.min(RD_MAX, (G.rd.lv?.[k] || 0) + 1);
       G.rd.done = (G.rd.done || 0) + 1;
       const after = lc ? perfNow(G, lc, k) : null;
-      const afterFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, PLANTS[coalPlant.type].fuel || 'coal') / plantEff(coalPlant, lc, G) : null;
+      const afterFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant)) / plantEff(coalPlant, lc, G) : null;
       (G.rd.last ||= {})[k] = {
         t: G.t,
         lv: G.rd.lv[k],
