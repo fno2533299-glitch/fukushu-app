@@ -416,9 +416,9 @@ export function buildPanel(g, lc) {
   const ctrlPr = Gm.buildPrice(Gm.CTRL.cost, Gm.CTRL.era, lc, null);
   const microPr = Gm.buildPrice(Gm.MICRO.term, Gm.MICRO.era, lc, 'micro');
   const labPr = Gm.buildPrice(Gm.LAB.cost, Gm.LAB.era, lc, null);
-  const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('sub', 'mini'))
-    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('sub', 'mini'));
-  const labsHtml = item('lab', 'lab', Gm.labName(g.era), `同時に研究できる枠 +1（いま ${(g.labs || []).length}／${Gm.LAB.max}つ・最大4枠） ・ ${priceStr(labPr)}`, pic('sub', 'mini'));
+  const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('ctrl', 'mini'))
+    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('micro', 'mini'));
+  const labsHtml = item('lab', 'lab', Gm.labName(g.era), `同時に研究できる枠 +1（いま ${(g.labs || []).length}／${Gm.LAB.max}つ・最大4枠） ・ ${priceStr(labPr)}`, pic('lab', 'mini'));
   const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
   return {
     title: '建設',
