@@ -15,3 +15,4 @@ export * from './gridlight.js'; // 1.32.0 照明の相談
 export * from './griddrive.js'; // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談）
 export * from './gridtech.js';
 export * from './gridmod.js'; // 1.36.0 火力の改造
+export * from './gridloop.js'; // 1.37.0 送電線の輪（リレー・この線が切れたら・電圧の違う線の接続）

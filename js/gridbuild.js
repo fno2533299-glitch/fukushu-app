@@ -246,37 +246,34 @@ export function setPlantGov(G, lc, plantId, gov) {
   p.gov = { mode, droop };
   return { ok: true, plant: p, gov: p.gov };
 }
-// 2つの地点が、同じ種類の網ですでにつながっているか（輪になる線は作れない。1.5.0 の計算は木の形だけ）
-// 1.13.0 分割地点では同じ側どうしだけ輪を禁止（50 側と 60 側は別節点）
-function connected(G, a, b, dc, { sideA = null, sideB = null } = {}) {
-  if (!dc && G.lines.some((l) => !LINES[l.kind].dc && ((l.a === a && l.b === b) || (l.a === b && l.b === a)))) return true;
-  if (dc) {
+// 2つの地点が、同じ種類の網ですでにつながっているか。戻り値：false（つながっていない）／'pair'（同じ2地点に交流の線がある）／
+// 'loop'（11 kV 以上の線だけでつながっている＝輪にできる。1.37.0）／true（つながっている。直流 200 V・3.3 kV は枝のまま）
+// 1.13.0 分割地点（FC・両サイクル）は側ごとの節点（50 側と 60 側は別節点）で考える
+function connected(G, a, b, dc, { sideA = null, sideB = null, hv = false } = {}) {
+  if (!dc && G.lines.some((l) => !LINES[l.kind].dc && ((l.a === a && l.b === b) || (l.a === b && l.b === a)))) return 'pair';
+  const reach = (edges, from, to) => {
     const adj = new Map();
-    for (const l of G.lines) {
-      if (!LINES[l.kind].dc) continue;
-      (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l.b);
-      (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l.a);
+    for (const [x, y] of edges) {
+      (adj.get(x) || adj.set(x, []).get(x)).push(y);
+      (adj.get(y) || adj.set(y, []).get(y)).push(x);
     }
-    const seen = new Set([a]);
-    const stack = [a];
+    const seen = new Set([from]);
+    const stack = [from];
     while (stack.length) for (const m of adj.get(stack.pop()) || []) if (!seen.has(m)) seen.add(m), stack.push(m);
-    return seen.has(b);
-  }
+    return seen.has(to);
+  };
+  if (dc) return reach(G.lines.filter((l) => LINES[l.kind].dc).map((l) => [l.a, l.b]), a, b);
   const va = isSplitSite(G, a) ? (sideA ? `${a}@${sideA}` : null) : a;
   const vb = isSplitSite(G, b) ? (sideB ? `${b}@${sideB}` : null) : b;
   if (!va || !vb) return false;
-  const adj = new Map();
-  for (const l of G.lines) {
-    if (LINES[l.kind].dc) continue;
-    const la = lineVEnd(G, l, 'a'), lb = lineVEnd(G, l, 'b');
-    (adj.get(la) || adj.set(la, []).get(la)).push(lb);
-    (adj.get(lb) || adj.set(lb, []).get(lb)).push(la);
-  }
-  const seen = new Set([va]);
-  const stack = [va];
-  while (stack.length) for (const m of adj.get(stack.pop()) || []) if (!seen.has(m)) seen.add(m), stack.push(m);
-  return seen.has(vb);
+  const ac = G.lines.filter((l) => !LINES[l.kind].dc);
+  const ends = (l) => [lineVEnd(G, l, 'a'), lineVEnd(G, l, 'b')];
+  if (!reach(ac.map(ends), va, vb)) return false;
+  // 1.37.0 11 kV 以上の線は、11 kV 以上の線だけでつながっているときに輪にできる（3.3 kV の配電線をはさむ輪はできない）
+  if (hv && reach(ac.filter((l) => LINES[l.kind].hv).map(ends), va, vb)) return 'loop';
+  return true;
 }
+export const LOOP_NOTE = 'この線で輪ができる（電気は線のリアクタンスの比で分かれて流れる）';
 export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run275 = false, sideA = null, sideB = null }) {
   const K = LINES[kind];
   if (!K || a === b) return { ok: false, why: '2つの地点を選ぶ' };
@@ -320,7 +317,14 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   }
   const bp = as275 ? 'line275' : K.blueprint;
   if (bp && !lc.blueprint[bp]) return { ok: false, why: `設計図「${BLUEPRINTS[bp].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: bp };
-  if (connected(G, a, b, !!K.dc, { sideA: sA, sideB: sB })) return { ok: false, why: 'この2地点は、すでに線でつながっている（回線を増やすなら、今ある線を増設する）' };
+  const link = connected(G, a, b, !!K.dc, { sideA: sA, sideB: sB, hv: !!K.hv });
+  const LINKED = 'この2地点は、すでに線でつながっている（回線を増やすなら、今ある線を増設する）';
+  if (link === 'loop') {
+    const lg = gateCheck(lc, ['loop'], false);
+    if (lg) return { ...lg, why: `${LINKED}。輪にするには「${GATE_NAMES.loop}」の単元で 1 問正解`, loopGate: true };
+  } else if (link === true) {
+    return { ok: false, why: K.hv ? 'この2地点は、3.3 kV の配電線をはさんでつながっている（3.3 kV の配電線をはさむ輪はできない。配電は枝のまま）' : LINKED };
+  } else if (link) return { ok: false, why: LINKED };
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
@@ -345,7 +349,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   }
   const perfK = strait?.cableKm > 0 ? 'cable' : K.perf;
   const pr = buildPrice(base, K.era, lc, perfK);
-  return { ok: true, ...pr, base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}) };
+  return { ok: true, ...pr, base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}), ...(link === 'loop' ? { loop: true } : {}) };
 }
 export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);

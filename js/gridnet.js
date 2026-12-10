@@ -3,7 +3,7 @@
 
 import {
   convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
-  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
+  lineKv, lineLmh, LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -451,8 +451,97 @@ export function networks(G, t, dc) {
   return [...nets.values()];
 }
 
-// 木の形の網の潮流：inj（vnode → { p, q }。消費が正、発電が負）から、線ごとの流れを求める
-function treeFlows(net, inj, G = null) {
+// ---- 1.37.0 送電線の輪：直流法（Bθ = P）----
+// 線のリアクタンス（基準をそろえた値 L[mH] ÷ 回線の数 ÷ kV²。2πf と基準容量は網の中で同じなので省く。流れの分かれ方は変わらない）
+export const lineXpu = (e, t) => Math.max(lineLmh(e), 1e-6) / Math.max(1, lineCircuits(e, t)) / lineKv(e) ** 2;
+// 表示用：x [Ω]（n 回線で）と、基準 100 MVA の pu
+export const lineXohm = (e, hz, n) => (2 * Math.PI * hz * lineLmh(e) * 1e-3) / Math.max(1, n);
+export const lineXpu100 = (e, hz, n) => lineXohm(e, hz, n) / (lineKv(e) ** 2 / 100);
+// 相差角 δ [°]（直流法）：P [kW] × x。lineXpu の単位をそろえると δ = P × lineXpu × 2πf × 1e-6 [rad]
+export const lineDeltaDeg = (e, pKw, hz, t) => ((pKw * lineXpu(e, t) * 2 * Math.PI * hz * 1e-6) * 180) / Math.PI;
+// 網の形 → 分解した行列（線の id・端の節点・動いている回線の数・runKv で決まる）。十数件まで覚えておく
+const DC_CACHE = new Map();
+export function dcModel(G, net, t) {
+  // 端の節点（lineVEnd と同じ。分割地点の一覧は先に 1 回だけ作る）
+  let vEnd = (e, end) => e[end];
+  if (!net.dc && G) {
+    const split = new Set([...(G.fcs || []).map((f) => f.site), ...(G.plants || []).filter((p) => p.dualHz || p.dualHzAt > 0).map((p) => p.site)]);
+    vEnd = (e, end) => {
+      const id = e[end];
+      if (!split.has(id)) return id;
+      const sd = end === 'a' ? e.sideA : e.sideB;
+      return sd === 50 || sd === 60 ? `${id}@${sd}` : `${id}@u:${e.id}`;
+    };
+  }
+  const ends = net.edges.map((e) => [vEnd(e, 'a'), vEnd(e, 'b')]);
+  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.runKv || 0}`).join('|');
+  let M = DC_CACHE.get(key);
+  if (globalThis.__dc) (globalThis.__dc.calls++, M || globalThis.__dc.miss++);
+  if (M) return M;
+  const ix = new Map();
+  for (const [a, b] of ends) for (const v of [a, b]) if (!ix.has(v)) ix.set(v, ix.size);
+  const N = ix.size, m = N - 1;
+  const x = Float64Array.from(net.edges, (e) => lineXpu(e, t));
+  const A = Array.from({ length: m }, () => new Float64Array(m));
+  ends.forEach(([va, vb], k) => {
+    const i = ix.get(va), j = ix.get(vb), y = 1 / x[k];
+    for (const [u, v] of [[i, j], [j, i]]) if (u) { A[u - 1][u - 1] += y; if (v) A[u - 1][v - 1] -= y; }
+  });
+  // LU 分解（対称・正定値なので並べ替えなし）
+  for (let k = 0; k < m; k++) {
+    const Ak = A[k];
+    for (let i = k + 1; i < m; i++) {
+      const Ai = A[i];
+      const f = (Ai[k] /= Ak[k]);
+      if (!f) continue;
+      for (let j = k + 1; j < m; j++) Ai[j] -= f * Ak[j];
+    }
+  }
+  // 輪の中の線か（外しても両端がつながるか）
+  const loop = new Uint8Array(ends.length);
+  if (ends.length >= N) {
+    for (let k = 0; k < ends.length; k++) {
+      const par = Array.from({ length: N }, (_, i) => i);
+      const f = (q) => { while (par[q] !== q) q = par[q] = par[par[q]]; return q; };
+      ends.forEach(([va, vb], j) => { if (j !== k) par[f(ix.get(va))] = f(ix.get(vb)); });
+      loop[k] = f(ix.get(ends[k][0])) === f(ix.get(ends[k][1])) ? 1 : 0;
+    }
+  }
+  // θ を解く（get：節点 → 注入〔消費が正〕。基準は最初の節点 θ = 0）
+  const solveTh = (get) => {
+    const y = new Float64Array(m);
+    for (const [v, i] of ix) if (i) y[i - 1] = -get(v);
+    for (let i = 0; i < m; i++) { const Ai = A[i]; let s = y[i]; for (let j = 0; j < i; j++) s -= Ai[j] * y[j]; y[i] = s; }
+    for (let i = m - 1; i >= 0; i--) { const Ai = A[i]; let s = y[i]; for (let j = i + 1; j < m; j++) s -= Ai[j] * y[j]; y[i] = s / Ai[i]; }
+    const th = new Float64Array(N);
+    for (let i = 1; i < N; i++) th[i] = y[i - 1];
+    return th;
+  };
+  // 流れ（a → b を正）
+  const flowsOf = (th) => Float64Array.from(ends, ([va, vb], k) => (th[ix.get(va)] - th[ix.get(vb)]) / x[k]);
+  M = { ix, ends, x, loop, N, solveTh, flowsOf, hasLoop: ends.length >= N };
+  if (DC_CACHE.size >= 16) DC_CACHE.delete(DC_CACHE.keys().next().value);
+  DC_CACHE.set(key, M);
+  return M;
+}
+// 輪のある網の潮流：p は a → b を正、child は b の側の vnode（treeFlows と同じ形で返す）
+function loopFlows(net, inj, G, t) {
+  const M = dcModel(G, net, t);
+  const fp = M.flowsOf(M.solveTh((v) => inj.get(v)?.p || 0));
+  const fq = M.flowsOf(M.solveTh((v) => inj.get(v)?.q || 0));
+  const flows = new Map();
+  net.edges.forEach((e, k) => flows.set(e.id, { p: fp[k], q: fq[k], child: M.ends[k][1], loop: !!M.loop[k] }));
+  return flows;
+}
+// 網の潮流：inj（vnode → { p, q }。消費が正、発電が負）から、線ごとの流れを求める。
+// 木の形（線の数＝節点の数 − 1）は下流の消費を足すだけ。輪のある網は直流法（1.37.0）
+function treeFlows(net, inj, G = null, t = 0) {
+  if (!net.dc && net.edges.length >= (net.vnodes || net.nodes).length) {
+    const t0 = globalThis.__dc ? performance.now() : 0;
+    const r = loopFlows(net, inj, G, t);
+    if (globalThis.__dc) globalThis.__dc.ms += performance.now() - t0;
+    return r;
+  }
   const vs = net.vnodes || net.nodes;
   const adj = new Map(vs.map((v) => [v, []]));
   for (const e of net.edges) {
@@ -481,6 +570,9 @@ function treeFlows(net, inj, G = null) {
   for (const n of vs) if (!seen.has(n)) walk(n, null);
   return flows;
 }
+// テスト用：木の形の計算と直流法を、どちらの網でも呼べるように
+export const netFlowsTree = (net, inj, G, t = 0) => treeFlows({ ...net, dc: true, edges: net.edges.map((e) => ({ ...e, a: lineVEnd(G, e, 'a'), b: lineVEnd(G, e, 'b') })) }, inj, null, t);
+export const netFlowsDc = (net, inj, G, t = 0) => loopFlows(net, inj, G, t);
 // 線の損失（kW）：交流は (P²+Q²)R/V²、直流は I²R（R は往復）。P・Q は kW・kvar、V は kV（1.11.0 runKv：500 kV 設計を 275 kV で使うとき）
 export function lineLoss(kind, km, n, p, q = 0, runKv = null) {
   const K = LINES[kind];
@@ -866,6 +958,19 @@ function runNet(G, lc, t, net, dem, fc, o) {
     const a = dem.get(n).a;
     return a > 1e-9 ? Math.max(0, 1 - v / a) : 1;
   };
+  // 町（vnode）に出入りする 11 kV 以上の線（変電所の出入りに使う。1.37.0 毎回たどらないよう先に作る。線の順はそのまま）
+  let hvAt = null;
+  const hvLinesAt = (vn) => {
+    if (!hvAt) {
+      hvAt = new Map();
+      for (const e of net.edges) {
+        if (!LINES[e.kind].hv) continue;
+        const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+        for (const v of va === vb ? [va] : [va, vb]) (hvAt.get(v) || hvAt.set(v, []).get(v)).push(e);
+      }
+    }
+    return hvAt.get(vn) || [];
+  };
   const flowsFor = (out, served, pumpMap = null) => {
     const inj = new Map();
     const add = (n, p, q) => {
@@ -898,7 +1003,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
       fl += feederLoss(u.p, g);
       add(pKey(u.p), -g + feederLoss(u.p, g), Pg > 0 ? (-Q * g) / Pg : 0);
     }
-    const flows = treeFlows(net, inj, G);
+    const flows = treeFlows(net, inj, G, t);
     let lLoss = fl;
     for (const e of net.edges) {
       const f = flows.get(e.id) || { p: 0, q: 0 };
@@ -918,10 +1023,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
         if (!ss.length) continue;
         const vn = tKey(n);
         let sp = 0, sq = 0;
-        for (const e of net.edges) {
-          if (!LINES[e.kind].hv) continue;
-          const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
-          if (va !== vn && vb !== vn) continue;
+        for (const e of hvLinesAt(vn)) {
           const f = flows.get(e.id);
           const sign = f.child === vn ? 1 : -1; // この町に入ってくる向きを正にする
           sp += sign * f.p;
@@ -1127,6 +1229,12 @@ function runNet(G, lc, t, net, dem, fc, o) {
   return res;
 }
 
+// 1.37.0 事故波及防止リレーで切っている負荷（町 → kW）。G.sps：[{ town, kw, at, until, line, n0, guard }]
+export function spsCutAt(G, t) {
+  const m = new Map();
+  for (const x of G.sps || []) if (x.at <= t && x.until > t) m.set(x.town, (m.get(x.town) || 0) + x.kw);
+  return m;
+}
 // 1時間分を解く（直流の網 → 残りを交流の網）。o.dry：状態を変えない。o.assume：使える発電機はすべて運転中とみなす
 // 1.10.4 電鉄（tram）：交流の網から電鉄用の変換所（G.convs）を通してのみ届く。変換所の容量までしか届かず、損失（電鉄 kW ÷ 効率 − 電鉄 kW）を交流側の需要に足す
 export function convAvgEff(G, town, t, lc) {
@@ -1157,7 +1265,14 @@ export function solve(G, lc, t, o = {}) {
         if (ld.type === 'tram') tram.set(ld.town, (tram.get(ld.town) || 0) + v);
         else gen.set(ld.town, (gen.get(ld.town) || 0) + v);
       }
-      fcCache.set(tt, { gen, tram });
+      // 1.37.0 事故波及防止リレーで切った負荷（一般の需要から引く。売れない・停電には数えない）
+      const cut = new Map(), cutKw = new Map();
+      for (const [n, kw] of spsCutAt(G, tt)) {
+        const v = gen.get(n) || 0;
+        const c = Math.min(v, kw * k);
+        if (c > 0) (gen.set(n, v - c), cut.set(n, c / v), cutKw.set(n, c));
+      }
+      fcCache.set(tt, { gen, tram, cut, cutKw });
     }
     return fcCache.get(tt);
   };
@@ -1175,7 +1290,7 @@ export function solve(G, lc, t, o = {}) {
     const ag = Math.max(0, fg * noise);
     const at = Math.max(0, ft * noise);
     if (!(fg + ft > 0 || ag + at > 0)) continue;
-    const qg = G.loads.filter((ld) => ld.town === n.id && ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0);
+    const qg = G.loads.filter((ld) => ld.town === n.id && ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0) * (1 - (f0.cut.get(n.id) || 0));
     dem.set(n.id, { f: fg + ft, a: ag + at, q: qg, genA: ag, tramA: at });
     if (fg > 0 || ag > 0) demGen.set(n.id, { f: fg, a: ag, q: qg });
     if (ft > 0 || at > 0) {
@@ -1583,7 +1698,7 @@ export function solve(G, lc, t, o = {}) {
   }
   const dr = new Map(); // 1.28.0 町 → 需給調整契約で下げた kW
   for (const r of acResults) for (const [n, v] of r.dr || []) dr.set(n, (dr.get(n) || 0) + v);
-  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum, dr };
+  return { dem, served, genServed, tramServed, results, dim, src, convs, convLoss, tramWhy, fcs: fcRes, fcLoss, hvdcs: hvdcRes, hvdcLoss: hvdcLossSum, dr, spsCut: f0.cutKw };
 }
 
 // ---- 1.7.4 いま何が起きているか：届いていない原因・発電所が全開でない理由・網ごとの予備 ----

@@ -20,6 +20,7 @@ import { drDayLog, factoryFlickerProb, machAppK, replaceExpiredMachs } from './g
 import { replaceExpiredTrains } from './gridtrain.js';
 import { replaceExpiredLights } from './gridlight.js';
 import { replaceExpiredDrives } from './griddrive.js';
+import { kvMixResolve } from './gridloop.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -56,6 +57,7 @@ export const INCIDENTS = {
   carrierDown: { q: ['Q33', 'Q34', 'Q35'], title: '搬送の途絶', units: ['telecom-1-U01', 'telecom-1-U05'] }, // 1.15.0
   fading: { q: ['Q36', 'Q37', 'Q38'], title: 'フェージング', units: ['rikugi1-a-U03', 'telecom-1-U04'] }, // 1.15.0
   badCode: { q: ['Q39', 'Q40', 'Q41'], title: '指令の符号の誤り', units: ['telecom-1-U08', 'telecom-1-U09'] }, // 1.15.3
+  kvMix: { q: ['Q42', 'Q43', 'Q44'], title: '電圧の違う線の接続', units: ['transmission-1-U01', 'transmission-1-U08', 'denken3-denryoku-U05'] }, // 1.37.0
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
 export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : {});
@@ -254,6 +256,10 @@ export function resolveIncident(G, id, correct) {
         x.divers = true;
       }
       ok('高さの違う 2 つのアンテナで受けるようにした（スペースダイバーシティ）。回線はすぐ戻り、これからのフェージングは半分になる。', '原因がつかめず、回線が 12 時間止まった。');
+      break;
+    case 'kvMix':
+      // 1.37.0 電圧の違う線の接続：正解で被害なし、誤答でその線と同じ町の電圧の違う線を 48 時間止める＋修理費
+      text = kvMixResolve(G, inc, correct);
       break;
     case 'badCode': {
       // 1.15.3 符号の誤り：正解で被害なし、誤答で 1 台が定格まで上がって保護で外れ 2 時間停止・周波数 +0.5 Hz 乱れ
@@ -1542,43 +1548,76 @@ const servedDay = (day, n, k = 0.9) => {
   const v = day?.towns[n];
   return !!v && v[0] > 1e-9 && v[1] >= k * v[0] - 1e-9;
 };
-// 発電所から、線をたどって町に届く道（木の形なので道は1つ）。その道のうち cond.kv 以上の線の長さの合計（直流は直流の線）。
+// 発電所から、線をたどって町に届く道。その道のうち cond.kv 以上の線の長さの合計（直流は直流の線）。
 // live：電気が入っている線だけ・前の日に発電した発電所だけ・前の日の需要の 90% 以上に届いた町だけ（達成の判定）。
 // そうでなければ、今ある線（工事中を含む。周波数違いで切れている線は除く）で、いちばん長い道（進み具合）
+// 1.37.0 木の形なら道は 1 つ。輪のある網では、単純な道を全部たどる（たどる回数は 2 万回まで）
+export const DELIVER_WALK_MAX = 20000;
 export function deliverBest(G, cond, { live = false, day = null } = {}) {
   const dc = cond.src === 'dc';
   const t = G.t;
   const adj = new Map();
+  const par = new Map();
+  const find = (x) => {
+    if (!par.has(x)) par.set(x, x);
+    while (par.get(x) !== x) x = par.get(x);
+    return x;
+  };
+  let loop = false;
   for (const l of G.lines) {
     if (!!LINES[l.kind].dc !== dc || l.hzTrip || (live && !lineActive(G, l, t))) continue;
     const va = dc ? l.a : lineVEnd(G, l, 'a');
     const vb = dc ? l.b : lineVEnd(G, l, 'b');
     (adj.get(va) || adj.set(va, []).get(va)).push([vb, l]);
     (adj.get(vb) || adj.set(vb, []).get(vb)).push([va, l]);
+    const ra = find(va), rb = find(vb);
+    if (ra === rb) loop = true;
+    else par.set(ra, rb);
   }
   const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
   const best = { km: 0, ok: false, plant: null, town: null };
+  const lineOk = (l) => dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
+  const visit = (p, w, q) => {
+    const wid = nodeIdOf(w);
+    if (!nodeOf(G, wid)?.town) return;
+    if (!dc && townVNode(G, wid) !== w) return;
+    if (live && !servedDay(day, wid)) return;
+    if (q > best.km + 1e-9) Object.assign(best, { km: q, plant: p.id, town: wid });
+    if (q >= cond.km - 1e-9) best.ok = true;
+  };
+  let walks = 0;
   for (const p of G.plants) {
     if (!srcOk(p) || (live && !((day?.plants[p.id] || 0) > 0))) continue;
     const startV = dc ? p.site : plantVNode(G, p);
-    const seen = new Set([startV]);
-    const stack = [[startV, 0]];
-    while (stack.length) {
-      const [v, km] = stack.pop();
-      for (const [w, l] of adj.get(v) || []) {
-        if (seen.has(w)) continue;
-        seen.add(w);
-        const lineOk = dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
-        const q = km + (lineOk ? l.km : 0);
-        stack.push([w, q]);
-        const wid = nodeIdOf(w);
-        if (!nodeOf(G, wid)?.town) continue;
-        if (!dc && townVNode(G, wid) !== w) continue;
-        if (live && !servedDay(day, wid)) continue;
-        if (q > best.km + 1e-9) Object.assign(best, { km: q, plant: p.id, town: wid });
-        if (q >= cond.km - 1e-9) best.ok = true;
+    if (!loop) {
+      const seen = new Set([startV]);
+      const stack = [[startV, 0]];
+      while (stack.length) {
+        const [v, km] = stack.pop();
+        for (const [w, l] of adj.get(v) || []) {
+          if (seen.has(w)) continue;
+          seen.add(w);
+          const q = km + (lineOk(l) ? l.km : 0);
+          stack.push([w, q]);
+          visit(p, w, q);
+        }
       }
+      continue;
     }
+    const onPath = new Set([startV]);
+    const dfs = (v, km) => {
+      for (const [w, l] of adj.get(v) || []) {
+        if (onPath.has(w) || best.ok || walks >= DELIVER_WALK_MAX) continue;
+        walks++;
+        const q = km + (lineOk(l) ? l.km : 0);
+        visit(p, w, q);
+        onPath.add(w);
+        dfs(w, q);
+        onPath.delete(w);
+      }
+    };
+    dfs(startV, 0);
+    if (best.ok) break;
   }
   return best;
 }

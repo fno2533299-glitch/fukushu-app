@@ -1185,6 +1185,16 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gterbox i.kw4 { border-top-width: 5px; }
 .gterbox i.kw5 { border-top-width: 6px; border-top-color: var(--primary); }
 .gstrait { border-left: 3px solid var(--primary); padding-left: 6px; }
+/* 1.37.0 線の詳細の電力相差角曲線 */
+.gpdelta { display: block; width: 100%; max-width: 360px; height: auto; margin: 4px 0; }
+.gpdelta text { font-size: 9px; fill: var(--muted, #888); }
+.gpdelta .ax { stroke: var(--line, #ccc); stroke-width: 1; }
+.gpdelta .ax.dash { stroke-dasharray: 3 3; }
+.gpdelta .cv { fill: none; stroke: var(--primary); stroke-width: 2; }
+.gpdelta .cap { stroke: #d08a00; stroke-dasharray: 4 3; }
+.gpdelta .capt { fill: #d08a00; }
+.gpdelta .pt { fill: #e0533d; stroke: var(--fg, #222); }
+.gloopnote { border-left: 3px solid var(--primary); padding-left: 6px; }
 .gconv { border-left: 3px solid var(--gwarn); padding-left: 6px; }
 /* 1.8.0 ミッション：一覧のタブ・行・答え合わせのカード（地図に重ねる半透明のカード） */
 .gltabs { margin-bottom: 6px; }
