@@ -384,6 +384,8 @@ function mount3dPanel({ box, partsEl, newEl, getDesign, getRpm, getColor, isAliv
       p.textContent = V3_FALLBACK_MSG;
       box.prepend(p);
     }
+    const det = partsEl?.closest?.('details.gc-v3parts');
+    if (det) det.hidden = true;
   };
   box.querySelectorAll('[data-v3act]').forEach((b) =>
     b.addEventListener('click', () => {

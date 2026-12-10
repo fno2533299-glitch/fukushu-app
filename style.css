@@ -1937,9 +1937,11 @@ dl.gucwords dd { margin: 0; font-size: 0.78rem; line-height: 1.6; }
 .gc-v3tools button.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 .gc-v3new { position: absolute; left: 8px; bottom: 6px; right: 50px; z-index: 2; font-size: 0.74rem; background: var(--mflash); color: var(--text); border-radius: 6px; padding: 2px 8px; transition: opacity .45s; pointer-events: none; }
 .gc-v3new[hidden] { display: none; }
+.gc-v3parts[hidden] { display: none; }
 .gc-v3parts > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .gc-v3parts span { font-size: 0.72rem; line-height: 1.35; background: var(--mchip); border-radius: 6px; padding: 2px 6px; }
 .gc-v3parts span.new { background: var(--mflash); font-weight: 700; }
+.grun-gov { display: inline; padding: 0; min-height: 0; font: inherit; vertical-align: baseline; }
 .gc-no3d { margin: 0; padding: 14px 48px 14px 12px; font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
 .gc-stdbtn { min-height: 30px; padding: 2px 7px; font-size: 0.7rem; }
 .gc-stdbtn.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }

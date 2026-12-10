@@ -39,6 +39,9 @@ export async function openPlantFromGrid(plantId) {
       detailOpen.add('facil');
       detailOpen.add(`gov-${p.id}`);
       openSel('node', p.site, true);
+      requestAnimationFrame(() => {
+        document.querySelector(`[data-dsec="gov-${p.id}"]`)?.scrollIntoView({ block: 'center' });
+      });
     },
     // 1.36.0 改造：費用の行と払うボタン（建設と同じ。円が足りなければ社債・肩代わり）
     payHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '改造する')}`,

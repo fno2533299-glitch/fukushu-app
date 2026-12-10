@@ -30,6 +30,8 @@ export function openTownView(id) {
   U.sel = null;
   U.panel = null;
   U.B = null;
+  const dock = document.querySelector('[data-dock]');
+  if (dock) (dock.innerHTML = dockHtml(g)), bindDock();
   syncSheet();
   drawMenu();
   showTownViewDom(true);
@@ -53,11 +55,9 @@ export function closeTownView() {
 }
 export function showTownViewDom(first) {
   const mid = document.querySelector('[data-mid]');
-  const dock = document.querySelector('[data-dock]');
   const tv = document.querySelector('[data-townview]');
   if (!tv) return;
   if (mid) mid.hidden = true;
-  if (dock) dock.hidden = true;
   tv.hidden = false;
   renderTownView(first);
 }

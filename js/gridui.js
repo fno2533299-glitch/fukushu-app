@@ -15,7 +15,7 @@ import {
   act, AL, announceDone, band, bindChips, checkWave, chipsHtml, collectAlerts, drainAlerts, drainFreshLit, leaveGrid, markSeen, miniHtml,
   miniOn, nowSheet, revenueFx, showYearSummary, still, syncWaveBaseline, triggerWave,
 } from './gridfx.js';
-import { bindMap, drawMap, mapHtml, panIfHidden, panTimer, renderTownView, showTownViewDom, syncMidBox } from './gridmap.js';
+import { bindMap, closeTownView, drawMap, mapHtml, panIfHidden, panTimer, renderTownView, showTownViewDom, syncMidBox } from './gridmap.js';
 import {
   buildPanel, closeSel, detailAt, drawDetail, drawMenu, exitBuild, goRd, goUnit, renderBuildBarInto, renderBuildCardInto, renderDetailInto, sheet,
 } from './gridsel.js';
@@ -477,6 +477,7 @@ export function bindDock() {
 }
 // 同じボタンを押すと閉じる。建設モードの途中で別のパネルを開くと、建設モードはやめる
 export function togglePanel(p) {
+  if (U.townView) closeTownView();
   if (U.panel === p) return setPanel(null);
   if (p !== 'build') U.buildFor = null;
   setPanel(p);

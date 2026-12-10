@@ -6,7 +6,7 @@ import * as Mn from './gridmenu.js';
 import * as Eu from './grideconui.js';
 import { A, detailOpen, drawPanel, kw, learningNow, pct, pic, save, yen } from './gridui.js';
 import { act, bindChips, chipsHtml } from './gridfx.js';
-import { goUnit, haulShort, plantState, plantWhy, unitButtons } from './gridsel.js';
+import { goUnit, haulShort, openSel, plantState, plantWhy, unitButtons } from './gridsel.js';
 import { removeDialog } from './griddetail.js';
 import { kwh, tariffLineHtml } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
@@ -185,7 +185,8 @@ export function runPanel(g, lc) {
     const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
     const scStr = D.ac && D.coal && D.start > 0 ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : '';
     const gov = Gm.plantGov(p);
-    const govStr = gov.dc ? '' : `・調速機 ${Gm.GOV_MODES[gov.mode]}${gov.mode === 'free' ? ` ${Math.round(gov.droop * 100)}%` : ''}`;
+    const govText = `調速機 ${Gm.GOV_MODES[gov.mode]}${gov.mode === 'free' ? ` ${Math.round(gov.droop * 100)}%` : ''}`;
+    const govStr = gov.dc ? '' : p.type !== 'nuclear' && lc.gate.freq ? `・<button type="button" class="link grun-gov" data-rungov="${p.id}">${A.esc(govText)}</button>` : `・${A.esc(govText)}`;
     const warnRow = reason?.warn;
     return `<div class="rplant${warnRow ? ' warnrow' : ''}">
       <div class="rpord"><button class="btn small" data-up="${p.id}" ${i === 0 || !lc.gate.econ ? 'disabled' : ''} aria-label="上へ">▲</button><b>${i + 1}</b><button class="btn small" data-down="${p.id}" ${i === order.length - 1 || !lc.gate.econ ? 'disabled' : ''} aria-label="下へ">▼</button></div>
@@ -394,6 +395,16 @@ export function runPanel(g, lc) {
         act('restrict', { value: gg.restrict });
       });
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-rungov]', 'click', (e) => {
+        const p = gg.plants.find((x) => x.id === e.currentTarget.dataset.rungov);
+        if (!p) return;
+        detailOpen.add('facil');
+        detailOpen.add(`gov-${p.id}`);
+        openSel('node', p.site, true);
+        requestAnimationFrame(() => {
+          document.querySelector(`[data-dsec="gov-${p.id}"]`)?.scrollIntoView({ block: 'center' });
+        });
+      });
     },
   };
 }

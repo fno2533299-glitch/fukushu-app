@@ -779,7 +779,13 @@ export function renderBuildCardInto(sb) {
         </div></details>`;
       }
     }
-    notes = `${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
+    let riverLine = '';
+    if (['ror', 'pond', 'dam'].includes(U.B.type)) {
+      const reg = Gm.flowRegionOf(g, U.B.site);
+      const fk = Gm.flowDayK(g, reg, g.t) * Gm.flowDroughtK(g, g.t);
+      riverLine = `<p class="small">今日の川の水（${A.esc(Gm.FLOW_REGION_NAME[reg])}）：<b>${Math.round(fk * 100)}%</b>（${A.esc(Gm.flowState(fk))}${g.flow?.[reg]?.rain ? '・雨' : ''}）</p>`;
+    }
+    notes = `${riverLine}${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
     doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov });
