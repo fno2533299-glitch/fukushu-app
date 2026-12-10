@@ -172,7 +172,7 @@ export function runPanel(g, lc) {
     const sb = Gm.plantStatus(g, lc, p);
     const out = g.last?.plants?.[p.id] || 0;
     const outPct = p.kw > 0 ? Math.min(100, (out / p.kw) * 100) : 0;
-    const minPct = (D.min || 0) * 100;
+    const minPct = (Gm.plantMin(p) || 0) * 100;
     const fCost = D.coal ? Gm.ratedUnitCost(g, lc, p, g.t) : 0;
     const fuelPct = (fCost / scaleMax) * 100;
     const tarPct = (avgTariff / scaleMax) * 100;
@@ -181,7 +181,7 @@ export function runPanel(g, lc) {
     const netName = netNameByPlant.get(p.id);
     const reason = plantReasonLine(g, p, sb, comm);
     const siteName = Gm.nodeOf(g, p.site)?.name || p.site;
-    const fk = D.fuel || 'coal';
+    const fk = Gm.plantFuel(p);
     const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
     const scStr = D.ac && D.coal && D.start > 0 ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : '';
     const gov = Gm.plantGov(p);
@@ -190,7 +190,7 @@ export function runPanel(g, lc) {
     return `<div class="rplant${warnRow ? ' warnrow' : ''}">
       <div class="rpord"><button class="btn small" data-up="${p.id}" ${i === 0 || !lc.gate.econ ? 'disabled' : ''} aria-label="上へ">▲</button><b>${i + 1}</b><button class="btn small" data-down="${p.id}" ${i === order.length - 1 || !lc.gate.econ ? 'disabled' : ''} aria-label="下へ">▼</button></div>
       <div class="rpmain">
-        <p class="spread"><b>${A.esc(siteName)} ${A.esc(D.short)} ${kw(p.kw)}${p.proto ? '（試作）' : ''}</b><span class="st st-${sb.cls}">${sb.label}</span></p>
+        <p class="spread"><b>${A.esc(siteName)} ${A.esc(D.short)} ${kw(p.kw)}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `<small class="gmodtag">${A.esc(Gm.plantModTag(p))}</small>` : ''}</b><span class="st st-${sb.cls}">${sb.label}</span></p>
         ${netName ? `<small class="netname">${A.esc(netName)}</small>` : ''}
         ${comm || edTag ? `<p class="rtags">${comm ? `<span class="gschip ${comm.cls}">${comm.label}</span>` : ''}${edTag}</p>` : ''}
         <div class="mrow"><span>出力</span><div class="eqbar"><i class="${sb.cls === 'full' ? 'full' : ''}" style="width:${outPct.toFixed(1)}%"></i>${minPct > 0 ? `<em style="left:${minPct.toFixed(1)}%"></em>` : ''}</div><span>${kw(out)}</span></div>
@@ -262,7 +262,7 @@ export function runPanel(g, lc) {
   const maintBody = `${maintBtns}${maintMat}${runChgBox(g, 'maint', '点検の方針を変えた')}${expl('run-exp-maint', `保守費は設備の値打ちの ${(Gm.MAINT_RATE * 100).toFixed(2)}%/日（延ばすと半分）。故障率は延ばすと 2.5 倍になり、故障すると修理費のほかに停電で売れない電気と町の信用の低下が出ます。`)}${unitsToggle('run-q-maint', ['denken3-denryoku-U03'])}`;
 
   // 4. 燃料の買い方
-  const usedFuels = [...new Set(g.plants.filter((p) => Gm.PLANTS[p.type].coal).map((p) => Gm.PLANTS[p.type].fuel || 'coal'))];
+  const usedFuels = [...new Set(g.plants.filter((p) => Gm.PLANTS[p.type].coal).map((p) => Gm.plantFuel(p)))];
   const fuelChoices = usedFuels.length ? usedFuels : ['coal'];
   if (!fuelChoices.includes(fuelKind)) fuelKind = fuelChoices[0];
   const fObj = Gm.fuelObj(g, fuelKind);

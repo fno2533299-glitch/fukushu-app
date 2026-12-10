@@ -83,7 +83,7 @@ export function devLearning(real, opts) {
 export function advance(G, lc, n, money = null) {
   if (lc.devEra != null && lc.devEra !== G.era) {
     G.era = lc.devEra;
-    (G.eraTechs ||= {})[G.era] = Gm.techsOfEra(G.era).map((t) => t.id);
+    (G.eraTechs ||= {})[G.era] = Gm.techsOfEraReq(G.era).map((t) => t.id);
   } else if (lc.era < G.era) {
     G.era = lc.era; // 開発者モードでは時代を戻せる
   }

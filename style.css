@@ -2337,6 +2337,30 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gp-sec > summary::-webkit-details-marker { display: none; }
 .gp-sec > summary small { font-weight: normal; color: var(--muted); font-size: 0.72rem; text-align: right; white-space: normal; }
 .gplant .gp-sec p { font-size: 0.8rem; line-height: 1.55; margin: 0 0 8px; }
+/* 1.36.0 改造の欄（試作 v2 のカード） */
+.gp-mod { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 8px; padding: 7px 8px; }
+.gp-mod > summary { list-style: none; cursor: pointer; }
+.gp-mod > summary::-webkit-details-marker { display: none; }
+.gp-mod h3 { font-size: 0.86rem; margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.gplant .gp-sec .gp-mod p { margin: 3px 0; font-size: 0.8rem; }
+.gplant .gp-sec .gp-mod p.gp-why { color: var(--muted); font-size: 0.76rem; }
+.gp-st { font-size: 0.7rem; border-radius: 999px; padding: 0 7px; white-space: nowrap; font-weight: normal; }
+.gp-st.done { background: #dff1e6; color: #2e7d4f; }
+.gp-st.can { background: #e2eef7; color: #1f6aa5; }
+.gp-st.lock { background: #eee8dc; color: var(--muted); }
+.gp-st.no { background: #f6e0dc; color: #b03a2e; }
+@media (prefers-color-scheme: dark) { .gp-st.done { background: #1f3a2a; color: #8fd6a8; } .gp-st.can { background: #1c3140; color: #9cc8ee; } .gp-st.lock { background: #33302a; } .gp-st.no { background: #3d2420; color: #f0a89c; } }
+.gp-mt { border-collapse: collapse; width: 100%; font-size: 0.74rem; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.gp-mt th, .gp-mt td { border-bottom: 1px solid var(--line); padding: 2px 3px; text-align: right; }
+.gp-mt th:first-child, .gp-mt td:first-child { text-align: left; }
+.gp-mt td:not(:first-child), .gp-mt th:not(:first-child) { white-space: nowrap; }
+.gp-mt th { color: var(--muted); font-weight: normal; }
+.gp-modres { border: 2px solid #2e7d4f; border-radius: 10px; padding: 6px 8px; margin: 0 0 8px; background: rgba(46, 125, 79, .06); }
+.gp-modres h4 { margin: 0 0 2px; font-size: 0.82rem; color: #2e7d4f; }
+.gp-mod .gscost { font-size: 0.82rem; margin: 4px 0; }
+.gp-sc .gp-new { animation: gpnew 1.3s ease-in-out 4; }
+@keyframes gpnew { 50% { opacity: .3; } }
+.gmodtag { font-weight: normal; color: var(--muted); margin-left: 4px; font-size: 0.72rem; }
 .gp-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 20px rgba(0, 0, 0, .18); padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); z-index: 3; transform: translateY(105%); transition: transform .25s; max-height: 52%; overflow-y: auto; }
 .gp-sheet.on { transform: none; }
 .gp-sheet h3 { margin: 0 0 4px; font-size: 0.98rem; display: flex; justify-content: space-between; align-items: center; }

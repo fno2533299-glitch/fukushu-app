@@ -1002,6 +1002,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'lab') act('buildLab', r.lab), mark(r.lab.site, 'work'); // 1.25.0 研究所
   else if (kind === 'link') act('buildLink', r.link), mark(r.link.a, 'work');
   else if (kind === 'dualHz') act('dualHz', r), mark(r.plant.site, 'work');
+  else if (kind === 'plantMod') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。工事中は止まる）`), mark(r.plant.site, 'work'); // 1.36.0
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');
   else if (kind === 'cap') act('cap', r.load);
   else if (kind === 'opt') act('lineOpt', r), mark(r.line.id, 'work');
@@ -1060,14 +1061,15 @@ export function plantState(g, p) {
   const conv = p.convUntil > t ? `・周波数の工事中（出力 8 割まで・あと${Mn.hoursText(p.convUntil - t)}）` : ''; // 1.10.0
   const dual = p.dualHzAt > t ? `・両サイクル工事中（あと${Mn.hoursText(p.dualHzAt - t)}）` : p.dualHz ? `・両サイクル（${p.hz} Hz 側）` : '';
   const insp = Gm.nucInspecting(p, t) ? `定期検査中（あと ${Mn.hoursText(Gm.nucInspectUntil(p, t) - t)}・修理費なし）` : null;
+  const mod = p.modAt > t ? `${Gm.PLANT_MODS[p.modKey]?.short || ''}の改造中（あと ${Mn.hoursText(p.modAt - t)}・止まっている）` : null; // 1.36.0
   const sw = p.switchUntil > t ? `周波数切替中（あと ${Math.max(1, p.switchUntil - t)}時間・出力 0）` : null;
-  const st = insp || sw || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
+  const st = insp || mod || sw || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
   const pumpedNote = p.type === 'pumped' && p.readyAt <= t ? `・池 ${Math.round(((p.store || 0) / (p.kw * Gm.PUMPED_HOURS)) * 100)}%` : '';
   return (st || (p.idle ? '休止' : p.hold > t ? '停電からの復旧待ち' : pumpIn > 0 ? `くみ上げ中 ${kw(pumpIn)}` : p.on ? `運転中 ${kw(out)}／${kw(p.kw)}` : p.onAt != null ? `起動中（あと ${Math.max(1, p.onAt - t)}時間）` : '待機')) + pumpedNote + conv + dual;
 }
 // 1.7.4 発電所が全開でない理由・待機や起動の理由（直近の1時間の判断。grid.js plantWhyText）
 export function plantWhy(g, p) {
   const w = g.last?.pw?.[p.id];
-  if (!w || p.readyAt > g.t || p.downUntil > g.t) return '';
+  if (!w || p.readyAt > g.t || p.downUntil > g.t || p.modAt > g.t) return '';
   return Gm.plantWhyText(g, p, w);
 }

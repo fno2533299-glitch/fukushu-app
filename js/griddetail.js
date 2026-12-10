@@ -254,7 +254,7 @@ export function nodePanel(g, lc, id) {
     chips.push(dChip('状態', stLabel, pDown ? 'ng' : pOn ? 'ok' : ''));
     const coalP = plants.find((p) => Gm.PLANTS[p.type].coal);
     if (coalP) {
-      const fk = Gm.PLANTS[coalP.type].fuel || 'coal';
+      const fk = Gm.plantFuel(coalP);
       const cost = Gm.fuelPrice(g, t, coalP.site, fk) / Gm.plantEff(coalP, lc, g);
       chips.push(dChip('燃料費', `${cost.toFixed(1)} 円/kWh`));
     }
@@ -339,7 +339,7 @@ export function nodePanel(g, lc, id) {
       const reg = Gm.flowRegionOf(g, p.site);
       flowLine = `<p class="small">今日の川の水 ${Math.round(fk * 100)}%（${Gm.flowState(fk)}・${Gm.FLOW_REGION_NAME[reg]}${g.flow?.[reg]?.rain ? '・雨' : ''}）${p.type === 'ror' && fk > 1 ? '。流れ込み式は定格までしか出せない' : ''}</p>`;
     }
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${inspLine}${dualLine}${wasteLine}</div>`;
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
   const subRows = n.town

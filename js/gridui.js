@@ -918,7 +918,7 @@ function devSheet() {
         const l2 = learningNow();
         if (l2.devEra != null && l2.devEra !== G().era) {
           G().era = l2.devEra;
-          (G().eraTechs ||= {})[G().era] = Gm.techsOfEra(G().era).map((t) => t.id);
+          (G().eraTechs ||= {})[G().era] = Gm.techsOfEraReq(G().era).map((t) => t.id);
         } else if (l2.era < G().era) {
           G().era = l2.era;
         } else {
@@ -1011,7 +1011,7 @@ function devSheet() {
         const g2 = Dv.freshGrid(Date.now(), terrain, undefined, start || null);
         if (DEV.state.opts.era != null) {
           g2.era = DEV.state.opts.era;
-          (g2.eraTechs ||= {})[g2.era] = Gm.techsOfEra(g2.era).map((t) => t.id);
+          (g2.eraTechs ||= {})[g2.era] = Gm.techsOfEraReq(g2.era).map((t) => t.id);
         }
         g2.mode = DEV.demo ? 'history' : Gm.modeOf(G()); // 1.8.0：開発者の系統はモードを引き継ぐ。デモは史実モード（ミッションなし）
         if (DEV.demo) g2.noMissions = true;

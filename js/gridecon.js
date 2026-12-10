@@ -3,7 +3,7 @@
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
 import {
-  cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, POND_HOURS, repairCost, YEAR_DAYS,
+  cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, plantFuel, plantMin, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
 import {
   capNow, commitNet, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
@@ -50,7 +50,7 @@ export const partFactor = (x) => (x <= 1e-12 ? 0 : PART.a + PART.b * x + PART.c 
 // 定格の燃料費単価（円/kWh。研究開発・経済の性能による econK 込み）
 export function ratedUnitCost(G, lc, p, t = G.t) {
   if (!P(p)?.coal) return 0;
-  return (fuelPrice(G, t, p.site, P(p).fuel || 'coal') / plantEff(p, lc, G)) * econKOf(G, lc) * govFuelK(p);
+  return (fuelPrice(G, t, p.site, plantFuel(p)) / plantEff(p, lc, G)) * econKOf(G, lc) * govFuelK(p);
 }
 
 // 1 時間あたりの燃料費（円/h）。出力 0 で 0
@@ -76,7 +76,7 @@ export function incCost(G, lc, p, x, t = G.t) {
 export function xAtLambda(G, lc, p, lam, t = G.t, capKw = p.kw) {
   if (!(p.kw > 0)) return 0;
   const maxX = Math.min(1, capKw / p.kw);
-  const minX = Math.min(P(p).min, maxX);
+  const minX = Math.min(plantMin(p), maxX);
   const base = ratedUnitCost(G, lc, p, t);
   if (!(base > 1e-12)) return maxX;
   const raw = (lam / base - PART.b) / (2 * PART.c);
@@ -97,7 +97,7 @@ export function gammaRange(G, lc, t = G.t) {
   if (!ps.length) ps = G.plants.filter((p) => isEdThermal(p) && ctrlLinked(G, 'plant', p, reach));
   if (!ps.length) ps = G.plants.filter((p) => isEdThermal(p));
   if (!ps.length) return { min: 1.0, max: 10.0, step: 0.1 };
-  const lo = Math.min(...ps.map((p) => incCost(G, lc, p, P(p).min, t)));
+  const lo = Math.min(...ps.map((p) => incCost(G, lc, p, plantMin(p), t)));
   const hi = Math.max(...ps.map((p) => incCost(G, lc, p, 1, t)));
   const min = Math.floor(lo * 10) / 10;
   let max = Math.ceil(hi * 10) / 10;
@@ -182,7 +182,7 @@ export function updateAutoGamma(G, lc, t = G.t) {
   const H_cap = microHy.reduce((a, p) => a + p.kw, 0);
   const allHyCap = G.plants.filter((p) => AFC_TYPES.includes(p.type) && plantReady(p, t) && ctrlLinked(G, 'plant', p, reach)).reduce((a, p) => a + p.kw, 0);
   const share = allHyCap > 1e-6 ? H_cap / allHyCap : 1;
-  const TAt = (gam) => thList.reduce((a, p) => a + Math.max(P(p).min * p.kw, Math.min(p.kw, xAtLambda(G, lc, p, gam, t, p.kw) * p.kw)), 0);
+  const TAt = (gam) => thList.reduce((a, p) => a + Math.max(plantMin(p) * p.kw, Math.min(p.kw, xAtLambda(G, lc, p, gam, t, p.kw) * p.kw)), 0);
   const useAt = (gam) => {
     const tg = TAt(gam);
     let sum = 0;
@@ -362,7 +362,7 @@ export function meritOrderNets(G, lc, econPlants = null) {
     const items = ready.map((p) => {
       const D = P(p);
       const kwNow = capNow(G, p, t, false, lc);
-      const fk = D.fuel || 'coal';
+      const fk = plantFuel(p);
       const cost = D.coal ? fuelPrice(G, t, p.site, fk) / plantEff(p, lc, G) : 0;
       const colorKey = !D.ac ? 'dc' : !D.coal ? 'hydro' : fk;
       const name = nodeOf(G, p.site)?.name || p.site;
@@ -465,7 +465,7 @@ export function gammaOutlook(G, lc, gamma = G.ctrl?.gamma) {
   if (!hyList.length || !thList.length || !hist.length || gamma == null) {
     return { useHours: [], emptyAt: null, spillAt: null, text: '水を使う時間：記録がたまると見込みを出します（あと数時間）' };
   }
-  const T_gamma = thList.reduce((a, p) => a + Math.max(P(p).min * p.kw, Math.min(p.kw, xAtLambda(G, lc, p, gamma, t0, p.kw) * p.kw)), 0);
+  const T_gamma = thList.reduce((a, p) => a + Math.max(plantMin(p) * p.kw, Math.min(p.kw, xAtLambda(G, lc, p, gamma, t0, p.kw) * p.kw)), 0);
   const byHour = new Map(hist.map((x) => [((x.t % 24) + 24) % 24, x]));
   const stores = hyList.map((p) => p.store || 0);
   const maxStores = hyList.map((p) => hydroMaxStore(p));
@@ -533,7 +533,7 @@ export function appMarginalCost(G, lc, appId) {
     const hour = tPeak % 24;
     const readyRaw = net.plants.filter((p) => plantReady(p, tPeak) && p.hold <= tPeak);
     const ready = [...readyRaw.filter((p) => p.type === 'nuclear'), ...readyRaw.filter((p) => p.type !== 'nuclear')];
-    const units = ready.map((p) => ({ p, kw: p.kw, cap: capNow(G, p, tPeak, false, lc), min: P(p).min * p.kw }));
+    const units = ready.map((p) => ({ p, kw: p.kw, cap: capNow(G, p, tPeak, false, lc), min: plantMin(p) * p.kw }));
     const capSum = units.reduce((a, u) => a + u.cap, 0);
     if (!units.length || capSum < D_peak - 1e-6) return { kind: 'short', cost: null, hour, rate };
 
@@ -827,7 +827,7 @@ export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
         reqH += needH * (1 + R);
         const ready = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || eff[p.id][c] === 1));
         const ordered = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
-        const units = ordered.map((p) => ({ p, kw: p.kw, cap: capOf(p, tk), min: P(p).min * p.kw }));
+        const units = ordered.map((p) => ({ p, kw: p.kw, cap: capOf(p, tk), min: plantMin(p) * p.kw }));
         const capSum = units.reduce((a, u) => a + u.cap, 0);
         capH += capSum;
         baseH += units.filter((u) => !targetSet.has(u.p.id)).reduce((a, u) => a + u.cap, 0);
@@ -1057,7 +1057,7 @@ export function evalOrderHourFuel(G, lc, t, sol, prioIds, reach = G.last?.ctrlRe
       ...alive.filter((p) => p.type === 'nuclear'),
       ...alive.filter((p) => p.type !== 'nuclear').sort((a, b) => (ord.get(a.id) ?? 1e9) - (ord.get(b.id) ?? 1e9)),
     ];
-    const units = sorted.map((p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw }));
+    const units = sorted.map((p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: plantMin(p) * p.kw }));
     const hasMin = units.some((u) => Math.min(u.min, u.cap) > 1e-9);
     if (sumOut <= 1e-9 && !hasMin) continue;
     const plan = dispatch(units, sumOut);

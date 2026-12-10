@@ -29,9 +29,9 @@ function incChartSvg(g, lc) {
   const unitX = useMw ? 'MW' : 'kW';
 
   const cleanLines = ps.map((p, i) => {
-    const minKw = Gm.PLANTS[p.type].min * p.kw;
+    const minKw = Gm.plantMin(p) * p.kw;
     const x1 = minKw, x2 = p.kw;
-    const y1 = Gm.incCost(g, lc, p, Gm.PLANTS[p.type].min, t);
+    const y1 = Gm.incCost(g, lc, p, Gm.plantMin(p), t);
     const y2 = Gm.incCost(g, lc, p, 1, t);
     const out = g.last?.plants?.[p.id];
     const ox = out != null ? Math.max(minKw, Math.min(p.kw, out)) : null;
@@ -296,7 +296,7 @@ export function plantDetailEconHtml(g, lc, p) {
   const x = p.kw > 0 ? out / p.kw : 0;
   let html = '';
   if (D.coal) {
-    const fk = D.fuel || 'coal';
+    const fk = Gm.plantFuel(p);
     const fName = Gm.FUELS[fk]?.name || '石炭';
     const eff0 = Gm.plantEff(p, lc, g);
     const effNow = x > 1e-6 ? Gm.partEff(p, lc, g, x) : null;
@@ -305,7 +305,7 @@ export function plantDetailEconHtml(g, lc, p) {
     const effLine = effNow != null
       ? `効率 定格 ${(eff0 * 100).toFixed(1)}%・いま ${(effNow * 100).toFixed(1)}%（出力 ${Math.round(x * 100)}%）`
       : `効率 定格 ${(eff0 * 100).toFixed(1)}%（出力 0%）`;
-    html += `<p class="small">${effLine} ・ 燃料費（${fName}）定格で ${cost.toFixed(1)} 円/kWh${haul}（定着で最大 ${(D.eff[1] * 100).toFixed(0)}%）</p>`;
+    html += `<p class="small">${effLine} ・ 燃料費（${fName}）定格で ${cost.toFixed(1)} 円/kWh${haul}（定着で最大 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）</p>`;
     if (D.start > 0) {
       html += `<p class="small">起動 ${D.start}時間${D.ac ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : ''}・止めたら ${D.start}時間は起動できない</p>`;
     }
@@ -315,7 +315,7 @@ export function plantDetailEconHtml(g, lc, p) {
     html += unitButtons(perfUnitsOf(lc, D.perf));
   }
   if (Gm.edEnabled(g) && Gm.isEdThermal(p) && Gm.ctrlLinked(g, 'plant', p)) {
-    const inc = Gm.incCost(g, lc, p, Math.max(D.min, x), g.t);
+    const inc = Gm.incCost(g, lc, p, Math.max(Gm.plantMin(p), x), g.t);
     html += `<p class="small gctrlline">λ で配分（増分燃料費 ${inc.toFixed(1)} 円/kWh）</p>`;
   } else if (Gm.hydroCoEnabled(g, lc) && Gm.AFC_TYPES.includes(p.type) && Gm.ctrlLinked(g, 'plant', p)) {
     const auto = Gm.gammaAutoEnabled(g, lc) && Gm.ctrlLinked5(g, 'plant', p);

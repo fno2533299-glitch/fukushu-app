@@ -82,22 +82,48 @@ export const PLANT_VIEW = {
 // 燃料を運ぶ船（1 隻の量 t。ゲームの値）
 export const FUEL_SHIP = { coal: { name: '石炭船', t: 3000 }, oil: { name: 'タンカー', t: 20000 }, lng: { name: 'LNG 船', t: 60000 } };
 export const plantViewable = (p) => !!PLANT_VIEW[typeof p === 'string' ? p : p?.type];
+// 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
+export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
+export const H2_GEN = 0.99; // 水素冷却の発電機の効率（空気冷却 97.5%）
+export const COAL_MIN = 0.35; // 重油の火力を石炭で燃やすあいだの最低出力
+export const plantFuel = (p) => (typeof p === 'object' && p?.fuel) || PLANTS[typeof p === 'string' ? p : p?.type]?.fuel || 'coal';
+export const plantCyc = (p) => (typeof p === 'object' && p?.cyc) || PLANT_VIEW[typeof p === 'string' ? p : p?.type]?.cyc || null;
+// 最低出力：建てたときの燃料が重油で、いま石炭で燃やしているときだけ 35% 以上（もとの石炭火力は今のまま）
+export function plantMin(p) {
+  const D = PLANTS[p?.type];
+  if (!D) return 0;
+  return D.fuel === 'oil' && plantFuel(p) === 'coal' ? Math.max(D.min, COAL_MIN) : D.min;
+}
+// 改造したか（方式・燃料・水素冷却のどれか）
+export const plantModded = (p) => typeof p === 'object' && !!p && (!!(p.cyc && p.cyc !== PLANT_VIEW[p.type]?.cyc) || !!p.h2 || !!(p.fuel && p.fuel !== PLANTS[p.type]?.fuel));
 export function plantChain(p) {
   const type = typeof p === 'string' ? p : p?.type;
   const V = PLANT_VIEW[type];
   if (!V?.cyc) return null;
-  const cyc = CYCLE_ETA[V.cyc];
-  const top = PLANTS[type].eff[1];
-  const boiler = top / (cyc * V.gen * (1 - V.aux));
-  return { cycKey: V.cyc, boiler, cyc, gen: V.gen, aux: V.aux, top: boiler * cyc * V.gen * (1 - V.aux) };
+  const boiler0 = PLANTS[type].eff[1] / (CYCLE_ETA[V.cyc] * V.gen * (1 - V.aux));
+  const cycKey = plantCyc(p);
+  const base = PLANTS[type].fuel;
+  const fuel = plantFuel(p);
+  // 石炭で燃やすあいだは、重油のときよりボイラ −2 ポイント・所内率 +2 ポイント（日立評論 1980-4）
+  const d = base === 'coal' && fuel === 'oil' ? 0.02 : base === 'oil' && fuel === 'coal' ? -0.02 : 0;
+  const boiler = boiler0 + d;
+  const aux = V.aux - d;
+  const gen = typeof p === 'object' && p?.h2 ? H2_GEN : V.gen;
+  const cyc = CYCLE_ETA[cycKey];
+  // 改造していない発電所は今の上限 eff[1] のまま（丸めの差も出さない）
+  const top = plantModded(p) ? boiler * cyc * gen * (1 - aux) : PLANTS[type].eff[1];
+  return { cycKey, boiler, cyc, gen, aux, top, fuel };
 }
+// 送電端の効率の上限（plantEff の hi。改造していなければ表の eff[1]。毎時の計算で何度も呼ぶので、改造なしは鎖を作らない）
+export const plantTop = (p) => (plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : PLANTS[p.type].eff[1]);
 // 1 時間に燃やす燃料 B ＝ 3600P ÷（η_発電端 × H）（t/h）。effSend：いまの送電端効率（plantEff）。η_発電端 ＝ effSend ÷（1 − 所内率）
 export function plantFuelTph(p, kw, effSend) {
   const type = typeof p === 'string' ? p : p?.type;
   const V = PLANT_VIEW[type];
   if (!V || !(effSend > 0) || !(kw > 0)) return 0;
-  const etaGen = effSend / (1 - (V.aux || 0));
-  return (3600 * kw) / (etaGen * V.H) / 1000;
+  const aux = plantChain(p)?.aux ?? (V.aux || 0);
+  const etaGen = effSend / (1 - aux);
+  return (3600 * kw) / (etaGen * (FUEL_H[plantFuel(p)] || V.H)) / 1000;
 }
 export const POND_HOURS = 6; // 池の大きさ＝出力の6時間分。1日に入る水も同じ量（流量 1.0 のとき）
 export const DAM_HOURS = 480; // 1.11.0 貯水池式：池＝出力の20日分（480時間分）。1時間に入る水＝出力×流量×0.4（1日に9.6時間分）
@@ -432,6 +458,8 @@ export const GATES = {
   cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 総合自動給電（1問定着）
   uc: ['power-system-U06'], // 1.15.3 起動停止計画の腕試し（1問正解）
   vector: ['machinery-2-U05', 'machinery-2-U07', 'machinery-2-U08'], // 1.34.0 研究「ベクトル制御」（1問正解）
+  cycle: ['generation-U05', 'generation-U06'], // 1.36.0 火力の改造の研究（再生・再熱・超臨界圧・燃料の転換。1問正解）
+  genCool: ['generation-U07'], // 1.36.0 研究「発電機の水素冷却」（1問正解）
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -456,7 +484,7 @@ export const PERF = {
   micro: ['telecom-1-U03', 'telecom-1-U04', 'telecom-1-U05', 'rikugi1-a-U01', 'rikugi1-a-U03'], // 1.15.0 マイクロ波（フェージングの起きにくさ）
   cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 符号の誤りの起きにくさ
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

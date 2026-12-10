@@ -3,7 +3,7 @@
 
 import {
   convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
-  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantGov, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
+  LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -38,12 +38,14 @@ export function setInspectSeason(G, plantId, season) {
   p.inspectSeason = s;
   return { ok: true, plant: p, season: s };
 }
-export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t);
+// 1.36.0 火力の改造の工事中（p.modAt まで）も止まっている扱い
+export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t) && !(p.modAt > t);
 // 1.24.0 運転・一覧共通の発電所状態バッジ（全力／調整運転／最低出力／停止系）
 export function plantStatus(G, lc, p) {
   const t = G.t;
   if (nucInspecting(p, t)) return { cls: 'insp', label: '定期検査', bar: null };
   if (p.readyAt > t) return { cls: 'build', label: '工事中', bar: null };
+  if (p.modAt > t) return { cls: 'build', label: '改造中', bar: null }; // 1.36.0
   if (p.downUntil > t) return { cls: 'down', label: '故障', bar: null };
   if (p.hold > t) return { cls: 'down', label: '復旧待ち', bar: null };
   if (p.idle) return { cls: 'idle', label: '休止', bar: null };
@@ -64,8 +66,10 @@ export function plantStatus(G, lc, p) {
   return { cls: 'wait', label: '待機', bar: null };
 }
 // 1.8.2：性能は perfNow（学習で決まる性能 ×（1 ＋ 研究開発の段 × 0.04）。1 を超えない）。G がなければ学習の分だけ
+// 1.36.0 上限は効率の鎖（改造で伸びる。改造していなければ eff[1] のまま）
 export function plantEff(p, lc, G = null) {
-  const [lo, hi] = P(p).eff;
+  const lo = P(p).eff[0];
+  const hi = plantTop(p);
   return p.proto ? lo : lo + (hi - lo) * perfNow(G, lc, P(p).perf);
 }
 export function pumpedEff(p, lc = null, G = null) {
@@ -706,11 +710,11 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
           }
         }
         if (kHit >= 0) {
-          const minKw = D.min * p.kw;
+          const minKw = plantMin(p) * p.kw;
           let lamUse = histLam;
           if (lamUse == null) {
             const margC = [...committed].reverse().find((c) => isEdThermal(c.p));
-            lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, D.min, t);
+            lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, plantMin(p), t);
           }
           const keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
           const sc = plantStartCost(G, lc, p, t);
@@ -829,7 +833,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   }
 
   // 予定の給電（予測の需要＋損失の見込み）。損失は一度流れを解いて見積もる
-  const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
+  const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: plantMin(p) * p.kw, head: 0 });
   const units = online.map(mk);
   res.cap = units.reduce((s, u) => s + u.cap, 0);
   // 1.28.0 需給調整契約：運転中（この時間に止まったものを除く）の発電機の余力が、需要 × 予備力の目標に届かない時間は、契約した町の工場の需要を調整できる分だけ下げる（負荷遮断より先）
@@ -1430,7 +1434,7 @@ export function solve(G, lc, t, o = {}) {
     // 5) 自動の応援：負荷遮断・全域停電が起きそうな網へ、相手網の余りから損失の小さい設備を先に応援
     const needHelpOf = (net, ns) => {
       if (ns.blackout || !(ns.A > 1e-6)) return 0;
-      const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: P(p).min * p.kw, head: 0 });
+      const mk = (p) => ({ p, kw: p.kw, cap: capNow(G, p, t, false, lc), min: plantMin(p) * p.kw, head: 0 });
       const units = ns.cm.online.map(mk);
       const F_eff = Math.max(0, ns.F + ns.planOut - ns.planIn);
       const plan = dispatch(units, F_eff + ns.estApprox);
@@ -1625,7 +1629,7 @@ function plantWhy(G, p, r, t) {
   if (p.convUntil > t && out >= cap - 1e-6) return { k: 'conv', cap }; // 1.10.0 周波数をそろえる工事の間は 8 割まで
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
   if (out >= cap - 1e-6) return { k: 'water', cap };
-  const min = Math.min(P(p).min * p.kw, cap);
+  const min = Math.min(plantMin(p) * p.kw, cap);
   if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep' };
   if (c?.rough && c.keep && !c.keepShort && out <= min + 1e-6) return { k: 'rough' };
   if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
@@ -1828,7 +1832,7 @@ export function govPreview(G, lc, spec) {
   const toUnit = (p, govOv = undefined) => {
     const obj = govOv !== undefined ? { ...p, gov: govOv } : p;
     const cap = p.readyAt <= t ? capNow(G, p, t, false, lc) : p.kw;
-    return { p: obj, kw: p.kw, cap, min: P(p).min * p.kw, head: cap };
+    return { p: obj, kw: p.kw, cap, min: plantMin(p) * p.kw, head: cap };
   };
   let beforeUnits, afterUnits;
   if (target) {
