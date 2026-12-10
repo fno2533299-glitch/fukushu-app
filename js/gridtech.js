@@ -319,10 +319,25 @@ export const techFor = (query) => {
   return TECHS.find((t) => t.opens.some((o) => matchOpen(o, query))) || null;
 };
 
-// ---- 研究の枠と研究所（1.25.0：基本 1枠＋研究所 1つにつき +1、最大 4枠） ----
+// ---- 研究の枠と研究所（1.25.0：基本 1枠＋研究所 1つにつき +1、最大 4枠。1.37.2：値段は階段式・時代によらず固定） ----
 // 名前・値段・工期はゲームの値（史実の年は未確認）
-export const LAB = { name: '研究所', era: 2, max: 3, cost: 10000, build: 120 };
+export const LAB = {
+  name: '研究所',
+  era: 2,
+  max: 3,
+  cost: 10000,
+  build: 120,
+  steps: [
+    { yen: 500000, coin: 5000 },
+    { yen: 10000000, coin: 10000 },
+    { yen: 200000000, coin: 20000 },
+  ],
+};
 export const labName = (era) => ((era || 1) >= 5 ? '技術研究所' : '電気試験所');
+export function labPrice(G) {
+  const s = LAB.steps[Math.min(LAB.steps.length - 1, (G?.labs || []).length)];
+  return { cost: s.coin, yen: s.yen, disc: 0 };
+}
 
 export function quoteLab(G, lc, { site }) {
   const n = nodeOf(G, site);
@@ -332,7 +347,7 @@ export function quoteLab(G, lc, { site }) {
   if (st === 'no' || (G?.era || 1) < LAB.era) return { ok: false, era: true, why: 'まだ先の時代の設備（明治後期から）' };
   if ((G?.labs || []).length >= LAB.max) return { ok: false, max: true, why: `研究所は系統に ${LAB.max} つまで` };
   if ((G?.labs || []).some((l) => l.site === site)) return { ok: false, why: `${n.name}にはもう${labName(G?.era)}がある` };
-  const pr = buildPrice(LAB.cost, LAB.era, lc, null);
+  const pr = labPrice(G);
   return { ok: true, ...pr, base: LAB.cost, hours: LAB.build, proto: false, site };
 }
 
