@@ -58,6 +58,7 @@ export const INCIDENTS = {
   fading: { q: ['Q36', 'Q37', 'Q38'], title: 'フェージング', units: ['rikugi1-a-U03', 'telecom-1-U04'] }, // 1.15.0
   badCode: { q: ['Q39', 'Q40', 'Q41'], title: '指令の符号の誤り', units: ['telecom-1-U08', 'telecom-1-U09'] }, // 1.15.3
   kvMix: { q: ['Q42', 'Q43', 'Q44'], title: '電圧の違う線の接続', units: ['transmission-1-U01', 'transmission-1-U08', 'denken3-denryoku-U05'] }, // 1.37.0
+  freqUp: { q: ['Q54', 'Q55', 'Q56'], title: '最低出力の余りで周波数が上がった', units: ['power-system-U03', 'power-system-U06'] }, // 1.42.0（問題はあとで作る。Q45〜Q53 は電圧の問題に取ってある）
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
 export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : {});

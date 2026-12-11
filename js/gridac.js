@@ -332,7 +332,7 @@ export function acSolveBuses(buses, lines, { slack = null } = {}) {
 }
 
 // ゲームの網を解く。inj：flowsFor と同じ形（vnode → { p, q }。消費が正・発電が負。kW・kvar）、gens：flowsFor の gens（{ id, v, kw, p, q, on }。q は inj に足した無効電力）
-// o.waste：発電機 → 最低出力で捨てた分 kW（runNet の plantWaste。給電の決まりで捨てた分は網に出さない）、o.pumping：くみ上げ中の揚水 Set
+// o.waste：使わない（1.42.0 から runNet が最低出力の余りを引いた出力で inj・genInj を作る）、o.pumping：くみ上げ中の揚水 Set
 // → { ok, collapse, why（'low' 電圧崩壊・'high' 上がりすぎ・'it' 収束しない）, it, V: Map<vnode, pu>, th: Map<vnode, rad>, lines: Map<id, { pa, qa, pb, qb, loss, charge }>, qGen: Map<plantId, kvar>, slack, lowNode, highNode }
 export function acFlow(G, net, t, inj, gens = [], o = {}) {
   const none = { ok: false, collapse: false, none: true, it: 0, V: new Map(), th: new Map(), lines: new Map(), qGen: new Map(), slack: null, lowNode: null, highNode: null };
@@ -423,8 +423,6 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
     const i = Y.ix.get(g.v);
     if (i == null) continue;
     (genAt.get(i) || genAt.set(i, []).get(i)).push(g);
-    const w = Math.min(Math.max(0, g.p || 0), o.waste?.get(g.id) || 0);
-    if (w > 0) bs[i].p -= w / AC_SB;
     const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: 1, vKw: -1 };
     lim.qmax += (g.kw * AC_QMAX_K) / AC_SB;
     lim.qmin -= (g.kw * (rules ? AC_QMIN_K : AC_QMAX_K)) / AC_SB;
