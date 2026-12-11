@@ -400,6 +400,8 @@ export function actText(g, kind, x = {}) {
       return `${nodeName(g, x.sub.town)}の変圧器に${Gm.SUB_OPTS[x.opt].name}を付ける工事を始めた（効くのは工事が終わってから。あと${hoursText(x.readyAt - g.t)}）`;
     case 'doneSubOpt':
       return `${nodeName(g, x.sub.town)}の変圧器の${Gm.SUB_OPTS[x.opt].name}の工事が終わった`;
+    case 'subVar':
+      return `${nodeName(g, x.sub.town)}の変電所に${Gm.SUB_VAR_OPTS[x.kind].name}を付ける工事を始めた（あと${hoursText(x.readyAt - g.t)}）`;
     case 'plantGov':
       return `${nodeName(g, x.plant.site)}の${plantText(x.plant)}の調速機を「${x.gov.mode === 'limit' ? '負荷制限' : `ガバナフリー（調定率 ${Math.round(x.gov.droop * 100)}%）`}」にした（次の 1 時間から効く）`;
     case 'hvdcOpt':
@@ -516,6 +518,8 @@ export const GATE_WHERE = {
   hydroTh: '運転のパネル → 水火力協調（指令所の段 4・経済負荷配分のとき）',
   cdt: '給電指令所の詳細 → 段 5「総合自動給電」に改造',
   uc: '運転のパネル →「明日の運転計画を組む」（指令所の段 4 以上）',
+  var: '変電所の詳細 →「調相設備」（同期調相機・電力用コンデンサ・分路リアクトル）／ 水力発電所の詳細 →「調相運転」',
+  tap: '変電所の詳細 →「送り出し電圧（タップ）」',
 };
 
 // 建設モード：光っていない地点の理由と、建設モードの上の帯の案内

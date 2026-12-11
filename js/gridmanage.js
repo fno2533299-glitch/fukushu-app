@@ -416,7 +416,7 @@ export function managePanel(g, lc) {
   const nextCondHtml = ep.isLast
     ? '<p class="small">いまは最後の時代です。</p>'
     : `<p class="small"><b>次の時代（${eraName(ep.nextEra)}）までの条件</b>：レベル <b>Lv ${ep.level}／${ep.needLevel}</b>${ep.levelOk ? '（達成）' : ''} ・ この時代の技術 <b>${ep.doneIds.length}／${ep.reqIds.length}</b>${ep.techOk ? '（達成）' : ''}</p>${ep.remainIds.length ? `<p class="small muted">残りの技術：${ep.remainIds.map((id) => A.esc(Gm.techOf(id)?.name || id)).join(' ／ ')}</p>` : ''}`;
-  const gateKeys = Object.keys(Gm.GATES);
+  const gateKeys = Object.keys(Gm.GATES).filter((k) => g.acRules || (k !== 'var' && k !== 'tap'));
   const gateCells = gateKeys
     .map((k) => {
       const st = lc.gateM?.[k] ? 'm' : lc.gate[k] ? '1' : '0';

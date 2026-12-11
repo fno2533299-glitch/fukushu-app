@@ -349,6 +349,71 @@ export function subOptDialog(id) {
     },
   );
 }
+// 1.41.0 変電所の調相設備（同期調相機・電力用コンデンサ・分路リアクトル）を足すダイアログ（g.acRules が true の系統だけ）
+export function subVarDialog(id) {
+  const g = G(), lc = learningNow();
+  const s = g.subs.find((x) => x.id === id);
+  if (!s || !g.acRules) return;
+  const pickMode = { cap: s.varDev?.cap?.mode || 'always', re: s.varDev?.re?.mode || 'night' };
+  const chg = Gm.subLineChargeMvar(g, s.town, g.t);
+  const priceBtn = (attr, q) => `<button class="btn small" ${attr}>${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</button>`;
+  const mvarTxt = (v) => (v >= 1 ? `${Math.round(v * 10) / 10} Mvar` : `${Math.round(v * 1000)} kvar`);
+
+  const syncCur = s.varDev?.sync;
+  const syncQuotes = Gm.SYNC_COND_SIZES.map((mvar) => ({ mvar, q: Gm.quoteSubVar(g, lc, id, 'sync', { mvar }) }));
+  const syncFirstFail = syncQuotes.find((x) => !x.q.ok && (syncCur?.mvar || 0) < x.mvar)?.q;
+  const syncHtml = `<div class="gitem gopt">
+    <p><b>同期調相機</b><small>大正〜・その変電所の電圧を 1.000 pu に保つ（遅れ容量まで／進み ×0.5・損失 1.5%、定着で低減）。</small></p>
+    ${syncCur ? `<p class="small">いま：${syncCur.mvar} Mvar${syncCur.readyAt > g.t ? `（工事中・あと${Mn.hoursText(syncCur.readyAt - g.t)}）` : '（運転中）'}</p>` : ''}
+    <div class="gseg">${syncQuotes.map(({ mvar, q }) => (syncCur?.mvar || 0) >= mvar ? `<span class="tag ok">${mvar} Mvar（済）</span>` : q.ok ? priceBtn(`data-addsubvar="sync:${mvar}"`, q) : `<button class="btn small" disabled>${mvar} Mvar</button>`).join('')}</div>
+    ${syncFirstFail ? whyHtml(syncFirstFail) : ''}
+  </div>`;
+
+  const shuntBlock = (kind, desc) => {
+    const O = Gm.SUB_VAR_OPTS[kind];
+    const cur = s.varDev?.[kind];
+    const qs = Gm.SHUNT_STEPS.map((step) => ({ step, q: Gm.quoteSubVar(g, lc, id, kind, { step, mode: pickMode[kind] }) }));
+    const firstFail = qs.find((x) => !x.q.ok && (cur?.step || 0) < x.step)?.q;
+    const modeRow = `<div class="gseg">${Object.entries(Gm.SHUNT_MODES).map(([mk, ml]) => `<button type="button" class="btn small ${pickMode[kind] === mk ? 'on' : ''}" data-varmodepick="${kind}:${mk}">${ml}</button>`).join('')}</div>`;
+    return `<div class="gitem gopt">
+      <p><b>${O.name}</b><small>${desc}</small></p>
+      ${cur ? `<p class="small">いま：変圧器容量の ${cur.step * 10}%（${mvarTxt(s.mva * 0.1 * cur.step)}・${Gm.SHUNT_MODES[cur.mode] || '常に'}）${cur.readyAt > g.t ? `（工事中・あと${Mn.hoursText(cur.readyAt - g.t)}）` : ''}</p>` : ''}
+      ${modeRow}
+      <div class="gseg">${qs.map(({ step, q }) => (cur?.step || 0) >= step ? `<span class="tag ok">${step * 10}%（済）</span>` : q.ok ? `<button class="btn small" data-addsubvar="${kind}:${step}">${step * 10}%（${mvarTxt(s.mva * 0.1 * step)}）<small>${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</small></button>` : `<button class="btn small" disabled>${step * 10}%</button>`).join('')}</div>
+      ${firstFail ? whyHtml(firstFail) : ''}
+    </div>`;
+  };
+  const capHtml = shuntBlock('cap', '戦後復興〜・電圧が下がりやすい昼に進み無効電力を補う（Q ∝ V²）。変圧器容量の 10・20・30%。');
+  const reHtml = shuntBlock('re', '戦後復興（研究「275 kV 超高圧送電」）〜・軽負荷の夜に充電電流を打ち消して電圧の上昇を抑える（Q ∝ V²）。');
+  const varUnits = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
+
+  sheet(
+    `<h2>調相設備を足す</h2>
+    <p class="small">${A.esc(Gm.nodeOf(g, s.town).name)}の変圧器（${s.mva} MVA）${chg.count ? ` ・ つながる線の充電容量 合計 <b>${chg.totalMvar.toFixed(1)} Mvar</b>` : ''}</p>
+    ${syncHtml}${capHtml}${reHtml}
+    <p class="small">残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>
+    ${unitButtons(varUnits)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-varmodepick]', 'click', (e) => {
+        const [kind, mk] = e.currentTarget.dataset.varmodepick.split(':');
+        pickMode[kind] = mk;
+        document.querySelectorAll(`[data-varmodepick^="${kind}:"]`).forEach((b) => b.classList.toggle('on', b.dataset.varmodepick === `${kind}:${mk}`));
+      });
+      onAll('[data-addsubvar]', 'click', (e) => {
+        const [kind, val] = e.currentTarget.dataset.addsubvar.split(':');
+        const spec = kind === 'sync' ? { mvar: Number(val) } : { step: Number(val), mode: pickMode[kind] };
+        const g2 = G(), lc2 = learningNow();
+        const q = Gm.quoteSubVar(g2, lc2, id, kind, spec);
+        if (!q.ok) return A.toast(q.why);
+        const what = `${Gm.SUB_VAR_OPTS[kind].name}（${mvarTxt(q.mvar)}）`;
+        const run = () => Gm.addSubVar(G(), learningNow(), id, kind, spec);
+        if (q.yen > 0 && !Gm.canSpend(g2, q.yen).ok) return yenPaySheet(q, what, run, 'subVar');
+        pay(q, what, run, null, 'subVar');
+      });
+    },
+  );
+}
 // 詳細：共通の下シート（半分／ほぼ全体）に出す
 export let detailAt = 0;
 export function drawDetail(keep = false) {

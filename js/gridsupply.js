@@ -87,7 +87,12 @@ export function supplyPanel(g, lc) {
   // 2. 網ごと（いま）
   const nets = l?.nets || [];
   const shortNets = nets.filter((n) => n.none || n.got < n.load - Math.max(0.05, 0.01 * n.load));
-  const netsSum = !nets.length ? '記録なし' : shortNets.length ? `${shortNets.length}つの網で届いていない` : `${nets.length}つの網・届いている`;
+  const totVRed = g.acRules ? nets.reduce((a, n) => a + (n.vRed || 0), 0) : 0;
+  const totVWarn = g.acRules ? nets.reduce((a, n) => a + (n.vWarn || 0), 0) : 0;
+  const vNetTxt = g.acRules && (totVRed > 0 || totVWarn > 0)
+    ? `・電圧外れ ${[totVRed > 0 ? `赤${totVRed}` : '', totVWarn > 0 ? `黄${totVWarn}` : ''].filter(Boolean).join(' ')}`
+    : '';
+  const netsSum = !nets.length ? '記録なし' : shortNets.length ? `${shortNets.length}つの網で届いていない${vNetTxt}` : `${nets.length}つの網・届いている${vNetTxt}`;
   const netsBody = netsHtml(g, { noTitle: true }) || '<p class="note">まだ記録がありません</p>';
 
   // 3. 周波数
@@ -148,7 +153,7 @@ export function supplyPanel(g, lc) {
       ${subLine}
       ${nowBtn ? `<div style="margin-bottom:8px">${nowBtn}</div>` : ''}
       ${sec('sup-chart', '需要と電源', chartSum, chartBody)}
-      ${sec('sup-nets', '網ごと（いま）', netsSum, netsBody, shortNets.length ? 'ng' : '')}
+      ${sec('sup-nets', '網ごと（いま）', netsSum, netsBody, shortNets.length || totVRed > 0 ? 'ng' : '')}
       ${sec('sup-freq', '周波数', freqSum, freqBody, freqClsSum)}
       ${sec('sup-sys', '供給力と予備力', sysSum, sysBody, sysCls)}
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}

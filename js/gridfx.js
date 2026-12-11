@@ -307,7 +307,10 @@ export function netsHtml(g, { inNow = false, noTitle = false } = {}) {
       }
       if (n.reserveCut > 0.5) fcParts.push(`予備力目標 −${kw(n.reserveCut)}（${fcLabel}）`);
       if (n.afc?.kw > 0.5) fcParts.push(A.esc(Gm.afcText(n.afc, n.hz))); // 1.15.0 AFC（指令所の段 3）
-      return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}</div>`;
+      const vTxt = g.acRules && !n.dc && ((n.vWarn || 0) > 0 || (n.vRed || 0) > 0)
+        ? ` ・ 電圧外れ ${[n.vRed > 0 ? `<b class="gneg">赤 ${n.vRed}</b>` : '', n.vWarn > 0 ? `<b class="gcaut">黄 ${n.vWarn}</b>` : ''].filter(Boolean).join('・')}`
+        : '';
+      return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${vTxt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}</div>`;
     })
     .join('');
   const t = g.t;
