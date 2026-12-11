@@ -327,6 +327,7 @@ export function netsHtml(g, { inNow = false, noTitle = false } = {}) {
       }
       if (n.reserveCut > 0.5) fcParts.push(`予備力目標 −${kw(n.reserveCut)}（${fcLabel}）`);
       if (n.afc?.kw > 0.5) fcParts.push(A.esc(Gm.afcText(n.afc, n.hz))); // 1.15.0 AFC（指令所の段 3）
+      if (n.xWaste > 0) fcParts.push(`<span class="${n.xWaste > Gm.FREQ.ok ? 'gneg' : ''}">最低出力の余り ${kw(n.waste)} → ＋${n.xWaste.toFixed(2)} Hz（K ${kw(n.K)}/Hz）</span>`); // 1.42.0
       const vTxt = g.acRules && !n.dc && ((n.vWarn || 0) > 0 || (n.vRed || 0) > 0)
         ? ` ・ 電圧外れ ${[n.vRed > 0 ? `<b class="gneg">赤 ${n.vRed}</b>` : '', n.vWarn > 0 ? `<b class="gcaut">黄 ${n.vWarn}</b>` : ''].filter(Boolean).join('・')}`
         : '';

@@ -291,7 +291,7 @@ export function nodePanel(g, lc, id) {
     const D = Gm.PLANTS[p.type];
     const ps = ecNode.plants?.[p.id];
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
-    const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">最低出力で捨てた分 ${kwh(ps.waste)}/日</p>` : '';
+    const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';

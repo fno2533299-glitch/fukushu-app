@@ -6,7 +6,7 @@ import {
   cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, plantFuel, plantMin, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
 import {
-  capNow, commitNet, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
+  capNow, commitNet, netIronKw, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
   P, plantEff, plantReady,
 } from './gridnet.js';
 import {
@@ -891,12 +891,12 @@ function ucNextDayPick(G, lc, day, ctx, R) {
   const t1 = (day + 1) * 24;
   for (let ni = 0; ni < ctx.acNets.length; ni++) {
     const net = ctx.acNets[ni];
-    let peak = 0;
-    for (let h = 0; h < 24; h++) peak = Math.max(peak, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio) * (1 + R));
+    let peak = 0, low = Infinity;
+    for (let h = 0; h < 24; h++) (peak = Math.max(peak, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio) * (1 + R))), (low = Math.min(low, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio)));
     const ready = net.plants.filter((p) => plantReady(p, t1));
     const rough = (p) => isEdThermal(p) && ctrlLinked(G, 'plant', p, ctx.reach);
     const base = ready.filter((p) => !rough(p)).reduce((a, p) => a + capNow(G, p, t1, true, lc), 0);
-    for (const id of roughPickIds(G, lc, t1, ready.filter(rough), base, peak)) ids.add(id);
+    for (const id of roughPickIds(G, lc, t1, ready.filter(rough), base, peak, low + netIronKw(G, net, t1))) ids.add(id);
   }
   return ids;
 }

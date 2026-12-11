@@ -393,6 +393,7 @@ export function econSummaryHtml(g, lc) {
   const pAria = `発電 ${kwh(s.gen)}：${pItems.map(([, lb, v]) => `${lb} ${pPct(v)}`).join('、')}`;
   const pBar = `<div class="gebar" role="img" aria-label="${pAria}">${pItems.map(([cls, , v]) => `<i class="${cls}" style="width:${pw(v)}"></i>`).join('')}</div>
     <p class="small gekey">${pItems.map(([cls, lb, v]) => `<span><i class="${cls}"></i>${lb} ${kwh(v)}（${pPct(v)}）</span>`).join('')}</p>
+    ${s.waste > 0.5 ? '<p class="small">捨てた分：最低出力より下げられない分（燃料は燃やしている）。交流の網では周波数を上げる</p>' : ''}
     ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}`;
 
   const mMax = Math.max(s.rev, s.expense, 1);
@@ -436,7 +437,7 @@ export function econSummaryHtml(g, lc) {
     .map((p) => {
       const D = Gm.PLANTS[p.type];
       const ps = s.plants?.[p.id];
-      const wasteStr = ps && ps.waste > 0.5 ? `<span class="gneg">最低出力で捨てた分 ${kwh(ps.waste)}/日</span>` : '';
+      const wasteStr = ps && ps.waste > 0.5 ? `<span class="gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</span>` : '';
       const genStr = ps && ps.gen > 0.5 ? `発電 ${kwh(ps.gen)}/日` : '発電 0 kWh/日';
       return `<div class="geplant"><p class="spread grow"><b>${D.short} ${kw(p.kw)}（${A.esc(Gm.nodeOf(g, p.site).name)}）</b><small>${genStr}</small></p>
         <p class="small">${D.coal ? plantFuelText(g, lc, p) : '燃料なし'}${wasteStr ? `<br>${wasteStr}` : ''}</p>

@@ -25,6 +25,27 @@ import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
+// 1.42.0 最低出力の余りで周波数が上がったお知らせ（網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える）
+function freqUpReport(G, r, t, demOf) {
+  const towns = r.net.nodes.filter((n) => nodeOf(G, n)?.town);
+  const nk = [...r.net.nodes].sort()[0] || 'net';
+  const day = Math.floor(t / 24);
+  const prev = G.freqUpRep?.[nk];
+  if (prev?.d === day && prev.x >= r.x - 1e-9) return;
+  const big = towns.sort((a, b) => demOf(b) - demOf(a) || (a < b ? -1 : a > b ? 1 : 0))[0];
+  const netName = big ? `${nodeOf(G, big).name}などの網` : 'この網';
+  const hh = ((t % 24) + 24) % 24;
+  const f0 = r.hz || G.hz || 50;
+  const what = `${hh} 時、${netName}で周波数が ＋${r.x.toFixed(2)} Hz（${(f0 + r.x).toFixed(2)} Hz）になった。最低出力で回っている発電機の余り ${fmtKw(r.waste || 0)} を、系統定数 K ${fmtKw(r.K || 0)}/Hz で受けた（Δf = ΔP ÷ K）。${FREQ.ok} Hz を超えた時間は品質の低下（料金 ×0.95）。`;
+  const old = prev?.d === day ? (G.reports || []).find((x) => x.freqUpNet === nk && Math.floor(x.t / 24) === day) : null;
+  if (old) Object.assign(old, { what, t });
+  else addReport(G, { title: '最低出力の余りで周波数が上がった', what, why: '最低出力の余り', freqUpNet: nk, units: INCIDENTS.freqUp.units });
+  const keep = {};
+  for (const [k, v] of Object.entries(G.freqUpRep || {})) if (v.d >= day - 1) keep[k] = v;
+  keep[nk] = { d: day, x: r.x };
+  G.freqUpRep = keep;
+}
+
 export function step(G, lc) {
   const t = G.t;
   if (t % 24 === 0) daily(G, lc);
@@ -258,7 +279,7 @@ export function step(G, lc) {
           // 1.41.2 受電端円線図の昼・夜の点（acDayV と同じ形。両端の有効・無効電力 kW・kvar）
           if (al) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
         }
-        const deltaLoss = newEdgeLoss - oldEdgeLoss;
+        let deltaLoss = newEdgeLoss - oldEdgeLoss;
         r.lineLoss = Math.max(0, (r.lineLoss ?? r.loss) + deltaLoss);
         r.loss = Math.max(0, r.loss + deltaLoss);
         const slackGens = (r.genInj || []).filter((g) => g.on !== false && g.v === ac.slack).sort((a, b) => b.kw - a.kw || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
@@ -268,6 +289,20 @@ export function step(G, lc) {
           const sp = r.net.plants.find((x) => x.id === sid);
           const cur = r.out.get(sid) || 0;
           const mn = sp ? plantMin(sp) * sp.kw : 0;
+          // 1.42.0 損失が増えた分は、まずこの発電機の最低出力の余りから出す（余りが減り、周波数の上がりも減る）
+          const wS = r.plantWaste?.get(sid) || 0;
+          if (deltaLoss > 0 && wS > 0) {
+            const take = Math.min(deltaLoss, wS);
+            r.plantWaste.set(sid, wS - take);
+            r.waste = Math.max(0, (r.waste || 0) - take);
+            if (r.K > 0 && r.xWaste > 0 && !r.over) {
+              const dx = Math.min(r.xWaste, take / r.K);
+              r.xWaste -= dx;
+              r.x = (r.x || 0) - dx;
+              r.xAfterShed = r.x;
+            }
+            deltaLoss -= take;
+          }
           const nv = cur + deltaLoss;
           if (deltaLoss < 0 && nv < mn - 1e-9) {
             const keep = Math.max(cur, 0) >= mn ? mn : Math.max(cur, 0);
@@ -276,6 +311,13 @@ export function step(G, lc) {
             if (extra > 0) {
               r.waste = (r.waste || 0) + extra;
               (r.plantWaste ||= new Map()).set(sid, (r.plantWaste.get(sid) || 0) + extra);
+              // 1.42.0 下げられない分も最低出力の余り：周波数が上がる（Δf = 余り ÷ K。ここでは外れる判定はせず、1.0 Hz でとどめる）
+              if (r.K > 0 && !r.black) {
+                const dx = extra / r.K;
+                r.xWaste = (r.xWaste || 0) + dx;
+                r.x = Math.min(FREQ.over, (r.x || 0) + dx);
+                r.xAfterShed = r.x;
+              }
             }
           } else r.out.set(sid, Math.max(0, nv));
         }
@@ -501,6 +543,8 @@ export function step(G, lc) {
     const net = r.net;
     const bad = !net.dc && Math.abs(r.x) > FREQ.ok;
     for (const n of net.nodes) if (bad) quality.set(n, 0.95);
+    // 1.42.0 最低出力の余りで周波数が上がった：網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える（測った事実だけ。直し方は書かない）
+    if (bad && r.x > 0 && r.xWaste > 1e-9 && r.load > 0 && !r.over) freqUpReport(G, r, t, (n) => sol.dem.get(n)?.a || 0);
     if (bad && r.load > 0) anyBad = true;
     if (r.afc && r.load > 0) (afcNet = true), bad && (afcBad = true);
     if (r.shed > 0) anyShed = true;
@@ -672,7 +716,12 @@ export function step(G, lc) {
         : '';
       addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${freqNumReason()}${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
     }
-    if (r.over) addReport(G, { title: '周波数の上がりすぎ', what: '需要が急に減り、発電機が1台 保護で外れた。', why: '需要の急減', units: INCIDENTS.genTrip.units });
+    if (r.over) {
+      const op = r.overPlant ? G.plants.find((p) => p.id === r.overPlant) : null;
+      const opName = op ? `${nodeOf(G, op.site).name}の${P(op).short}（${fmtKw(op.kw)}）` : '発電機が1台';
+      if (r.overWhy === 'waste') addReport(G, { title: '周波数の上がりすぎ', what: `最低出力の余り ${fmtKw(r.waste || 0)} で周波数が ${FREQ.over} Hz を超えて上がり（系統定数 K ${fmtKw(r.K || 0)}/Hz）、周波数上昇リレーで${opName}が外れた。`, why: '最低出力の余り', units: INCIDENTS.freqUp.units });
+      else addReport(G, { title: '周波数の上がりすぎ', what: `需要が急に減り、${opName}${op ? 'が' : ''} 保護で外れた。`, why: '需要の急減', units: INCIDENTS.genTrip.units });
+    }
     if (r.fcSaved && r.fcHelpers?.length) {
       const dayNow = Math.floor(t / 24);
       const topH = r.fcHelpers.reduce((a, b) => (b.kw > a.kw ? b : a), r.fcHelpers[0]);

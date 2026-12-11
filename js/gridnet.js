@@ -8,7 +8,7 @@ import {
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
-import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost } from './gridecon.js';
+import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, ucTariff } from './gridecon.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
@@ -193,6 +193,13 @@ export function lineDownUntil(l, t) {
   return ds.length ? ds[0].until : 0;
 }
 const subsAt = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
+// 1.42.0 網の変圧器の鉄損（kW。需要によらずいつもかかる）。最低出力の余りを見るときは、需要の見込みに足す（G.lossRatio は割合で 0.5 までなので、大きい変圧器の鉄損を見落とす）
+export function netIronKw(G, net, t) {
+  if (net.dc) return 0;
+  let kw = 0;
+  for (const n of net.nodes) for (const s of subsAt(G, n, t)) kw += TR.iron * s.mva * 1000 * (s.lossK || 1);
+  return kw;
+}
 export function lineActive(G, l, t) {
   if (l.hzTrip || l.readyAt > t || lineCircuits(l, t) <= 0) return false; // 1.8.0 周波数違いで切れている線は網に入れない
   if (!LINES[l.kind].hv) return true;
@@ -630,6 +637,16 @@ export function dispatch(units, need) {
   }
   return { out, waste, short: Math.max(0, rest) };
 }
+// 1.42.0 最低出力の余り（waste）を、最低出力で運転している発電機に最低出力の割合で分ける（発電機 → kW）。流れの計算にはこの分を引いた出力を渡す
+export function splitWaste(units, out, waste) {
+  const m = new Map();
+  if (!(waste > 1e-6)) return m;
+  const mins = units.filter((u) => u.min > 0 && (out.get(u.p.id) || 0) <= u.min + 1e-6);
+  const sumMin = mins.reduce((a, u) => a + u.min, 0);
+  if (sumMin > 0) for (const u of mins) m.set(u.p.id, Math.min(out.get(u.p.id) || 0, waste * (u.min / sumMin)));
+  return m;
+}
+const netOfWaste = (out, wMap) => (wMap.size ? new Map([...out].map(([k, v]) => [k, Math.max(0, v - (wMap.get(k) || 0))])) : out);
 
 // 周波数の計算（設計 7章）。ガバナ（調定率・初期値 5%）は各発電機の余裕までしか効かない。負荷制限の機は加わらない。足りない分は負荷の自己制御（2%/Hz）で受ける
 export const DROOP = 0.05;
@@ -693,13 +710,16 @@ export function roughOrder(G, lc, t, plants) {
   return [...plants].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
 }
 // base：大まかな自動の対象でない発電所で出せる量（kW）。peak：ピークの需要＋予備力（損失込み・kW）
-export function roughPickIds(G, lc, t, cands, base, peak) {
+// low：その日の需要のいちばん少ない時間（見込み・損失込み・予備力なし。kW）。1.42.0 次の 1 台を足すとその時間に最低出力の余りが出る（増える）なら足さない
+export function roughPickIds(G, lc, t, cands, base, peak, low = null) {
   const ids = [];
   let acc = base;
   const ord = roughOrder(G, lc, t, cands);
+  const minOf = (p) => Math.min(plantMin(p) * p.kw, capNow(G, p, t, true, lc));
+  let sumMin = 0;
   let i = 0;
-  for (; i < ord.length && acc < peak - 1e-9; i++) (acc += capNow(G, ord[i], t, true, lc)), ids.push(ord[i].id);
-  if (i < ord.length) ids.push(ord[i].id); // 余裕を多めに見る：次の 1 台
+  for (; i < ord.length && acc < peak - 1e-9; i++) (acc += capNow(G, ord[i], t, true, lc)), (sumMin += minOf(ord[i])), ids.push(ord[i].id);
+  if (i < ord.length && !(low != null && minOf(ord[i]) > 0 && sumMin + minOf(ord[i]) > low + 1e-9)) ids.push(ord[i].id); // 余裕を多めに見る：次の 1 台
   return ids;
 }
 export const roughNetKey = (net) => [...net.nodes].sort()[0] || '';
@@ -757,9 +777,9 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     if (!ids) {
       const cands = ready.filter((p) => isRough(p));
       const base = ready.filter((p) => !isRough(p)).reduce((a, p) => a + capNow(G, p, t, true, lc), 0);
-      let peak = 0;
-      for (let h = 0; h < 24; h++) peak = Math.max(peak, need(day * 24 + h - t));
-      ids = roughPickIds(G, lc, t, cands, base, peak);
+      let peak = 0, low = Infinity;
+      for (let h = 0; h < 24; h++) (peak = Math.max(peak, need(day * 24 + h - t))), (low = Math.min(low, needBare(day * 24 + h - t)));
+      ids = roughPickIds(G, lc, t, cands, base, peak, low + netIronKw(G, net, t));
       if (!o.dry) {
         G.ucRough ||= {};
         for (const d of Object.keys(G.ucRough)) if (Number(d) < dayNow) delete G.ucRough[d];
@@ -772,6 +792,29 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   };
   // 1.26.0 採用した日：つながっていない火力は見込み（外れなし）でしか動かない
   const errK = ucActiveDay && o.ucErrK > 0 ? o.ucErrK : 1;
+  // 1.42.0 最低出力の余りを見る：運転を決めた火力の最低出力（k 時間後）と、それで出る余り・周波数の上がり
+  const f0n = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+  const minOfC = (pp) => (P(pp).coal ? Math.min(plantMin(pp) * pp.kw, capNow(G, pp, t, true, lc)) : 0);
+  const kGovOf = (pp) => {
+    const g = plantGov(pp);
+    return P(pp).ac && g.mode !== 'limit' ? pp.kw / (g.droop * (f0n || 50)) : 0;
+  };
+  const ucWasteCost = (pp, minKw, kHit, lam) => {
+    if (net.dc || !(minKw > 0)) return 0;
+    const tariff = ucTariff(G);
+    let cost = 0;
+    const iron = netIronKw(G, net, t);
+    for (let k = 0; k <= kHit; k++) {
+      const nb = needBare(k) + iron;
+      let sMin = 0, kG = 0;
+      for (const c of committed) if (c.at <= t + k) (sMin += minOfC(c.p)), (kG += kGovOf(c.p));
+      const wWithout = Math.max(0, sMin - nb), wWith = Math.max(0, sMin + minKw - nb);
+      cost += Math.min(minKw, wWith - wWithout) * lam;
+      const xWith = wWith / Math.max(kG + kGovOf(pp) + KL * nb, 1e-9), xWithout = wWithout / Math.max(kG + KL * nb, 1e-9);
+      if (xWith > FREQ.ok && !(xWithout > FREQ.ok)) cost += nb * tariff * 0.05;
+    }
+    return cost;
+  };
   // 1.41.1 電圧崩壊で網の需要を止めている間（2 時間）は、回っている発電機を止めない（戻したときにすぐ送れるように）
   const vNetCut = !!G.acRules && !net.dc && net.nodes.some((n) => G.vCut?.[n]?.net && G.vCut[n].until > t);
   for (const p of orderedReady) {
@@ -782,7 +825,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     if (G.acRules && (p.noStop || (vNetCut && p.on))) {
       want = true;
       keep = true;
-    } else if (!(row && ucActiveDay) && isRough(p)) {
+    } else if (!(row && ucActiveDay) && isRough(p) && !p._wsOff) {
       rough = true;
       const next0 = (dayNow + 1) * 24;
       const selToday = roughSetOf(dayNow).has(p.id);
@@ -843,7 +886,9 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
             const margC = [...committed].reverse().find((c) => isEdThermal(c.p));
             lamUse = margC ? incCost(G, lc, margC.p, 0.5, t) : incCost(G, lc, p, plantMin(p), t);
           }
-          const keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
+          let keepExtra = (kHit + 1) * Math.max(0, plantFuelCost(G, lc, p, minKw, t) - minKw * lamUse);
+          // 1.42.0 回し続ける時間のうち最低出力の余りになる分は売れない（λ で差し引かない）。その余りで 0.2 Hz を超える時間は品質の低下（料金 ×0.95）も費用に入れる
+          keepExtra += ucWasteCost(p, minKw, kHit, lamUse);
           const sc = plantStartCost(G, lc, p, t);
           if (keepExtra < sc) {
             keep = true;
@@ -925,6 +970,35 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     }
     if (addedHere && !o.dry) ucPlan.autoAdded = (ucPlan.autoAdded || 0) + 1;
   }
+  // 1.42.0 最低出力の余りが出る時間に止める（段 0〜5。腕試しの計画の日は除く）：運転を続ける火力の最低出力の和が見込みの需要（損失込み・予備力なし）より大きいとき、
+  // 最小停止 0 の火力（石炭火力〔汽力〕・直流火力）を最低出力の大きい順に、抜いても起動時間までの需要＋予備力に届くなら止める。止めた機は要る時刻に今の決め方で起動される
+  if (!net.dc && !o.assume && !ucActiveDay) {
+    let sumMin = online.reduce((a, pp) => a + minOfC(pp), 0);
+    const iron = netIronKw(G, net, t);
+    const nb0 = needBare(0) + iron;
+    if (sumMin > nb0 + 1e-6) {
+      const ordIdx = new Map(orderedReady.map((pp, i) => [pp.id, i]));
+      const cands = online
+        .filter((pp) => P(pp).coal && P(pp).ac && minDownH(pp) === 0 && minOfC(pp) > 0 && !commit.get(pp.id)?.ucKeep && !(G.acRules && (pp.noStop || vNetCut)) && !o.trip?.has(pp.id))
+        .sort((a, b) => minOfC(b) - minOfC(a) || (ordIdx.get(b.id) ?? 0) - (ordIdx.get(a.id) ?? 0));
+      for (const pp of cands) {
+        if (!(sumMin > nb0 + 1e-6)) break;
+        const ci = committed.findIndex((c) => c.p === pp);
+        if (ci < 0) continue;
+        const cap = committed[ci].cap;
+        let ok = true;
+        for (let k = 0; k <= P(pp).start; k++) if (need(k) + iron > accAt(k) - cap + 1e-9) (ok = false);
+        if (!ok) continue;
+        committed.splice(ci, 1);
+        if (acc24) for (let k = 0; k <= 24; k++) acc24[k] -= cap;
+        online.splice(online.indexOf(pp), 1);
+        commit.set(pp.id, { ...(commit.get(pp.id) || {}), want: false, keep: false, wasteOff: true });
+        if (!o.dry) (pp.on = false), (pp.onAt = null), (pp.offAt = t), (pp._wsOff = true);
+        sumMin -= minOfC(pp);
+      }
+    }
+  }
+  for (const p of net.plants) if (!o.dry && p._wsOff && (p.on || p.onAt != null)) delete p._wsOff;
   for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null), (p._ucKept = false);
   const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
   return { ready, orderedReady, online, commit, readyCap, reserveCut, started, ucSaved };
@@ -1111,7 +1185,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
   applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   const scale = F_eff > 0 ? A_eff / F_eff : 1;
   const all1 = () => 1;
-  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), res.drKw > 0 ? drK : all1, null, vl0.map).loss;
+  // 1.42.0 損失の見積もりも、最低出力の余り（plan.waste）を引いた出力で流す（余りは線に乗らない）
+  const planW = net.dc ? new Map() : splitWaste(units, plan.out, plan.waste);
+  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, (v - (planW.get(k) || 0)) * scale])), res.drKw > 0 ? drK : all1, null, vl0.map).loss;
   plan = dispatch(units, F_eff + est / Math.max(scale * scale, 1e-9));
   const ed = applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   if (ed) (res.lambda = ed.lambda), (res.ed = ed);
@@ -1223,15 +1299,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
       if (d > 0) cut.set(u.p.id, d);
       sur -= d;
     }
-    const dump = alive.reduce((s, u) => s + (P(u.p).coal ? (u.p.type === 'nuclear' ? u.cap : 0.1 * u.kw) : u.cap), 0) + plan.waste;
-    res.waste = Math.min(sur, dump);
-    if (sur > dump + 1e-6 && (sur - dump) / Math.max(KL * A, 1e-9) > FREQ.over) {
-      res.over = true;
-      res.x = FREQ.over;
-      const last = alive[alive.length - 1];
-      if (!o.dry) (last.p.on = false), (last.p.onAt = null), (last.p.offAt = null);
-      res.tripped.push(last.p.id);
-    } else applyAfc(G, lc, t, net, res, alive, out, { cut, reach: o.ctrlReach }); // 1.15.0 AFC（上がる側）
+    // 1.42.0 下げきれない分は最低出力の余り。直流の網は捨てるだけ。交流の網は、揚水のくみ上げが吸ったあとの残りで周波数が上がる（下の Δf = 余り ÷ K）
+    res.waste = Math.max(0, sur);
+    applyAfc(G, lc, t, net, res, alive, out, { cut, reach: o.ctrlReach }); // 1.15.0 AFC（上がる側）
   }
   // 1.12.0 揚水のくみ上げ：発電していない揚水に、①余剰（捨てる分）を最優先でくみ上げ、②夜（22〜6時）は系統の余力（予備力を除いた分）でくみ上げる。売電はしない
   res.pump = new Map();
@@ -1277,10 +1347,32 @@ function runNet(G, lc, t, net, dem, fc, o) {
       }
     }
   }
+  // 1.42.0 最低出力の余りで周波数が上がる：Δf = ＋余り ÷ K（K は余りの枝の系統定数。最低出力の発電機もガバナが蒸気を絞って受ける。原子力などの負荷制限は入らない）
+  if (!net.dc && !res.black && alive.length && res.waste > 1e-6 && res.K > 0) {
+    const xw = res.waste / res.K;
+    res.xWaste = xw;
+    res.x = (res.x || 0) + xw;
+    res.xAfterShed = res.x;
+    if (res.x > FREQ.over) {
+      // 周波数上昇リレー：余りの分が大きいときは、最低出力で運転している火力のうち最低出力のいちばん大きい 1 台。需要の急減のときは今まで通り最後の 1 台
+      const atMin = alive.filter((u) => P(u.p).coal && u.min > 0 && (out.get(u.p.id) || 0) <= Math.min(u.min, u.cap) + 1e-6);
+      const byWaste = xw >= res.x - xw && atMin.length;
+      const tgt = byWaste ? [...atMin].sort((a, b) => Math.min(b.min, b.cap) - Math.min(a.min, a.cap) || (a.p.id < b.p.id ? -1 : 1))[0] : alive[alive.length - 1];
+      res.over = true;
+      res.overWhy = byWaste ? 'waste' : 'drop';
+      res.overPlant = tgt.p.id;
+      res.x = FREQ.over;
+      res.xAfterShed = res.x;
+      if (!o.dry) (tgt.p.on = false), (tgt.p.onAt = null), (tgt.p.offAt = null);
+      res.tripped.push(tgt.p.id);
+    }
+  }
   for (const n of towns) res.served.set(n, ratio);
   const pumpIds = new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
   const vlFin = calcVarLoss(new Set(alive.map((u) => u.p.id)), pumpIds);
-  const fin = flowsFor(out, (n) => res.served.get(n) * drK(n), res.pump, vlFin.map);
+  // 1.10.2 最低出力で捨てた分を、最低出力で運転している発電機に按分（5.2 の発電所ごとの表示）。1.42.0 流れの計算の前に決め、流れには引いた出力を渡す
+  res.plantWaste = splitWaste(alive, out, res.waste);
+  const fin = flowsFor(net.dc ? out : netOfWaste(out, res.plantWaste), (n) => res.served.get(n) * drK(n), res.pump, vlFin.map);
   res.flows = fin.flows;
   res.subs = fin.subs;
   res.varLoss = vlFin.sum;
@@ -1290,13 +1382,6 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.inj = fin.inj; // 1.40.0 交流潮流（町と線の詳細の電圧）に使う：節点の注入と、発電機ごとの分
   res.genInj = fin.gens;
   res.out = out;
-  // 1.10.2 最低出力で捨てた分を、最低出力で運転している発電機に按分（5.2 の発電所ごとの表示）
-  res.plantWaste = new Map();
-  if (res.waste > 1e-6) {
-    const mins = alive.filter((u) => u.min > 0 && (out.get(u.p.id) || 0) <= u.min + 1e-6);
-    const sumMin = mins.reduce((a, u) => a + u.min, 0);
-    if (sumMin > 0) for (const u of mins) res.plantWaste.set(u.p.id, res.waste * (u.min / sumMin));
-  }
   return res;
 }
 
@@ -1822,6 +1907,7 @@ function plantWhy(G, p, r, t) {
     if ((!r || (!(r.load > 1e-6) && !(r.fcOut > 1e-6))) && !hasContract) return { k: 'noDemand' };
     const shortNow = r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999)));
     if (c?.minDown > 0 && (c.want || c.wantShort || shortNow)) return { k: 'minDown', h: c.minDown };
+    if (!shortNow && (c?.wasteOff || p._wsOff)) return { k: 'wasteOff', h: P(p).start }; // 1.42.0 余りの出る時間に止めた
     return { k: shortNow ? 'late' : 'enough', h: P(p).start };
   }
   const out = r?.out.get(p.id) || 0;
@@ -1946,7 +2032,7 @@ export function explainStep(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(!r.net.dc ? { K: r.K || 0, govFree: r.govFree || 0, govLimit: r.govLimit || 0 } : {}), ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(!r.net.dc ? { K: r.K || 0, govFree: r.govFree || 0, govLimit: r.govLimit || 0 } : {}), ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(!r.net.dc && r.xWaste > 1e-6 ? { waste: r.waste || 0, xWaste: r.xWaste } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
   if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });
@@ -2005,12 +2091,13 @@ export function plantWhyText(G, p, w) {
     case 'minDown': return `止めたばかりで起動できない（あと ${Math.max(1, Math.ceil(w.h))} 時間）`;
     case 'late': return `待機：起動に${hh(w.h)}かかる。起動しても間に合う時刻には足りている見込み`;
     case 'enough': return '待機：ほかの発電所で足りている（または需要がない）';
+    case 'wasteOff': return '待機：最低出力の余りが出る時間なので給電の自動が止めた（要る時刻に間に合うよう、また起動する）';
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
     case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;
     case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
     case 'noDemand': return 'つながった町に需要がない';
     case 'noLoad': return 'いまは需要がない時間';
-    case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
+    case 'min': return '最低出力で運転中（需要が少なく、余りが出ている。交流の網では余りが周波数を上げる）';
     case 'noStop': return '電圧のために止めない指定で運転中';
     case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';
     case 'reserve': return '予備力の目標のために、最低出力で運転中';
