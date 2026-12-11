@@ -3,7 +3,7 @@
 
 import * as J from './gridjapan.js';
 import {
-  CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
   NUC_INSPECT_DAYS, openEra, optOn, plantFuel, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
@@ -22,7 +22,7 @@ import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
-import { acFlow } from './gridac.js';
+import { acFlow, acVarBalance } from './gridac.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 export function step(G, lc) {
@@ -141,6 +141,7 @@ export function step(G, lc) {
   const gen = { dc: 0, coal: 0, hydro: 0 };
   const ec = (G.econCur ||= newEconDay());
   const netVStat = new Map();
+  const tAc = globalThis.__dc && G.acRules ? performance.now() : 0; // 1.41.1 決まりの重さを測る（測る_本州275.mjs）
   if (G.acRules) {
     const nextVCut = {};
     for (const [n, vc] of Object.entries(G.vCut || {})) if (vc && vc.until > t + 1) nextVCut[n] = vc;
@@ -191,15 +192,39 @@ export function step(G, lc) {
       }
       return out.length ? out : null;
     };
+    const demA = (n) => sol.dem.get(n)?.a || 0;
+    const netCutAt = (n) => (G.vCut?.[n]?.net && G.vCut[n].until > t ? G.vCut[n] : null);
     for (const r of sol.results) {
-      if (r.net.dc || r.black || !r.inj || !r.net.edges.length) continue;
+      if (r.net.dc || r.black || !r.net.edges.length) continue;
+      // 1.41.1 電圧崩壊で網の需要を止めている間（2 時間）は解かない（需要のある町が全部止まっているとき）
+      const demTowns = r.net.nodes.filter((n) => nodeOf(G, n)?.town && demA(n) > 1e-9);
+      if (demTowns.length && demTowns.every((n) => netCutAt(n))) {
+        const nk0 = r.net.nodes.slice().sort()[0] || r.net.plants[0]?.id || 'net';
+        acLast.nets[nk0] = { ok: false, collapse: true, why: 'low', netCut: true };
+        let red = 0;
+        for (const n of demTowns) {
+          const kv = Math.max(0, ...r.net.edges.filter((e) => e.a === n || e.b === n).map((e) => lineKv(e)));
+          if (kv > 0) acLast.towns[n] = { v: null, kv, collapse: true, why: 'low', pen: 'collapseLow', netCut: true };
+          red++;
+        }
+        for (const e of r.net.edges) acLast.lines[e.id] = { netKey: nk0, collapse: true, why: 'low', kv: lineKv(e), f: null };
+        netVStat.set(r, { warn: 0, red });
+        continue;
+      }
+      if (!r.inj) continue;
       const pumpingIds = new Set([...(r.pump || [])].filter(([, v]) => v > 1e-6).map(([k]) => k));
-      const ac = acFlow(G, r.net, t, r.inj, r.genInj, { waste: r.plantWaste, pumping: pumpingIds });
+      const ac = acFlow(G, r.net, t, r.inj, r.genInj, { waste: r.plantWaste, pumping: pumpingIds, warm: true });
       if (ac.none) continue;
       const nk = r.net.nodes.slice().sort()[0] || r.net.plants[0]?.id || 'net';
       acLast.nets[nk] = { ok: ac.ok, collapse: ac.collapse, why: ac.why, lowNode: ac.lowNode, highNode: ac.highNode, slack: ac.slack, hz: ac.hz, it: ac.it };
       let vWarn = 0, vRed = 0;
-      const townKv = (n) => Math.max(0, ...r.net.edges.filter((e) => e.a === n || e.b === n).map((e) => lineKv(e)));
+      const kvAt = new Map(); // 1.41.1 町 → つながるいちばん高い kV（町ごとに線を全部見ない）
+      for (const e of r.net.edges) {
+        const kv = lineKv(e);
+        for (const n of [e.a, e.b]) if (!(kvAt.get(n) >= kv)) kvAt.set(n, kv);
+      }
+      const townKv = (n) => kvAt.get(n) || 0;
+      const vnodeSet = new Set(r.net.vnodes);
       if (ac.ok) {
         let oldEdgeLoss = 0, newEdgeLoss = 0;
         for (const e of r.net.edges) {
@@ -229,30 +254,46 @@ export function step(G, lc) {
           const kv = townKv(n);
           if (!(kv > 0)) continue;
           const vn = townVNode(G, n);
-          const v = ac.V.get(r.net.vnodes.includes(vn) ? vn : n);
+          const v = ac.V.get(vnodeSet.has(vn) ? vn : n);
           if (v == null) continue;
           ((G.acDayV ||= {})[n] ||= {})[isDay ? 'day' : 'night'] = v;
           let pen = 'ok', cutRatio = null;
+          // 1.41.1 需要が 0 の町には料金の影響（品質の低下）を付けず、黄・赤の数にも数えない（1.10 を超えたときの変電所の故障 ×3 は残す）
+          const noDem = !(demA(n) > 1e-9);
+          // この 1 時間に止めていた割合（0.90 未満で止めた分。枝・網の崩壊の停電は別）
+          const pc = G.vCut?.[n];
+          const c0 = pc && !pc.branch && !pc.net && pc.until > t ? Math.min(1, Math.max(0, pc.ratio || 0)) : 0;
           if (v < 0.90) {
             pen = 'low';
-            cutRatio = Math.min(1, (0.90 - v) / 0.10);
-            quality.set(n, 0.95);
-            anyBad = true;
-            if (!nextVCut[n]?.branch) nextVCut[n] = { until: t + 2, ratio: Math.max(cutRatio, nextVCut[n]?.ratio || 0) };
-            vRed++;
-          } else if (v > 1.10) {
-            pen = 'high';
-            quality.set(n, 0.95);
-            anyBad = true;
-            nextVOver[n] = true;
-            vRed++;
-          } else if (v < 0.95 || v > 1.05) {
-            pen = 'warn';
-            quality.set(n, 0.95);
-            anyBad = true;
-            vWarn++;
+            // 止めていない分のうち (0.90 − V) ÷ 0.10 をさらに止める。止めた負荷は 3 時間止めたまま
+            const cr = Math.min(1, (0.90 - v) / 0.10);
+            cutRatio = 1 - (1 - c0) * (1 - cr);
+            if (!noDem) {
+              quality.set(n, 0.95);
+              anyBad = true;
+              if (!nextVCut[n]?.branch && !nextVCut[n]?.net) nextVCut[n] = { until: t + 1 + AC_VCUT_HOLD_H, ratio: Math.max(cutRatio, nextVCut[n]?.ratio || 0) };
+              vRed++;
+            }
+          } else {
+            if (v > 1.10) {
+              pen = 'high';
+              nextVOver[n] = true;
+              if (!noDem) (quality.set(n, 0.95), (anyBad = true), vRed++);
+            } else if (v < 0.95 || v > 1.05) {
+              pen = 'warn';
+              if (!noDem) (quality.set(n, 0.95), (anyBad = true), vWarn++);
+            }
+            // 1.41.1 止めた負荷を戻すとき（3 時間の最後の 1 時間）：戻しても 0.92 pu 以上と見込める分だけ戻す
+            // 見込み：止めていない分 (1 − c0) で 1 − V 下がった → 下がり方は負荷に比例（ゲームの値）。全部止めていたら半分戻す
+            if (c0 > 0 && pc.until <= t + 1 && !noDem) {
+              let keep = 1;
+              if (c0 >= 0.999) keep = 0.5;
+              else if (v < 1) keep = Math.min(1, (1 - AC_VCUT_RESTORE_V) / ((1 - v) / (1 - c0)));
+              const rest = Math.min(c0, Math.max(0, 1 - keep));
+              if (rest > 1e-3 && !nextVCut[n]) nextVCut[n] = { until: t + 1 + AC_VCUT_HOLD_H, ratio: rest };
+            }
           }
-          acLast.towns[n] = { v, kv, collapse: false, why: null, it: ac.it, pen, ...(cutRatio != null ? { cutRatio } : {}) };
+          acLast.towns[n] = { v, kv, collapse: false, why: null, it: ac.it, pen, ...(cutRatio != null ? { cutRatio } : {}), ...(noDem ? { noDem: true } : {}) };
         }
       } else {
         const vals = [...ac.V.values()];
@@ -264,11 +305,10 @@ export function step(G, lc) {
             if (!nodeOf(G, n)?.town) continue;
             const kv = townKv(n);
             if (!(kv > 0)) continue;
-            quality.set(n, 0.95);
-            anyBad = true;
+            const noDem = !(demA(n) > 1e-9);
             nextVOver[n] = true;
-            vRed++;
-            acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh' };
+            if (!noDem) (quality.set(n, 0.95), (anyBad = true), vRed++);
+            acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}) };
           }
           if (canAcReport(nk)) {
             addReport(G, {
@@ -308,34 +348,46 @@ export function step(G, lc) {
               note(G, `${nm}の 3.3 kV の枝で電圧崩壊が起きた`);
             }
           } else {
-            const bs = r.net.plants.some((p) => P(p).bs && plantReady(p, t));
-            const bsFast = bs && ctrlStage(G, t) >= 5 && r.net.plants.some((p) => P(p).bs && plantReady(p, t) && ctrlLinked5(G, 'plant', p, reach));
-            const until = t + (bsFast ? 3 : bs ? 6 : 72);
-            r.black = true;
+            // 1.41.1 送電の網の電圧崩壊：網の需要を 2 時間止める（停電に数える・信用も停電と同じ）。発電機は止めない（ブラックスタートは要らない）
+            // 2 時間後に戻して解き直し、また崩れたらまた 2 時間
             r.vCollapse = true;
-            r.shed = 0;
-            r.bs = bs;
-            r.bsFast = bsFast;
-            for (const p of r.net.plants) (p.on = false), (p.onAt = until), (p.hold = until), (p.offAt = null), r.out.set(p.id, 0);
+            // 需要を止めたので線には流れない（過負荷で切れない）
+            for (const e of r.net.edges) {
+              const f = r.flows.get(e.id);
+              if (f) (r.lineLoss = Math.max(0, (r.lineLoss ?? r.loss) - (f.loss || 0))), (r.loss = Math.max(0, r.loss - (f.loss || 0))), (f.util = 0), (f.loss = 0), (f.p = 0);
+            }
             for (const n of r.net.nodes) {
               r.served.set(n, 0);
               if (!nodeOf(G, n)?.town) continue;
-              if (sol.dem.has(n)) G.black[n] = until;
+              nextVCut[n] = { until: t + AC_NET_CUT_H, ratio: 1, net: true };
               zeroTownAc(n);
-              vRed++;
               const kv = townKv(n);
-              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow' };
+              if (demA(n) > 1e-9) vRed++;
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', netCut: true };
             }
-            G.blackoutFx = true;
-            if (canAcReport(nk)) {
-              const recMsg = bsFast ? '総合自動給電で復旧の手順を早めた（6 → 3 時間）。' : bs ? 'ブラックスタートできる電源から、6時間で復旧する。' : 'ブラックスタートできる電源がなく、復旧に3日かかる。';
+            // 報告：網ごとに 1 日 1 回。同じ網で 1 日に 2 回目からは「また電圧崩壊」にまとめる
+            const day = (G.acColDay ||= {});
+            const cnt = day[nk]?.d === dayIdx ? day[nk].n + 1 : 1;
+            day[nk] = { d: dayIdx, n: cnt };
+            const bigTown = r.net.nodes.filter((n) => nodeOf(G, n)?.town).sort((a, b) => demA(b) - demA(a))[0];
+            const netName = bigTown ? `${nodeOf(G, bigTown).name}などの網` : 'この網';
+            if (cnt === 1) {
+              const bal = acVarBalance(G, r.net, t, r.genInj, { pumping: pumpingIds });
+              const mv = (x) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10} Mvar`;
+              const balTxt = `崩れた時刻の無効電力（測った値）：線の充電容量 ${mv(bal.charge)}・入っている分路リアクトル ${mv(bal.re)}・電力用コンデンサ ${mv(bal.cap)}・同期調相機 ${mv(bal.sync)}・発電機（${bal.gens} 台）の無効電力 遅れ ${mv(bal.genQmax)} まで／進み ${mv(bal.genQmin)} まで。`;
               addReport(G, {
-                title: '電圧崩壊（全域停電）',
-                what: `電圧崩壊：無効電力が足りず、網全体の電圧が保てなかった（1987 年 7 月の首都圏と同じ現象）。${recMsg}`,
+                title: '電圧崩壊',
+                what: `電圧崩壊：無効電力が足りず、${netName}の電圧が保てなかった（1987 年 7 月の首都圏と同じ現象）。網の需要が ${AC_NET_CUT_H} 時間止まる（発電機は止めない）。${balTxt}`,
                 why: '電圧崩壊',
+                net: nk,
                 units: ['power-system-U09', 'power-system-U10', 'power-system-U11', 'transmission-1-U07', 'denken2-denryoku-U05'],
               });
-              note(G, '電圧崩壊で全域停電が起きた');
+              note(G, '電圧崩壊で網の需要が止まった');
+            } else {
+              const again = (G.reports || []).find((x) => x.title === 'また電圧崩壊' && x.net === nk && Math.floor(x.t / 24) === dayIdx);
+              const what = `${netName}で今日 ${cnt} 回目の電圧崩壊。戻すとまた崩れている。網の需要がまた ${AC_NET_CUT_H} 時間止まる。`;
+              if (again) (again.what = what), (again.t = t);
+              else addReport(G, { title: 'また電圧崩壊', what, why: '電圧崩壊', net: nk, units: ['power-system-U09', 'power-system-U10', 'power-system-U11', 'transmission-1-U07'] });
             }
           }
         }
@@ -365,6 +417,7 @@ export function step(G, lc) {
       G.acPendingRep = restRep;
     }
   }
+  if (tAc) globalThis.__dc.ac = (globalThis.__dc.ac || 0) + performance.now() - tAc;
   for (const r of sol.results) {
     const net = r.net;
     const bad = !net.dc && Math.abs(r.x) > FREQ.ok;

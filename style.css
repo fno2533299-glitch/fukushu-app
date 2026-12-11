@@ -797,7 +797,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gsalert.warn { background: var(--idk-bg); border-color: color-mix(in srgb, var(--idk) 38%, transparent); }
 .gsalert.info { background: color-mix(in srgb, var(--primary) 10%, var(--card)); border-color: color-mix(in srgb, var(--primary) 35%, transparent); }
 .gsrow2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.gsrow2 .btn { flex: 1 1 0; min-width: 120px; min-height: 44px; margin: 0; }
+.gsrow2 .btn { flex: 1 1 0; min-width: 120px; min-height: 44px; margin: 0; flex-direction: column; gap: 2px; }
 .gsrow2 .btn small { display: block; font-weight: 500; font-size: 0.72rem; color: var(--muted); }
 details.gdsec { border-top: 1px solid var(--line); }
 details.gdsec summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 2px; font-weight: 700; font-size: 0.92rem; cursor: pointer; }
@@ -2495,3 +2495,10 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
   font: inherit; font-size: 0.78rem; cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) { .lamp-led, .lamp-lever { transition: none; } }
+/* 1.41.1 電圧の決まり（デモ）：タップは −・いまの値・＋、pu とくわしくは畳む、調相設備の大きさのボタン */
+.gtapseg { flex-wrap: nowrap; align-items: center; }
+.gtapseg .btn { flex: 0 0 56px; }
+.gtapseg .gtapv { flex: 1 1 auto; text-align: center; font-size: 0.95rem; }
+.gpuhelp { margin: 2px 0 4px; }
+.gpuhelp summary { min-height: 32px; line-height: 1.35; padding: 4px 0; font-size: 0.8rem; color: var(--primary); cursor: pointer; }
+.gvarsz .btn small { display: block; font-weight: 500; font-size: 0.7rem; color: var(--muted); }

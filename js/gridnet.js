@@ -3,7 +3,7 @@
 
 import {
   convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
-  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, SYNC_COND_LOSS_RATE, tanOf, TR,
+  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -304,11 +304,11 @@ export function subVarActive(G, net, t) {
     if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t || !s.varDev) continue;
     const vd = s.varDev;
     if (vd.sync && !(vd.sync.readyAt > t) && vd.sync.mvar > 0) syncs.push({ sub: s, town: s.town, mvar: vd.sync.mvar });
-    if (vd.cap && !(vd.cap.readyAt > t) && vd.cap.step > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
-      caps.push({ sub: s, town: s.town, step: vd.cap.step, mvar: s.mva * 0.1 * vd.cap.step });
+    if (vd.cap && !(vd.cap.readyAt > t) && shuntMvar(s, vd.cap) > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
+      caps.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.cap) });
     }
-    if (vd.re && !(vd.re.readyAt > t) && vd.re.step > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
-      res.push({ sub: s, town: s.town, step: vd.re.step, mvar: s.mva * 0.1 * vd.re.step });
+    if (vd.re && !(vd.re.readyAt > t) && shuntMvar(s, vd.re) > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
+      res.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.re) });
     }
   }
   return { syncs, caps, res };
@@ -772,12 +772,14 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   };
   // 1.26.0 採用した日：つながっていない火力は見込み（外れなし）でしか動かない
   const errK = ucActiveDay && o.ucErrK > 0 ? o.ucErrK : 1;
+  // 1.41.1 電圧崩壊で網の需要を止めている間（2 時間）は、回っている発電機を止めない（戻したときにすぐ送れるように）
+  const vNetCut = !!G.acRules && !net.dc && net.nodes.some((n) => G.vCut?.[n]?.net && G.vCut[n].until > t);
   for (const p of orderedReady) {
     const D = P(p);
     const cap = capNow(G, p, t, true, lc);
     let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false, rough = false;
     const row = ucPlan && (ucActiveDay || ucPreDay) ? ucPlan.rows[p.id] : null;
-    if (G.acRules && p.noStop) {
+    if (G.acRules && (p.noStop || (vNetCut && p.on))) {
       want = true;
       keep = true;
     } else if (!(row && ucActiveDay) && isRough(p)) {
@@ -1886,7 +1888,7 @@ function linkWhy(G, n, t, only = null) {
 // 届いていない町の原因（step の solve の結果から）。byNode：地点 → [網の結果]
 export function townWhy(G, sol, byNode, n, t) {
   if ((G.black[n] || 0) > t) return { k: 'black', h: G.black[n] - t };
-  if (G.acRules && G.vCut?.[n]?.until > t) return { k: 'vCut', v: G.vCut[n].ratio, branch: !!G.vCut[n].branch, h: G.vCut[n].until - t };
+  if (G.acRules && G.vCut?.[n]?.until > t) return { k: 'vCut', v: G.vCut[n].ratio, branch: !!G.vCut[n].branch, net: !!G.vCut[n].net, h: G.vCut[n].until - t };
   const rs = byNode.get(n) || [];
   const ac = rs.find((r) => !r.net.dc), dc = rs.find((r) => r.net.dc);
   if (ac?.black) return { k: 'black', h: Math.max(0, (G.black[n] || t) - t) };
@@ -1983,7 +1985,7 @@ export function whyText(G, w) {
     case 'noConv': return `電鉄用の変換所がない（交流を${tramVolt(G)}に変える設備が要る）`;
     case 'convCap': return `電鉄用の変換所の容量が足りない（あと ${fmtKw(w.need)}）`;
     case 'tramDown': return `架線の事故で電鉄が止まっている（あと${hh(w.h)}）`;
-    case 'vCut': return w.branch ? `3.3 kV の枝の電圧崩壊で停電（あと${hh(w.h)}）` : `低い電圧で需要の ${Math.round((w.v || 0) * 100)}% が止まっている`;
+    case 'vCut': return w.branch ? `3.3 kV の枝の電圧崩壊で停電（あと${hh(w.h)}）` : w.net ? `電圧崩壊で網の需要が止まっている（あと${hh(w.h)}）` : `低い電圧で需要の ${Math.round((w.v || 0) * 100)}% が止まっている（あと${hh(w.h)}）`;
     default: return '';
   }
 }

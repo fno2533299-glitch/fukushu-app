@@ -386,14 +386,18 @@ export function nodePanel(g, lc, id) {
         if (g.acRules) {
           const tap = x.tap ?? 1;
           const tapKey = `subtap-${x.id}`;
-          const tapBtns = Gm.SUB_TAPS.map((v) => `<button class="btn small ${Math.abs(tap - v) < 1e-6 ? 'on' : ''}" data-subtap="${x.id}:${v}">${v.toFixed(3)}</button>`).join('');
-          const tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（タップ）：${tap.toFixed(3)} pu</summary><div class="in"><div class="gseg">${tapBtns}</div><p class="small">無電圧タップ（明治〜）：変えるとその変電所が ${Gm.SUB_TAP_DOWN_H} 時間止まる。低い kV の線の送り出し電圧を変える。</p>${unitButtons(['transmission-1-U07'])}</div></details>`;
+          // 1.41.1 タップは「−・いまの値・＋」の 1 段。押す前に止まる需要（いまの需要を測った値）を出し、押したら確かめる
+          const ti = Gm.SUB_TAPS.findIndex((v) => Math.abs(tap - v) < 1e-6);
+          const tapDn = ti > 0 ? Gm.SUB_TAPS[ti - 1] : null, tapUp = ti >= 0 && ti < Gm.SUB_TAPS.length - 1 ? Gm.SUB_TAPS[ti + 1] : null;
+          const tapBtns = `<button class="btn small" ${tapDn != null ? `data-subtap="${x.id}:${tapDn}"` : 'disabled'} aria-label="タップを下げる">−</button><span class="gtapv"><b>${tap.toFixed(3)} pu</b></span><button class="btn small" ${tapUp != null ? `data-subtap="${x.id}:${tapUp}"` : 'disabled'} aria-label="タップを上げる">＋</button>`;
+          const demNow = g.last?.towns?.[id]?.d || 0;
+          const tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（タップ）：${tap.toFixed(3)} pu</summary><div class="in"><div class="gseg gtapseg">${tapBtns}</div><p class="small">1 段 2.5%（${Gm.SUB_TAPS[0].toFixed(3)}〜${Gm.SUB_TAPS.at(-1).toFixed(3)} pu）。無電圧タップ（明治〜）：変えるとこの変電所が ${Gm.SUB_TAP_DOWN_H} 時間止まり、<b>この町の需要 ${kw(demNow)}（いま）が ${Gm.SUB_TAP_DOWN_H} 時間止まる</b>。低い kV の線の送り出し電圧を変える。</p>${unitButtons(['transmission-1-U07'])}</div></details>`;
           const vd = x.varDev || {};
           const mvarStr = (mv) => (mv >= 1 ? `${Math.round(mv * 10) / 10} Mvar` : `${Math.round(mv * 1000)} kvar`);
           const vNames = [
             vd.sync ? `同期調相機 ${vd.sync.mvar} Mvar` : '',
-            vd.cap ? `コンデンサ ${vd.cap.step * 10}%（${Gm.SHUNT_MODES[vd.cap.mode] || '常に'}）` : '',
-            vd.re ? `分路リアクトル ${vd.re.step * 10}%（${Gm.SHUNT_MODES[vd.re.mode] || '常に'}）` : '',
+            vd.cap ? `コンデンサ ${mvarStr(Gm.shuntMvar(x, vd.cap))}（${Gm.SHUNT_MODES[vd.cap.mode] || '常に'}）` : '',
+            vd.re ? `分路リアクトル ${mvarStr(Gm.shuntMvar(x, vd.re))}（${Gm.SHUNT_MODES[vd.re.mode] || '常に'}）` : '',
           ].filter(Boolean);
           const varRows = [];
           if (vd.sync) varRows.push(`<p class="small"><b>同期調相機</b>：${vd.sync.mvar} Mvar（${vd.sync.readyAt > t ? `工事中 あと${Mn.hoursText(vd.sync.readyAt - t)}` : '1.000 pu を保つ'}）</p>`);
@@ -402,7 +406,7 @@ export function nodePanel(g, lc, id) {
             if (!it) continue;
             const O = Gm.SUB_VAR_OPTS[kind];
             const mBtns = Object.entries(Gm.SHUNT_MODES).map(([mk, ml]) => `<button class="btn small ${(it.mode || 'always') === mk ? 'on' : ''}" data-varmode="${x.id}:${kind}:${mk}">${ml}</button>`).join('');
-            varRows.push(`<div class="gsideitem"><p class="small"><b>${O.name}</b>：${it.step * 10}%（${mvarStr(x.mva * 0.1 * it.step)}・${it.readyAt > t ? `工事中 あと${Mn.hoursText(it.readyAt - t)}` : Gm.shuntActiveAt(it.mode || 'always', t) ? '投入中' : '待機中'}）</p><div class="gseg">${mBtns}</div></div>`);
+            varRows.push(`<div class="gsideitem"><p class="small"><b>${O.name}</b>：${mvarStr(Gm.shuntMvar(x, it))}（${it.readyAt > t ? `工事中 あと${Mn.hoursText(it.readyAt - t)}` : Gm.shuntActiveAt(it.mode || 'always', t) ? '投入中' : '待機中'}）</p><div class="gseg">${mBtns}</div></div>`);
           }
           const varKey = `subvar-${x.id}`;
           const varBody = `${varRows.length ? varRows.join('') : '<p class="small">調相設備はまだ付いていません（大正から同期調相機、戦後復興からコンデンサ・分路リアクトル）。</p>'}${unitButtons(VAR_UNITS)}`;
@@ -629,14 +633,9 @@ export function nodePanel(g, lc, id) {
         drawDetail(true);
         band(r.condMode ? '止まっているときの調相運転を入にした' : '調相運転を切にした');
       });
-      onAll('[data-subtap]', 'click', async (e) => {
+      onAll('[data-subtap]', 'click', (e) => {
         const [sid, tap] = e.currentTarget.dataset.subtap.split(':');
-        const r = Gm.setSubTap(G(), learningNow(), sid, Number(tap));
-        if (!r.ok) return A.toast(r.why);
-        await save();
-        drawMap();
-        drawDetail(true);
-        band(`変電所のタップを ${r.tap.toFixed(3)} pu に変えた（${Gm.SUB_TAP_DOWN_H}時間停止）`);
+        subTapDialog(sid, Number(tap));
       });
       onAll('[data-varmode]', 'click', async (e) => {
         const [sid, kind, mode] = e.currentTarget.dataset.varmode.split(':');
@@ -854,6 +853,29 @@ export function capDialog(loadId) {
   );
 }
 
+// 1.41.1 タップを変える前の確かめ（撤去と同じ形）：この変電所の町の需要（いまの値）が止まる時間
+export function subTapDialog(sid, tap) {
+  const g = G();
+  const s = g.subs.find((x) => x.id === sid);
+  if (!s) return;
+  const nm = A.esc(Gm.nodeOf(g, s.town)?.name || s.town);
+  const dem = g.last?.towns?.[s.town]?.d || 0;
+  sheet(
+    `<h2>タップを変える</h2>
+    <p>${nm}変電所のタップを ${(s.tap ?? 1).toFixed(3)} → <b>${tap.toFixed(3)} pu</b> にしますか。無電圧タップなので、この変電所が ${Gm.SUB_TAP_DOWN_H} 時間止まり、<b>${nm}の需要 ${kw(dem)}（いま）が ${Gm.SUB_TAP_DOWN_H} 時間止まります</b>。</p>
+    <button class="btn gwide gwarn" data-ok>変える（${Gm.SUB_TAP_DOWN_H}時間止まる）</button>`,
+    ({ onAll, close }) =>
+      onAll('[data-ok]', 'click', async () => {
+        const r = Gm.setSubTap(G(), learningNow(), sid, tap);
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        close();
+        drawMap();
+        drawDetail(true);
+        band(`変電所のタップを ${r.tap.toFixed(3)} pu に変えた（${Gm.SUB_TAP_DOWN_H}時間停止）`);
+      }),
+  );
+}
 export function removeDialog(kind, id) {
   const g = G();
   const x = kind === 'ctrl' ? g.ctrl : { plant: g.plants, line: g.lines, sub: g.subs, conv: g.convs || [], fc: g.fcs || [], hvdc: g.hvdcs || [], link: g.links || [] }[kind].find((v) => v.id === id);
@@ -1010,40 +1032,51 @@ function loopSecHtml(g, lc, l, f, hz, n, cap1) {
 const vClass = (v) => (!(v >= 0.9 && v <= 1.1) ? 'gneg' : !(v >= 0.95 && v <= 1.05) ? 'gcaut' : '');
 const kvText = (kv) => (kv >= 10 ? kv.toFixed(1) : kv.toFixed(2));
 const kwS = (v) => `${v < -0.05 ? '−' : ''}${kw(Math.abs(v))}`;
-const kvarTxt = (q) => kwS(q).replace(/kW|MW/, (u) => (u === 'kW' ? 'kvar' : 'Mvar'));
 const acCollapseText = (why, rules = false) => (why === 'high'
   ? rules
     ? '電圧が保てない（進みの無効電力〔軽い負荷の長い線の充電電流・電力用コンデンサ〕が余って、電圧が上がりすぎる）'
     : '電圧が保てない（軽い負荷の長い線の充電電流で、受け端の電圧が上がりすぎる）'
   : '電圧が保てない（送る量に対して線が長すぎる・電圧が低すぎる）');
+// 1.41.1 pu の一言（畳める説明）
+const puHelp = () => '<details class="gpuhelp"><summary>pu とは</summary><p class="small">pu：基準の電圧に対する比。1.000 がちょうど（0.95〜1.05 なら品質はそのまま）。</p></details>';
 function townVoltHtml(g, lc, id) {
   const tv = Gm.acTownView(g, lc, id);
   if (!tv) return '';
+  const noDem = !!tv.noDem;
   if (tv.collapse) {
     const penLine = g.acRules
       ? tv.why === 'high'
-        ? '<p class="small gneg">罰：品質の低下（料金 ×0.95）・変電所の故障が起きやすい（×3）</p>'
+        ? `<p class="small gneg">電圧の影響：${noDem ? '需要がないので料金への影響はない' : '品質の低下（料金 ×0.95）'}・変電所の故障が起きやすい（×3）</p>`
         : tv.branch
-          ? '<p class="small gneg">罰：3.3 kV の枝が 2 時間停電</p>'
-          : '<p class="small gneg">罰：網全体が停電（電圧崩壊）</p>'
+          ? '<p class="small gneg">電圧の影響：3.3 kV の枝が 2 時間停電</p>'
+          : `<p class="small gneg">電圧の影響：網の需要が ${Gm.AC_NET_CUT_H} 時間止まる（電圧崩壊。発電機は止めない）${g.vCut?.[id]?.net && g.vCut[id].until > g.t ? `・あと ${Mn.hoursText(g.vCut[id].until - g.t)}` : ''}</p>`
       : '';
     return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${penLine}`;
   }
   let penLine = '';
   if (g.acRules) {
-    if (tv.pen === 'low' || tv.v < 0.9) {
+    const cutNow = g.vCut?.[id]?.until > g.t && !g.vCut[id].branch && !g.vCut[id].net ? g.vCut[id] : null;
+    const cutTxt = cutNow ? `・低い電圧で負荷の ${Math.round((cutNow.ratio || 0) * 100)}% を止めている（あと ${Mn.hoursText(cutNow.until - g.t)}）` : '';
+    if (noDem && (tv.v < 0.95 || tv.v > 1.05)) {
+      penLine = `<p class="small gcaut">電圧の影響：需要がないので料金への影響はない${tv.v > 1.1 ? '・変電所の故障が起きやすい（×3）' : ''}</p>`;
+    } else if (tv.pen === 'low' || tv.v < 0.9) {
       const cutPct = Math.round((tv.cutRatio ?? Math.min(1, (0.9 - tv.v) / 0.1)) * 100);
-      penLine = `<p class="small gneg">罰：品質の低下（料金 ×0.95）・低い電圧で負荷の ${cutPct}% が次の 1 時間止まる</p>`;
+      penLine = `<p class="small gneg">電圧の影響：品質の低下（料金 ×0.95）・低い電圧で負荷の ${cutPct}% を ${Gm.AC_VCUT_HOLD_H} 時間止める</p>`;
     } else if (tv.pen === 'high' || tv.v > 1.1) {
-      penLine = '<p class="small gneg">罰：品質の低下（料金 ×0.95）・変電所の故障が起きやすい（×3）</p>';
+      penLine = `<p class="small gneg">電圧の影響：品質の低下（料金 ×0.95）・変電所の故障が起きやすい（×3）${cutTxt}</p>`;
     } else if (tv.pen === 'warn' || tv.v < 0.95 || tv.v > 1.05) {
-      penLine = '<p class="small gcaut">罰：品質の低下（料金 ×0.95）</p>';
-    } else if (g.vCut?.[id]?.until > g.t) {
-      penLine = `<p class="small gneg">低い電圧で負荷の ${Math.round((g.vCut[id].ratio || 0) * 100)}% が止まっている</p>`;
+      penLine = `<p class="small gcaut">電圧の影響：品質の低下（料金 ×0.95）${cutTxt}</p>`;
+    } else if (cutNow) {
+      penLine = `<p class="small gneg">電圧の影響：低い電圧で負荷の ${Math.round((cutNow.ratio || 0) * 100)}% を止めている（あと ${Mn.hoursText(cutNow.until - g.t)}。戻しても ${Gm.AC_VCUT_RESTORE_V.toFixed(2)} pu 以上と見込める分だけ戻す）</p>`;
     }
   }
-  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${penLine}`;
+  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${puHelp()}${penLine}`;
 }
+// 1.41.1 無効電力・充電容量：0.1 Mvar 未満は kvar で
+const varTxt = (q) => {
+  const a = Math.abs(q), sg = q < -0.05 ? '−' : '';
+  return a < 100 ? `${sg}${a < 10 ? a.toFixed(1) : Math.round(a)} kvar` : `${sg}${(a / 1000).toFixed(a < 10000 ? 2 : 1)} Mvar`;
+};
 function acLineSecHtml(g, lc, l, f, hz, n) {
   const av = Gm.acLineView(g, lc, l.id);
   const units = ['transmission-1-U06', 'transmission-1-U07', 'power-system-U07', 'power-system-U09'];
@@ -1060,13 +1093,18 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const dAc = Math.abs(((av.ta - av.tb) * 180) / Math.PI);
   const dDc = Gm.lineDeltaDeg(l, Math.abs(f.p || 0), hz, g.t);
   const vTxt = (nm, v) => `${nm} <b class="${vClass(v)}">${v.toFixed(3)} pu</b>（${kvText(v * av.kv)} kV）`;
-  const body = `<p class="small">両端の電圧：${vTxt(nmA, av.va)}・${vTxt(nmB, av.vb)}</p>
-    <p class="small">電圧降下率 ε =（送り端 − 受け端）÷ 受け端：<b>${eps.toFixed(2)}%</b>（送り端 ${aSend ? nmA : nmB}）</p>
-    <p class="small">送り端：有効 ${kwS(ps)}・無効 ${kvarTxt(qs)} ／ 受け端：有効 ${kwS(pr)}・無効 ${kvarTxt(qr)}</p>
-    <p class="small">線の損失：<b>${kw(x.loss)}</b>（交流で解いた値）・今の損失の表示 ${kw(f.loss || 0)}</p>
-    ${x.charge >= 1 ? `<p class="small">充電容量：${kvarTxt(x.charge)}（線の対地静電容量が出す無効電力。長い線・ケーブルほど大きい）</p>` : ''}
-    <p class="small">相差角 δ：<b>${dAc.toFixed(2)}°</b>（交流で解いた値）・${dDc.toFixed(2)}°（直流法）</p>
-    <p class="small">網ごとに交流の潮流を高速分離法で解いた（${av.ac.it} 回で収束）。電圧の降下はおよそ (RP + XQ) ÷ V。無効電力を遠くへ送ると電圧が下がる。${modeTxt}</p>
+  // 1.41.1 上には 両端の電圧・電圧降下率・有効電力と無効電力・充電容量 だけ。式・相差角・解き方は「くわしく」に畳む
+  const more = `<details class="gpuhelp"><summary>くわしく</summary>
+    <p class="small">電圧降下率 ε =（送り端 − 受け端）÷ 受け端（送り端 ${aSend ? nmA : nmB}）。電圧の降下はおよそ (RP + XQ) ÷ V。無効電力を遠くへ送ると電圧が下がる。</p>
+    <p class="small">線の損失：${kw(x.loss)}（交流で解いた値）・今の損失の表示 ${kw(f.loss || 0)}</p>
+    <p class="small">相差角 δ：${dAc.toFixed(2)}°（交流で解いた値）・${dDc.toFixed(2)}°（直流法）</p>
+    <p class="small">網ごとに交流の潮流を高速分離法で解いた（${av.ac.it} 回で収束）。${modeTxt}</p>
+  </details>`;
+  const body = `<p class="small">両端の電圧：${vTxt(nmA, av.va)}・${vTxt(nmB, av.vb)}</p>${puHelp()}
+    <p class="small">電圧降下率：<b>${eps.toFixed(2)}%</b></p>
+    <p class="small">送り端：有効 ${kwS(ps)}・無効 ${varTxt(qs)} ／ 受け端：有効 ${kwS(pr)}・無効 ${varTxt(qr)}</p>
+    <p class="small">充電容量：${varTxt(x.charge)}（線の対地静電容量が出す無効電力。長い線・ケーブルほど大きい）</p>
+    ${more}
     ${unitButtons(units)}`;
   return dSec('lacv', '電圧と無効電力', `${Math.min(av.va, av.vb).toFixed(3)} pu`, body);
 }
