@@ -4,14 +4,14 @@
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
-  BLUEPRINTS, buildPrice, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
-  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
-  hvdcConvCost, hvdcLoss, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, optCostK, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, startId, SUB_K, SUB_OPTS, SUB_SIZES, subCost, subSizeEra,
-  TERRAINS, townActive, TR, YEAR_DAYS,
+  BLUEPRINTS, buildPrice, CABLE_C, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
+  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
+  hvdcConvCost, hvdcLoss, isHokuhon, isHydroType, isJapan, LINE_C, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
+  OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, SHUNT_MODES, SHUNT_STEPS, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
+  SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
-  assignSplitSides, capNow, evOn, fuelPrice, isSplitSite, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantEff, plantReady, plantVNode, sideOfVNode,
+  assignSplitSides, capNow, evOn, fuelPrice, isSplitSite, lineCircuits, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantEff, plantReady, plantVNode, sideOfVNode,
   solve, townForecast, townVNode, townWhy, whyText,
 } from './gridnet.js';
 import { addReport, fmtKw, lineName, markTramHist, nearestLitTown, note, targetOf } from './gridevents.js';
@@ -21,7 +21,7 @@ import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFact
 import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen, tramVolt } from './gridtrain.js';
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { maybeAskDriveOnFactory } from './griddrive.js';
-import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techOf } from './gridtech.js';
+import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
@@ -245,6 +245,38 @@ export function setPlantGov(G, lc, plantId, gov) {
   const droop = GOV_DROOPS.includes(d) ? d : 0.05;
   p.gov = { mode, droop };
   return { ok: true, plant: p, gov: p.gov };
+}
+// 1.41.0 発電所の送り出し電圧・水力の調相運転・電圧のために止めない（G.acRules が true の系統だけ）
+export function setPlantVSet(G, lc, plantId, vSet) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所には送り出し電圧の設定がない' };
+  const hit = GEN_VSETS.find((v) => Math.abs(v - Number(vSet)) < 1e-6);
+  if (hit == null) return { ok: false, why: '送り出し電圧の値を選ぶ' };
+  p.vSet = hit;
+  return { ok: true, plant: p, vSet: hit };
+}
+export function setPlantCondMode(G, lc, plantId, on) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  if (!isHydroType(p.type)) return { ok: false, why: '調相運転は水力・揚水の発電所だけ使える' };
+  if (on) {
+    if (eraStatus(G, 3, 0, lc) !== 'ok') return { ok: false, why: '水力の調相運転は大正から' };
+    const gc = gateCheck(lc, ['var'], false);
+    if (gc) return gc;
+  }
+  p.condMode = !!on;
+  return { ok: true, plant: p, condMode: p.condMode };
+}
+export function setPlantNoStop(G, lc, plantId, on) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const p = G.plants.find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所にはこの設定がない' };
+  p.noStop = !!on;
+  return { ok: true, plant: p, noStop: p.noStop };
 }
 // 2つの地点が、同じ種類の網ですでにつながっているか。戻り値：false（つながっていない）／'pair'（同じ2地点に交流の線がある）／
 // 'loop'（11 kV 以上の線だけでつながっている＝輪にできる。1.37.0）／true（つながっている。直流 200 V・3.3 kV は枝のまま）
@@ -604,6 +636,119 @@ export function addSubOpt(G, lc, id, o) {
   s.optAt = { ...(s.optAt || {}), [o]: q.readyAt };
   s.cost += q.base;
   return q;
+}
+// 1.41.0 変電所のタップ切換（無電圧タップ：3時間停止）・調相設備（同期調相機・電力用コンデンサ・分路リアクトル）
+export function setSubTap(G, lc, subId, tap) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const s = G.subs.find((x) => x.id === subId);
+  if (!s) return { ok: false, why: '変電所がない' };
+  if (s.readyAt > G.t) return { ok: false, why: '工事中の変電所は変えられない' };
+  if (s.downUntil > G.t) return { ok: false, why: '停止中の変電所は変えられない' };
+  const gc = gateCheck(lc, ['tap'], false);
+  if (gc) return gc;
+  const v = SUB_TAPS.find((x) => Math.abs(x - Number(tap)) < 1e-6);
+  if (v == null) return { ok: false, why: 'タップの値を選ぶ' };
+  if (Math.abs((s.tap ?? 1) - v) < 1e-6) return { ok: false, why: 'いまの設定と同じ' };
+  const vBefore = G.acLast?.towns?.[s.town]?.v ?? null;
+  s.tap = v;
+  s.downUntil = Math.max(s.downUntil || 0, G.t + SUB_TAP_DOWN_H);
+  s.downWhy = 'タップ切換';
+  const townName = nodeOf(G, s.town)?.name || s.town;
+  (G.acPendingRep ||= []).push({
+    town: s.town,
+    title: `${townName}変電所のタップ切換`,
+    label: `${townName}変電所のタップを ${v.toFixed(3)} pu に変更`,
+    vBefore,
+    at: s.downUntil + 1,
+    note: '変電所の送り出し電圧を変えた分',
+    units: ['transmission-1-U07'],
+  });
+  return { ok: true, sub: s, tap: v, downUntil: s.downUntil };
+}
+export function quoteSubVar(G, lc, subId, kind, spec = {}) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const s = G.subs.find((x) => x.id === subId);
+  const O = SUB_VAR_OPTS[kind];
+  if (!s || !O) return { ok: false, why: '変電所と調相設備を選ぶ' };
+  if (eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+  const gc = gateCheck(lc, O.gates, false);
+  if (gc) return gc;
+  if (O.tech && !techDone(G, O.tech, lc)) {
+    const tDef = techOf(O.tech);
+    return { ok: false, tech: O.tech, techName: tDef?.name || O.tech, why: `「${tDef?.name || O.tech}」を経営のパネルで研究すると建てられる` };
+  }
+  const cur = s.varDev?.[kind];
+  if (cur && cur.readyAt > G.t) return { ok: false, why: `${O.name}は工事中` };
+  let mvar = 0, step = null, mode = null, base = 0;
+  if (kind === 'sync') {
+    mvar = Number(spec.mvar);
+    if (!SYNC_COND_SIZES.includes(mvar)) return { ok: false, why: '同期調相機の容量を選ぶ' };
+    if ((cur?.mvar || 0) >= mvar) return { ok: false, why: `同期調相機（${cur.mvar} Mvar）はもう付いている` };
+    const prevK = cur?.mvar ? (SYNC_COND_COST_K[cur.mvar] || 0) : 0;
+    base = Math.max(50, Math.round(subCost(s.mva) * ((SYNC_COND_COST_K[mvar] || 0.4) - prevK)));
+  } else {
+    step = Number(spec.step);
+    if (!SHUNT_STEPS.includes(step)) return { ok: false, why: '段（容量の割合）を選ぶ' };
+    mode = spec.mode && spec.mode in SHUNT_MODES ? spec.mode : (cur?.mode || 'always');
+    if ((cur?.step || 0) >= step) return { ok: false, why: `${O.name}（${cur.step * 10}%）はもう付いている` };
+    const diffStep = step - (cur?.step || 0);
+    base = Math.max(50, Math.round(subCost(s.mva) * O.costPerStep * diffStep));
+    mvar = s.mva * 0.1 * step;
+  }
+  const hours = buildHours(TR.build, lc, O.perf, G);
+  const pr = buildPrice(base, O.era, lc, O.perf);
+  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, step, mode, readyAt: Math.max(s.readyAt, G.t + hours) };
+}
+export function addSubVar(G, lc, subId, kind, spec = {}) {
+  const q = quoteSubVar(G, lc, subId, kind, spec);
+  if (!q.ok) return q;
+  const s = q.sub, O = SUB_VAR_OPTS[kind];
+  s.varDev = { ...(s.varDev || {}) };
+  if (kind === 'sync') s.varDev.sync = { mvar: q.mvar, readyAt: q.readyAt };
+  else s.varDev[kind] = { step: q.step, mode: q.mode, readyAt: q.readyAt };
+  s.cost += q.base;
+  const vBefore = G.acLast?.towns?.[s.town]?.v ?? null;
+  const townName = nodeOf(G, s.town)?.name || s.town;
+  const mvarTxt = q.mvar >= 1 ? `${Math.round(q.mvar * 10) / 10} Mvar` : `${Math.round(q.mvar * 1000)} kvar`;
+  const noteTxt = kind === 'cap'
+    ? 'ΔV ≈ (PR + QX)/V の Q が減った分'
+    : kind === 're'
+      ? '充電電流の進み無効電力をリアクトルで打ち消した分'
+      : '同期調相機が無効電力を加減して電圧を保った分';
+  (G.acPendingRep ||= []).push({
+    town: s.town,
+    title: `${townName}変電所に${O.short}`,
+    label: `${townName}変電所に${O.name} ${mvarTxt}`,
+    vBefore,
+    at: q.readyAt + 1,
+    note: noteTxt,
+    units: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05'],
+  });
+  return q;
+}
+export function setSubVarMode(G, lc, subId, kind, mode) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  if (kind !== 'cap' && kind !== 're') return { ok: false, why: '時間帯を選べる設備ではない' };
+  if (!(mode in SHUNT_MODES)) return { ok: false, why: '入れる時間を選ぶ' };
+  const s = G.subs.find((x) => x.id === subId);
+  if (!s?.varDev?.[kind]) return { ok: false, why: `${SUB_VAR_OPTS[kind].name}が付いていない` };
+  s.varDev[kind].mode = mode;
+  return { ok: true, sub: s, kind, mode };
+}
+export function subLineChargeMvar(G, townId, t = G.t) {
+  const hz = G.plants?.find((p) => p.hz && p.site === townId)?.hz || G.plants?.find((p) => p.hz)?.hz || G.hz || 50;
+  let totalMvar = 0, count = 0;
+  for (const l of G.lines || []) {
+    if ((l.a !== townId && l.b !== townId) || LINES[l.kind].dc || l.readyAt > t || l.hzTrip) continue;
+    const n = lineCircuits(l, t);
+    if (n <= 0) continue;
+    const kv = lineKv(l), cab = Math.min(l.km || 0, l.cableKm || 0);
+    const re = cab > 0 && optOn(l, 'reactor', t);
+    const cUf = LINE_C * Math.max(0, (l.km || 0) - cab) + (CABLE_C[kv] || 0) * cab * (re ? 0.5 : 1);
+    totalMvar += 2 * Math.PI * hz * cUf * 1e-6 * n * kv * kv;
+    count++;
+  }
+  return { totalMvar, halfMvar: totalMvar / 2, count };
 }
 // 故障 1 回あたりの止まる時間（平均）・修理費倍率の見込み（見積もり・詳細表示用）
 export function subAvgOutage(G, lc, subOrNull, opts = {}) {
