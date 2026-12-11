@@ -279,6 +279,30 @@ export function subRelayInfo(s, t = Infinity) {
     .map(([k, at]) => ({ key: k, name: SUB_OPTS[k].short, until: at }));
   return { diff, buchholz, staticRelay, diffMul, diffCostMul, genName, names, label, pending };
 }
+// 1.41.0 発電所・変電所の電圧調整と調相設備（G.acRules が true の系統だけ効く）
+export const GEN_VSETS = [1.0, 1.025, 1.05]; // 発電所の送り出し電圧（pu）
+export const SUB_TAPS = [0.95, 0.975, 1.0, 1.025, 1.05, 1.075, 1.1]; // 変電所タップ（2.5% 刻み）
+export const SUB_TAP_DOWN_H = 3; // 無電圧タップ切換時の停止時間（時間）
+export const SYNC_COND_SIZES = [10, 20, 50]; // 同期調相機の容量（Mvar）
+export const SYNC_COND_COST_K = { 10: 0.4, 20: 0.6, 50: 1.0 }; // subCost(mva) * k
+export const SYNC_COND_LOSS_RATE = 0.015; // 損失＝容量の 1.5%（kW。定着で最大 20% 減）
+export const SYNC_COND_LEAD_K = 0.5; // 進み側の無効電力上限＝容量 × 0.5
+export const HYDRO_COND_Q_K = 0.5; // 水力の調相運転の無効電力＝定格 × 0.5
+export const HYDRO_COND_LOSS_RATE = 0.01; // 水力の調相運転の損失＝定格の 1%
+export const isHydroType = (type) => type === 'ror' || type === 'pond' || type === 'dam' || type === 'pumped';
+export const SHUNT_STEPS = [1, 2, 3]; // 変圧器容量の 10・20・30%
+export const SHUNT_MODES = { always: '常に', day: '昼だけ（8〜20時）', night: '夜だけ（20〜8時）' };
+export function shuntActiveAt(mode, t) {
+  const h = ((t % 24) + 24) % 24;
+  if (mode === 'day') return h >= 8 && h < 20;
+  if (mode === 'night') return h < 8 || h >= 20;
+  return mode === 'always';
+}
+export const SUB_VAR_OPTS = {
+  sync: { name: '同期調相機', short: '同期調相機', era: 3, gates: ['var'], perf: 'var', sizes: SYNC_COND_SIZES, lossRate: SYNC_COND_LOSS_RATE, leadK: SYNC_COND_LEAD_K },
+  cap: { name: '電力用コンデンサ', short: '電力用コンデンサ', era: 5, gates: ['var'], perf: 'var', steps: SHUNT_STEPS, costPerStep: 0.1 },
+  re: { name: '分路リアクトル', short: '分路リアクトル', era: 5, tech: 'ac275', gates: ['var'], perf: 'var', steps: SHUNT_STEPS, costPerStep: 0.1 },
+};
 // 1.10.4 電鉄用の変換所（交流を直流 600 V に変える。町に 2 台まで。変圧器が必要。値はゲームの値）
 export const CONV_SIZES = [300, 1000, 3000]; // kW
 export const CONVS = {
@@ -401,6 +425,8 @@ export const LOADS = {
   tram: { name: '電鉄', rate: 20, era: 2, pf: 1, winter: 1, shape: H24((h) => ((h >= 6 && h <= 8) || (h >= 16 && h <= 19) ? 1 : (h >= 9 && h <= 15) || (h >= 20 && h <= 22) ? 0.6 : h === 5 ? 0.3 : h === 23 ? 0.2 : 0)) }, // 1.10.4 朝夕の山は名古屋市電の急行運転（6:30〜8:30・16〜20時、S27）に合わせたゲームの値
   cool: { name: '冷房・家電', rate: 25, era: 6, pf: 1, winter: 1, season: [0.35, 1, 0.45, 0.25], shape: H24((h) => (h >= 13 && h <= 16 ? 1 : h === 11 || h === 12 || h === 17 ? 0.8 : h === 9 || h === 10 || (h >= 18 && h <= 21) ? 0.55 : h === 7 || h === 8 || h === 22 || h === 23 ? 0.35 : 0.2)) }, // 1.12.0 昼の冷房と夜のテレビなど
 };
+// 1.41.0 電圧の決まり（G.acRules）のときだけ使う需要の力率（ゲームの値。factory は進相コンデンサ・インバータで LOADS.factory.pfFixed = 0.95）
+export const LOADS_PF_AC = { lamp: 1, home: 0.95, shop: 0.85, factory: 0.75, tram: 0.9, cool: 0.85 };
 const LOAD_MIX = { 1: { lamp: 1 }, 2: { lamp: 4, home: 3, shop: 3 }, 3: { lamp: 2, home: 3, shop: 2, factory: 3 }, 4: { lamp: 2, home: 3, shop: 2, factory: 3 } };
 LOAD_MIX[5] = LOAD_MIX[4]; // 1.10.0 戦後復興は昭和前期と同じ
 LOAD_MIX[6] = LOAD_MIX[5]; // 1.12.0 高度成長：cool の重みはレベルで増やす（Lv20=1、+0.5/Lv、Lv26以降=4）
@@ -469,6 +495,8 @@ export const GATES = {
   genCool: ['generation-U07'], // 1.36.0 研究「発電機の水素冷却」（1問正解）
   loop: ['transmission-1-U08', 'power-system-U04', 'denken2-denryoku-U08'], // 1.37.0 送電線の輪（1問正解）
   sps: ['power-system-U14'], // 1.37.0 研究「事故波及防止リレー」（1問正解）
+  var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（電力用コンデンサ・分路リアクトル・同期調相機）
+  tap: ['transmission-1-U07'], // 1.41.0 タップ（変電所の送り出し電圧）
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -492,8 +520,9 @@ export const PERF = {
   hvdc: ['transmission-1-U11', 'transmission-1-U12'], // 1.14.0 直流送電
   micro: ['telecom-1-U03', 'telecom-1-U04', 'telecom-1-U05', 'rikugi1-a-U01', 'rikugi1-a-U03'], // 1.15.0 マイクロ波（フェージングの起きにくさ）
   cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 符号の誤りの起きにくさ
+  var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（同期調相機の損失・コンデンサとリアクトルの値段）
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

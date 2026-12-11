@@ -1,16 +1,46 @@
 // 1.40.0 交流潮流：網ごとに各節点の電圧の大きさ・位相と、線の有効・無効電力を高速分離法（XB 形）で解く
-// この版は「見るだけ」：町の詳細・線の詳細を開いたときだけ解く（遊びの決まり・損失・料金は今の計算のまま）
-// 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）。検算：試作/検算/交流潮流/検算_高速分離法_v1.mjs
-// 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（電圧の違う線が同じ町につながっても 1 つの節点）
-import { CABLE_C, LINE_C, LINES, lineKv, optOn } from './griddata.js';
-import { lineCircuits, lineVEnd, lineXohm, solve, townVNode } from './gridnet.js';
+// 1.41.0 G.acRules が true の系統（デモ）では、タップ・電力用コンデンサ・分路リアクトル・同期調相機・水力の調相運転・発電所送り出し電圧・進相限界を反映する
+// 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）.md、Code依頼_1.41.0_電圧の決まりと調相設備（デモでお試し）.md
+// 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（タップは低い kV の線の端に掛ける）
+import { CABLE_C, HYDRO_COND_Q_K, isHydroType, LINE_C, LINES, lineKv, optOn, shuntActiveAt, SYNC_COND_LEAD_K } from './griddata.js';
+import { lineCircuits, lineVEnd, lineXohm, plantReady, plantVNode, solve, townVNode } from './gridnet.js';
 
 export const AC_SB = 100e3; // 基準容量 100 MVA（kW で）
 export const AC_TOL = 1e-6; // 収束：ミスマッチ ≤ 1e-6 pu（0.1 kW）
-export const AC_MAX_IT = 30;
+export const AC_MAX_IT = 50;
 export const AC_V_LO = 0.5; // 途中でこの範囲を外れたら「電圧が保てない（電圧崩壊）」
 export const AC_V_HI = 2;
 export const AC_QMAX_K = 0.62; // 発電機の無効電力の上限＝定格 × 0.62（力率 0.85。ゲームの値）
+export const AC_QMIN_K = 0.3; // 1.41.0 発電機の進相側の限界＝−定格 × 0.3（ゲームの値）
+const PV_MAX_FLIPS = 4; // PV ↔ PQ 切り替えの往復上限（チャタリング防止）
+
+// 1.41.0 調相運転中の水力（揚水を含む）：G.acRules が true の網で、停止中かつ「調相運転」ON かつくみ上げ中でない水力
+export function hydroCondPlants(G, net, t, liveIds = null, pumpingIds = null) {
+  if (!G?.acRules || !net) return [];
+  return (net.plants || []).filter(
+    (p) => isHydroType(p.type) && p.condMode && plantReady(p, t) && !(liveIds ? liveIds.has(p.id) : p.on) && !(pumpingIds?.has(p.id)),
+  );
+}
+
+// 1.41.0 稼働中の変電所から、いま効いている調相設備（同期調相機・電力用コンデンサ・分路リアクトル）を集める
+export function subVarActive(G, net, t) {
+  const empty = { syncs: [], caps: [], res: [] };
+  if (!G?.acRules || !net) return empty;
+  const inNet = new Set(net.nodes || []);
+  const syncs = [], caps = [], res = [];
+  for (const s of G.subs || []) {
+    if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t || !s.varDev) continue;
+    const vd = s.varDev;
+    if (vd.sync && !(vd.sync.readyAt > t) && vd.sync.mvar > 0) syncs.push({ sub: s, town: s.town, mvar: vd.sync.mvar });
+    if (vd.cap && !(vd.cap.readyAt > t) && vd.cap.step > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
+      caps.push({ sub: s, town: s.town, step: vd.cap.step, mvar: s.mva * 0.1 * vd.cap.step });
+    }
+    if (vd.re && !(vd.re.readyAt > t) && vd.re.step > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
+      res.push({ sub: s, town: s.town, step: vd.re.step, mvar: s.mva * 0.1 * vd.re.step });
+    }
+  }
+  return { syncs, caps, res };
+}
 
 // 線 → π 形の r・x・対地 bsh（全体）。どれも pu（基準 100 MVA・線の kV）。n は動いている回線の数、hz は網の周波数
 export function acLinePu(e, hz, n, t = Infinity) {
@@ -62,28 +92,38 @@ export function acClearCache() {
   B2_CACHE.clear();
 }
 
-// 線の一覧（{ id, a, b, r, x, bsh }。a・b は節点の名前）から Y を作る。vs：節点の名前の一覧（先に並べる順）
-function buildY(vs, lines) {
+// 線の一覧（{ id, a, b, r, x, bsh, ta?, tb? }。a・b は節点の名前）から Y を作る。vs：節点の名前の一覧（先に並べる順）
+// nodeShunts：節点名 → 対地アドミタンス b（pu。コンデンサが正・リアクトルが負）
+function buildY(vs, lines, nodeShunts = null) {
   const ix = new Map();
   for (const v of vs) if (!ix.has(v)) ix.set(v, ix.size);
   for (const l of lines) for (const v of [l.a, l.b]) if (!ix.has(v)) ix.set(v, ix.size);
   const N = ix.size;
+  const ids = new Array(N);
+  for (const [v, i] of ix) ids[i] = v;
   const Gd = new Float64Array(N), Bd = new Float64Array(N), Bpd = new Float64Array(N);
   const off = Array.from({ length: N }, () => new Map()); // k → { g, b, bp }
   const L = [];
   for (const l of lines) {
     const i = ix.get(l.a), k = ix.get(l.b);
     if (i === k) continue;
+    const ta = l.ta ?? 1, tb = l.tb ?? 1;
     const z2 = l.r * l.r + l.x * l.x, g = l.r / z2, bb = -l.x / z2, bp = 1 / l.x;
-    Gd[i] += g; Gd[k] += g;
-    Bd[i] += bb + l.bsh / 2; Bd[k] += bb + l.bsh / 2;
+    Gd[i] += g * ta * ta; Gd[k] += g * tb * tb;
+    Bd[i] += (bb + l.bsh / 2) * ta * ta; Bd[k] += (bb + l.bsh / 2) * tb * tb;
     Bpd[i] += bp; Bpd[k] += bp;
     for (const [u, w] of [[i, k], [k, i]]) {
       const o = off[u].get(w) || { g: 0, b: 0, bp: 0 };
-      o.g -= g; o.b -= bb; o.bp -= bp;
+      o.g -= g * ta * tb; o.b -= bb * ta * tb; o.bp -= bp;
       off[u].set(w, o);
     }
-    L.push({ id: l.id, i, k, g, bb, bsh: l.bsh });
+    L.push({ id: l.id, i, k, g, bb, bsh: l.bsh, ta, tb });
+  }
+  if (nodeShunts) {
+    for (const [v, b] of nodeShunts) {
+      const i = ix.get(v);
+      if (i != null && b) Bd[i] += b;
+    }
   }
   // 計算用：隣（自分を含む）の番号と G・B を平らな配列に
   const nbIdx = [], nbG = [], nbB = [];
@@ -93,25 +133,35 @@ function buildY(vs, lines) {
     nbG.push(Float64Array.from(ks, (k) => (k === i ? Gd[i] : off[i].get(k).g)));
     nbB.push(Float64Array.from(ks, (k) => (k === i ? Bd[i] : off[i].get(k).b)));
   }
-  return { ix, N, Bd, Bpd, off, L, nbIdx, nbG, nbB };
+  return { ix, ids, N, Bd, Bpd, off, L, nbIdx, nbG, nbB };
 }
 
-// 高速分離法の本体。buses：[{ v, p, q（注入。発電が正・pu）, gen: { qmax（pu）, qLoad（pu）} | null }]、slack：節点の番号
-// Y：buildY の結果、keyY：その鍵（B′・B″ を覚えるため）。PV の節点は 1.0 pu
-function fdSolve(Y, keyY, buses, slack) {
+// 高速分離法の本体。buses：[{ p, q（注入。発電が正・pu）, vSet?, gen: { qmax（pu）, qmin?（pu）, qLoad（pu）, vSet? } | null }]、slack：節点の番号
+// Y：buildY の結果、keyY：B″ の鍵、keyB1：B′ の鍵
+function fdSolve(Y, keyY, keyB1, buses, slack) {
   const { N, nbIdx, nbG, nbB } = Y;
   const th = new Float64Array(N), V = new Float64Array(N).fill(1);
-  const Psp = new Float64Array(N), Qsp = new Float64Array(N);
-  const isPV = new Uint8Array(N), qmax = new Float64Array(N), qLoad = new Float64Array(N);
+  const Psp = new Float64Array(N), Qsp = new Float64Array(N), vSet = new Float64Array(N).fill(1);
+  const isPV = new Uint8Array(N), qmax = new Float64Array(N), qmin = new Float64Array(N), qLoad = new Float64Array(N);
+  const clamped = new Int8Array(N), flips = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     const b = buses[i];
     Psp[i] = b.p;
     Qsp[i] = b.q;
-    if (b.gen && i !== slack) (isPV[i] = 1), (qmax[i] = b.gen.qmax), (qLoad[i] = b.gen.qLoad);
+    const vs = b.gen?.vSet ?? b.vSet ?? 1;
+    vSet[i] = vs;
+    if (i === slack) V[i] = vs;
+    else if (b.gen) {
+      isPV[i] = 1;
+      V[i] = vs;
+      qmax[i] = b.gen.qmax;
+      qmin[i] = b.gen.qmin ?? -b.gen.qmax;
+      qLoad[i] = b.gen.qLoad;
+    }
   }
   const nonSlack = [];
   for (let i = 0; i < N; i++) if (i !== slack) nonSlack.push(i);
-  const k1 = `${keyY}#${slack}`;
+  const k1 = `${keyB1}#${slack}`;
   let B1 = B1_CACHE.get(k1);
   if (!B1) {
     const pos = new Map(nonSlack.map((i, j) => [i, j]));
@@ -140,11 +190,39 @@ function fdSolve(Y, keyY, buses, slack) {
   let it = 0, mis = Infinity, qHit = 0, collapse = false, why = null;
   for (; it < AC_MAX_IT; it++) {
     calc();
-    // PV の発電機が無効電力の上限に当たったら、上限で固定して PQ にする
-    for (let i = 0; i < N; i++) {
-      if (!isPV[i]) continue;
-      const qg = Q[i] + qLoad[i];
-      if (Math.abs(qg) > qmax[i]) (isPV[i] = 0), (Qsp[i] = Math.sign(qg) * qmax[i] - qLoad[i]), qHit++;
+    // 1.41.0 PV ↔ PQ 切り替え：1 回に 1 台ずつ、設定電圧に戻ったら PV に戻す（チャタリング防止で往復上限）
+    let switched = false;
+    if (it >= 1) {
+      let bestDrop = -1, bestDropDiff = 0, bestSign = 0;
+      for (let i = 0; i < N; i++) {
+        if (!isPV[i]) continue;
+        const qg = Q[i] + qLoad[i];
+        if (qg > qmax[i] + 1e-7 && qg - qmax[i] > bestDropDiff) (bestDrop = i), (bestDropDiff = qg - qmax[i]), (bestSign = 1);
+        else if (qg < qmin[i] - 1e-7 && qmin[i] - qg > bestDropDiff) (bestDrop = i), (bestDropDiff = qmin[i] - qg), (bestSign = -1);
+      }
+      if (bestDrop >= 0) {
+        isPV[bestDrop] = 0;
+        clamped[bestDrop] = bestSign;
+        Qsp[bestDrop] = (bestSign > 0 ? qmax[bestDrop] : qmin[bestDrop]) - qLoad[bestDrop];
+        flips[bestDrop]++;
+        qHit++;
+        switched = true;
+      } else {
+        let bestBack = -1, bestBackDiff = 0;
+        for (let i = 0; i < N; i++) {
+          if (!clamped[i] || flips[i] >= PV_MAX_FLIPS) continue;
+          const okBack = clamped[i] > 0 ? V[i] > vSet[i] + 1e-5 : V[i] < vSet[i] - 1e-5;
+          if (okBack && Math.abs(V[i] - vSet[i]) > bestBackDiff) (bestBack = i), (bestBackDiff = Math.abs(V[i] - vSet[i]));
+        }
+        if (bestBack >= 0) {
+          isPV[bestBack] = 1;
+          clamped[bestBack] = 0;
+          V[bestBack] = vSet[bestBack];
+          flips[bestBack]++;
+          switched = true;
+          calc();
+        }
+      }
     }
     let k2 = '';
     for (const i of nonSlack) if (isPV[i]) k2 += `${i},`;
@@ -171,9 +249,8 @@ function fdSolve(Y, keyY, buses, slack) {
       if (Math.abs(d) > mis) mis = Math.abs(d);
     });
     for (const i of pq) if (Math.abs(Qsp[i] - Q[i]) > mis) mis = Math.abs(Qsp[i] - Q[i]);
-    if (!(mis <= AC_TOL)) {
-      if (!Number.isFinite(mis)) { collapse = true; why = 'it'; break; }
-    } else break;
+    if (!switched && mis <= AC_TOL) break;
+    if (!Number.isFinite(mis)) { collapse = true; why = 'it'; break; }
     const a = luSolve(B1, dP);
     nonSlack.forEach((i, j) => (th[i] += a[j]));
     calc();
@@ -189,37 +266,51 @@ function fdSolve(Y, keyY, buses, slack) {
       break;
     }
   }
-  if (!collapse && !(mis <= AC_TOL)) (collapse = true), (why = 'it'); // 30 回で収束しないときも同じ扱い
+  if (!collapse && !(mis <= AC_TOL)) (collapse = true), (why = 'it'); // 最大反復で収束しないときも同じ扱い
   if (!collapse) calc();
-  return { it, mis, V, th, P, Q, qHit, collapse, why };
+  let lowIdx = 0, highIdx = 0;
+  for (let i = 1; i < N; i++) {
+    if (V[i] < V[lowIdx]) lowIdx = i;
+    if (V[i] > V[highIdx]) highIdx = i;
+  }
+  return { it, mis, V, th, P, Q, qHit, collapse, why, lowIdx, highIdx };
 }
 
 // 線の両端の電力（pu）：pa・qa は a の側から線に入る向き、pb・qb は b の側へ出る向き（受け端に届く）
 function branchPower(L, V, th) {
-  const { i, k, g, bb, bsh } = L;
-  const d = th[i] - th[k], c = Math.cos(d), s = Math.sin(d), vv = V[i] * V[k];
-  const pab = V[i] * V[i] * g - vv * (g * c + bb * s);
-  const qab = -V[i] * V[i] * (bb + bsh / 2) - vv * (g * s - bb * c);
-  const pba = V[k] * V[k] * g - vv * (g * c - bb * s);
-  const qba = -V[k] * V[k] * (bb + bsh / 2) - vv * (-g * s - bb * c);
-  return { pa: pab, qa: qab, pb: -pba, qb: -qba, loss: pab + pba, charge: (bsh / 2) * (V[i] * V[i] + V[k] * V[k]) };
+  const { i, k, g, bb, bsh, ta = 1, tb = 1 } = L;
+  const vi = ta * V[i], vk = tb * V[k];
+  const d = th[i] - th[k], c = Math.cos(d), s = Math.sin(d), vv = vi * vk;
+  const pab = vi * vi * g - vv * (g * c + bb * s);
+  const qab = -vi * vi * (bb + bsh / 2) - vv * (g * s - bb * c);
+  const pba = vk * vk * g - vv * (g * c - bb * s);
+  const qba = -vk * vk * (bb + bsh / 2) - vv * (-g * s - bb * c);
+  return { pa: pab, qa: qab, pb: -pba, qb: -qba, loss: pab + pba, charge: (bsh / 2) * (vi * vi + vk * vk) };
 }
 
-// 汎用の入口（テスト・検算用）：buses：[{ id, p, q（消費が正。kW・kvar）, gen: { v（pu、使わない＝1.0）, qmax（kvar）} | null }]（gen のある節点で定格最大を slack にしたいときは slack を指定）
-// lines：[{ id, a, b, r, x, bsh（pu）}]。slack：節点の id（省略で buses[0]）
+// 汎用の入口（テスト・検算用）：buses：[{ id, p, q（消費が正。kW・kvar）, shunt?（kvar、正がコンデンサ）, gen: { v?（pu、既定 1.0）, qmax（kvar）, qmin?（kvar）} | null }]
+// lines：[{ id, a, b, r, x, bsh（pu）, ta?, tb? }]。slack：節点の id（省略で buses[0]）
 export function acSolveBuses(buses, lines, { slack = null } = {}) {
-  const Y = buildY(buses.map((b) => b.id), lines);
-  const keyY = `raw:${buses.map((b) => b.id).join(',')}|${lines.map((l) => `${l.a}>${l.b}:${l.r}:${l.x}:${l.bsh}`).join('|')}`;
+  const shunts = new Map();
+  for (const b of buses) if (b.shunt) shunts.set(b.id, (shunts.get(b.id) || 0) + b.shunt / AC_SB);
+  const Y = buildY(buses.map((b) => b.id), lines, shunts.size ? shunts : null);
+  const keyB1 = `rawB1:${buses.map((b) => b.id).join(',')}|${lines.map((l) => `${l.a}>${l.b}:${l.r}:${l.x}:${l.bsh}`).join('|')}`;
+  const keyY = `${keyB1}|t:${lines.map((l) => `${l.ta ?? 1},${l.tb ?? 1}`).join(',')}|s:${[...shunts].map(([k, v]) => `${k}=${v}`).join(',')}`;
   const bs = new Array(Y.N);
-  for (const [v, i] of Y.ix) bs[i] = { p: 0, q: 0, gen: null };
+  for (const [v, i] of Y.ix) bs[i] = { p: 0, q: 0, vSet: 1, gen: null };
   for (const b of buses) {
     const x = bs[Y.ix.get(b.id)];
     x.p -= b.p / AC_SB;
     x.q -= b.q / AC_SB;
-    if (b.gen) x.gen = { qmax: (b.gen.qmax ?? Infinity) / AC_SB, qLoad: b.q / AC_SB };
+    if (b.gen) {
+      const qmax = (b.gen.qmax ?? Infinity) / AC_SB;
+      const qmin = b.gen.qmin != null ? b.gen.qmin / AC_SB : -qmax;
+      x.gen = { qmax, qmin, qLoad: b.q / AC_SB, vSet: b.gen.v ?? 1 };
+      x.vSet = x.gen.vSet;
+    }
   }
   const s = Y.ix.get(slack ?? buses[0].id);
-  const r = fdSolve(Y, keyY, bs, s);
+  const r = fdSolve(Y, keyY, keyB1, bs, s);
   const V = new Map(), th = new Map();
   for (const [v, i] of Y.ix) (V.set(v, r.V[i]), th.set(v, r.th[i]));
   const lineRes = new Map();
@@ -227,17 +318,16 @@ export function acSolveBuses(buses, lines, { slack = null } = {}) {
     const b = branchPower(L, r.V, r.th);
     lineRes.set(L.id, { pa: b.pa * AC_SB, qa: b.qa * AC_SB, pb: b.pb * AC_SB, qb: b.qb * AC_SB, loss: b.loss * AC_SB, charge: b.charge * AC_SB });
   }
-  return { ok: !r.collapse, collapse: r.collapse, why: r.why, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes };
+  return { ok: !r.collapse, collapse: r.collapse, why: r.why, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, lowNode: Y.ids[r.lowIdx], highNode: Y.ids[r.highIdx] };
 }
 
 // ゲームの網を解く。inj：flowsFor と同じ形（vnode → { p, q }。消費が正・発電が負。kW・kvar）、gens：flowsFor の gens（{ id, v, kw, p, q, on }。q は inj に足した無効電力）
-// o.waste：発電機 → 最低出力で捨てた分 kW（runNet の plantWaste。給電の決まりで捨てた分は網に出さない）
-// → { ok, collapse, why（'low' 電圧崩壊・'high' 上がりすぎ・'it' 収束しない）, it, V: Map<vnode, pu>, th: Map<vnode, rad>, lines: Map<id, { pa, qa, pb, qb, loss, charge }>, qGen: Map<plantId, kvar>, slack }
-// 発電機の節点は PV（1.0 pu。無効電力は定格 × 0.62 まで）。slack は網の中でいちばん定格の大きい運転中の発電機（同じなら id の順）。
-// 発電機がなく FC・直流送電で受けるだけの網はその受け口（注入がいちばん大きい節点）。どちらもなければ解かない（none: true）
+// o.waste：発電機 → 最低出力で捨てた分 kW（runNet の plantWaste。給電の決まりで捨てた分は網に出さない）、o.pumping：くみ上げ中の揚水 Set
+// → { ok, collapse, why（'low' 電圧崩壊・'high' 上がりすぎ・'it' 収束しない）, it, V: Map<vnode, pu>, th: Map<vnode, rad>, lines: Map<id, { pa, qa, pb, qb, loss, charge }>, qGen: Map<plantId, kvar>, slack, lowNode, highNode }
 export function acFlow(G, net, t, inj, gens = [], o = {}) {
-  const none = { ok: false, collapse: false, none: true, it: 0, V: new Map(), th: new Map(), lines: new Map(), qGen: new Map(), slack: null };
+  const none = { ok: false, collapse: false, none: true, it: 0, V: new Map(), th: new Map(), lines: new Map(), qGen: new Map(), slack: null, lowNode: null, highNode: null };
   if (!net || net.dc) return none;
+  const rules = !!G?.acRules;
   const f0 = net.plants.find((p) => p.hz)?.hz || G.hz || 50;
   const live = (gens || []).filter((g) => g.on !== false);
   // slack
@@ -250,41 +340,120 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
     for (const [v, x] of inj || []) if ((x.p || 0) < best) (best = x.p), (slackV = v);
   }
   if (slackV == null) return none;
-  // 網の形（dcModel と同じ鍵に、周波数・分路リアクトルを足す）
+  // 網の形（dcModel と同じ鍵に、周波数・分路リアクトル・1.41.0 のタップと節点シャントを足す）
   const ends = net.edges.map((e) => [lineVEnd(G, e, 'a'), lineVEnd(G, e, 'b')]);
   const ns = net.edges.map((e) => lineCircuits(e, t));
-  const keyY = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.runKv || 0}:${e.cableKm > 0 && optOn(e, 'reactor', t) ? 1 : 0}`).join('|')}`;
+  const keyB1 = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.runKv || 0}`).join('|')}`;
+  // 1.41.0 変電所のタップ・調相設備
+  const vTap = new Map();
+  const maxKvAt = new Map();
+  const shunts = new Map();
+  let sv = null;
+  if (rules) {
+    const inNet = new Set(net.nodes || []);
+    const tapAgg = new Map();
+    for (const s of G.subs || []) {
+      if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t) continue;
+      const tap = s.tap ?? 1;
+      if (tap !== 1) {
+        const a = tapAgg.get(s.town) || { sum: 0, w: 0 };
+        a.sum += tap * s.mva;
+        a.w += s.mva;
+        tapAgg.set(s.town, a);
+      }
+    }
+    for (const [town, a] of tapAgg) if (a.w > 0) vTap.set(townVNode(G, town), a.sum / a.w);
+    if (vTap.size) {
+      net.edges.forEach((e, k) => {
+        const kv = lineKv(e);
+        for (const v of ends[k]) if (vTap.has(v)) maxKvAt.set(v, Math.max(maxKvAt.get(v) || 0, kv));
+      });
+    }
+    sv = subVarActive(G, net, t);
+    for (const c of sv.caps) {
+      const vn = townVNode(G, c.town);
+      shunts.set(vn, (shunts.get(vn) || 0) + (c.mvar * 1000) / AC_SB);
+    }
+    for (const r of sv.res) {
+      const vn = townVNode(G, r.town);
+      shunts.set(vn, (shunts.get(vn) || 0) - (r.mvar * 1000) / AC_SB);
+    }
+  }
+  const tapOfEdge = (e, k) => {
+    if (!rules || !vTap.size) return { ta: 1, tb: 1 };
+    const kv = lineKv(e), [va, vb] = ends[k];
+    const ta = vTap.has(va) && kv < (maxKvAt.get(va) || 0) ? vTap.get(va) : 1;
+    const tb = vTap.has(vb) && kv < (maxKvAt.get(vb) || 0) ? vTap.get(vb) : 1;
+    return { ta, tb };
+  };
+  const keyTap = rules && vTap.size ? `|tap:${net.edges.map((e, k) => { const tp = tapOfEdge(e, k); return tp.ta !== 1 || tp.tb !== 1 ? `${k}=${tp.ta},${tp.tb}` : ''; }).filter(Boolean).join(';')}` : '';
+  const keySh = rules && shunts.size ? `|sh:${[...shunts].map(([k, v]) => `${k}=${v.toFixed(6)}`).join(';')}` : '';
+  const keyY = `${keyB1}|r:${net.edges.map((e) => (e.cableKm > 0 && optOn(e, 'reactor', t) ? 1 : 0)).join('')}${keyTap}${keySh}`;
   let Y = Y_CACHE.get(keyY);
   if (!Y) {
-    const lines = net.edges.map((e, k) => ({ id: e.id, a: ends[k][0], b: ends[k][1], ...acLinePu(e, f0, ns[k], t) }));
-    Y = remember(Y_CACHE, keyY, buildY(net.vnodes || [], lines));
+    const lines = net.edges.map((e, k) => ({ id: e.id, a: ends[k][0], b: ends[k][1], ...acLinePu(e, f0, ns[k], t), ...tapOfEdge(e, k) }));
+    Y = remember(Y_CACHE, keyY, buildY(net.vnodes || [], lines, shunts.size ? shunts : null));
   }
   if (!Y.ix.has(slackV)) return none;
   // 節点の注入（pu）。発電機の節点の無効電力は解き直すので、inj に足した分を引いて「負荷の分」を覚える
   const bs = new Array(Y.N);
-  for (let i = 0; i < Y.N; i++) bs[i] = { p: 0, q: 0, gen: null };
+  for (let i = 0; i < Y.N; i++) bs[i] = { p: 0, q: 0, vSet: 1, gen: null };
   for (const [v, x] of inj || []) {
     const i = Y.ix.get(v);
     if (i == null) continue;
     bs[i].p -= (x.p || 0) / AC_SB;
     bs[i].q -= (x.q || 0) / AC_SB;
   }
+  const plantById = rules ? new Map((net.plants || []).map((p) => [p.id, p])) : null;
   const genAt = new Map();
+  const pvLim = new Map(); // i → { qmax, qmin, vSet, vKw }（pu）
+  const liveIds = new Set();
   for (const g of live) {
+    liveIds.add(g.id);
     const i = Y.ix.get(g.v);
     if (i == null) continue;
     (genAt.get(i) || genAt.set(i, []).get(i)).push(g);
     const w = Math.min(Math.max(0, g.p || 0), o.waste?.get(g.id) || 0);
     if (w > 0) bs[i].p -= w / AC_SB;
+    const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: 1, vKw: -1 };
+    lim.qmax += (g.kw * AC_QMAX_K) / AC_SB;
+    lim.qmin -= (g.kw * (rules ? AC_QMIN_K : AC_QMAX_K)) / AC_SB;
+    if (rules) {
+      const vs = g.vSet ?? plantById.get(g.id)?.vSet ?? 1;
+      if (g.kw > lim.vKw) (lim.vSet = vs), (lim.vKw = g.kw);
+    }
+    pvLim.set(i, lim);
   }
-  for (const [i, gs] of genAt) {
+  if (rules) {
+    for (const p of hydroCondPlants(G, net, t, liveIds, o.pumping)) {
+      const i = Y.ix.get(plantVNode(G, p));
+      if (i == null) continue;
+      const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: p.vSet ?? 1, vKw: -1 };
+      const qk = (p.kw * HYDRO_COND_Q_K) / AC_SB;
+      lim.qmax += qk;
+      lim.qmin -= qk;
+      if (lim.vKw < 0 && p.kw > lim.vKw) (lim.vSet = p.vSet ?? 1), (lim.vKw = p.kw);
+      pvLim.set(i, lim);
+    }
+    for (const sc of sv.syncs) {
+      const i = Y.ix.get(townVNode(G, sc.town));
+      if (i == null) continue;
+      const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: 1, vKw: 0 };
+      lim.qmax += (sc.mvar * 1000) / AC_SB;
+      lim.qmin -= (sc.mvar * 1000 * SYNC_COND_LEAD_K) / AC_SB;
+      pvLim.set(i, lim);
+    }
+  }
+  for (const [i, lim] of pvLim) {
+    const gs = genAt.get(i) || [];
     const qGenInj = gs.reduce((a, g) => a + (g.q || 0), 0); // inj に足した発電機の無効電力（消費が正の向き）
     const qLoad = -bs[i].q - qGenInj / AC_SB; // 負荷の無効電力（消費が正。pu）
-    bs[i].gen = { qmax: gs.reduce((a, g) => a + g.kw * AC_QMAX_K, 0) / AC_SB, qLoad };
-    bs[i].q = -qLoad; // PQ になったとき、ここに発電機の上限を足す
+    bs[i].gen = { qmax: lim.qmax, qmin: lim.qmin, qLoad, vSet: lim.vSet };
+    bs[i].vSet = lim.vSet;
+    bs[i].q = -qLoad; // PQ になったとき、ここに発電機・調相の上限／下限を足す
   }
   const s = Y.ix.get(slackV);
-  const r = fdSolve(Y, keyY, bs, s);
+  const r = fdSolve(Y, keyY, keyB1, bs, s);
   const V = new Map(), th = new Map();
   for (const [v, i] of Y.ix) (V.set(v, r.V[i]), th.set(v, r.th[i]));
   const lineRes = new Map();
@@ -301,7 +470,7 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
       for (const g of gs) qGen.set(g.id, sum > 0 ? (qg * g.kw) / sum : qg / gs.length);
     }
   }
-  return { ok: !r.collapse, collapse: r.collapse, why: r.why, none: false, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, qGen, slack: slackV, hz: f0 };
+  return { ok: !r.collapse, collapse: r.collapse, why: r.why, none: false, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, qGen, slack: slackV, hz: f0, lowNode: Y.ids[r.lowIdx], highNode: Y.ids[r.highIdx] };
 }
 
 // ---- 画面から：町の詳細・線の詳細を開いたとき、その網を 1 回解く（開いたままなら 1 時間ごと。lineCutCheck と同じ）----

@@ -551,7 +551,10 @@ function finishCircuits(G, t) {
 export function applyLearning(G, lc) {
   if (!G.appRule121) migrateApps121(G, lc);
   // 性能の上乗せは、これまでの最大値を残す（下がらない）
-  for (const k of Object.keys(lc.perf)) G.perfMax[k] = Math.max(G.perfMax[k] || 0, lc.perf[k]);
+  for (const k of Object.keys(lc.perf)) {
+    if (k === 'var' && !G.acRules) continue;
+    G.perfMax[k] = Math.max(G.perfMax[k] || 0, lc.perf[k]);
+  }
   tryAdvanceEra(G, lc);
 }
 // 時代 from → to で新しく開いたエリア（日本列島。エリアの町か水力の地点のどれかが開いたら）

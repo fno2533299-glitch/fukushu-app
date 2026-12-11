@@ -777,9 +777,9 @@ export async function enterDemo() {
   if (DEV.running) return;
   if (DEV.on) await save();
   const now = Date.now();
-  DEV.state = Dv.normalize(await A.db.getKV(Dv.DEMO_KEY), now);
+  DEV.state = Dv.normalize(await A.db.getKV(Dv.DEMO_KEY), now, { demo: true });
   DEV.state.grid.realAt = now; // デモの系統は、開いている間だけ進む
-  Object.assign(DEV.state.grid, { mode: 'history', noMissions: true }); // 1.8.0：デモは史実モード（ミッションは出さない）
+  Object.assign(DEV.state.grid, { mode: 'history', noMissions: true, acRules: true }); // 1.8.0：デモは史実モード（ミッションは出さない）、1.41.0：デモのみ交流潮流の決まりをお試し
   Object.assign(DEV, { on: true, tut: false, demo: true, key: Dv.DEMO_KEY });
   U.summary = null;
   U.B = null;
@@ -1015,7 +1015,7 @@ function devSheet() {
           (g2.eraTechs ||= {})[g2.era] = Gm.techsOfEraReq(g2.era).map((t) => t.id);
         }
         g2.mode = DEV.demo ? 'history' : Gm.modeOf(G()); // 1.8.0：開発者の系統はモードを引き継ぐ。デモは史実モード（ミッションなし）
-        if (DEV.demo) g2.noMissions = true;
+        if (DEV.demo) (g2.noMissions = true), (g2.acRules = true);
         store.setGrid(g2);
         DEV.state.money = [];
         U.summary = null;
