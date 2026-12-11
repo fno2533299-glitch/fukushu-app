@@ -1194,6 +1194,30 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gpdelta .cap { stroke: #d08a00; stroke-dasharray: 4 3; }
 .gpdelta .capt { fill: #d08a00; }
 .gpdelta .pt { fill: #e0533d; stroke: var(--fg, #222); }
+/* 1.41.2 線の矢印の図・受電端円線図 */
+.gacarrow { display: block; width: 100%; max-width: 380px; height: auto; margin: 4px 0; }
+.gacarrow text { font-size: 10px; fill: var(--fg, #222); }
+.gacarrow .nm, .gacarrow .ct, .gacarrow .qt { fill: var(--muted, #888); font-size: 9.5px; }
+.gacarrow .vt { font-size: 10.5px; font-weight: 700; }
+.gacarrow .ln { stroke: var(--line, #ccc); stroke-width: 3; }
+.gacarrow .pa { stroke: var(--primary); stroke-width: 6; }
+.gacarrow .ph { fill: var(--primary); }
+.gacarrow .pt { font-weight: 700; fill: var(--primary); }
+.gacarrow .qa { stroke: #b0672c; stroke-width: 1.6; }
+.gacarrow .qh { fill: #b0672c; }
+.gacarrow .vend { stroke: var(--fg, #222); stroke-width: 1; }
+.gacarrow .vend.ok { fill: var(--ok-bg); } .gacarrow .vend.caut { fill: #f7e3a6; } .gacarrow .vend.ng { fill: var(--ng-bg); stroke: var(--ng); stroke-width: 2; }
+.gcircle { display: block; width: 100%; max-width: 360px; height: auto; margin: 4px 0; }
+.gcircle.mini { max-width: 150px; }
+.gcircle text { font-size: 8.5px; fill: var(--muted, #888); }
+.gcircle .fr { fill: none; stroke: var(--line, #ccc); }
+.gcircle .ax { stroke: var(--muted, #888); stroke-width: 0.7; }
+.gcircle .cc { fill: none; stroke-width: 1.4; }
+.gcircle .cc.c0 { stroke: #c8372d; stroke-dasharray: 4 3; } .gcircle .cc.c1 { stroke: var(--primary); } .gcircle .cc.c2 { stroke: #1e8a4c; stroke-dasharray: 1.5 2.5; }
+.gcircle .pnow { fill: #e0533d; stroke: var(--fg, #222); stroke-width: 0.8; }
+.gcircle .pday { fill: #f0b429; stroke: var(--fg, #222); stroke-width: 0.6; }
+.gcircle .pnight { fill: #5b6ee1; stroke: var(--fg, #222); stroke-width: 0.6; }
+.gvfix { color: var(--muted); }
 .gloopnote { border-left: 3px solid var(--primary); padding-left: 6px; }
 .gconv { border-left: 3px solid var(--gwarn); padding-left: 6px; }
 /* 1.8.0 ミッション：一覧のタブ・行・答え合わせのカード（地図に重ねる半透明のカード） */

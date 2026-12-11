@@ -839,6 +839,9 @@ export function statusChips(g) {
   }
   if ((g.debt || 0) > 0) out.push({ kind: 'debt', name: '借入れ返済中', left: `残り ${yenText(g.debt)}`, cls: 'c-ev' });
   else if (g.loanUntil > t) out.push({ kind: 'debt', name: '借入れ返済中', left: leftText(g.loanUntil - t), cls: 'c-ev' });
+  // 1.41.2 電圧の決まりの猶予（本番に入れた時からゲームの 30 日）
+  const acGrace = Gm.acGraceLeft(g, t);
+  if (acGrace > 0) out.push({ kind: 'acGrace', name: '電圧の決まりの猶予', left: `あと ${Math.ceil(acGrace / 24)} 日`, cls: 'c-ev' });
   const asks = (g.mach?.asks || []).filter((a) => a.until > t);
   if (asks.length) {
     const until = Math.min(...asks.map((a) => a.until));

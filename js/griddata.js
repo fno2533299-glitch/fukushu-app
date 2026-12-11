@@ -285,9 +285,11 @@ export const SUB_TAPS = [0.95, 0.975, 1.0, 1.025, 1.05, 1.075, 1.1]; // 変電�
 export const SUB_TAP_DOWN_H = 3; // 無電圧タップ切換時の停止時間（時間）
 export const AC_NET_CUT_H = 2; // 1.41.1 送電の網の電圧崩壊：網の需要を止める時間（発電機は止めない）
 export const AC_VCUT_HOLD_H = 3; // 1.41.1 0.90 pu 未満で止めた負荷を止めたままにする時間
+export const AC_GRACE_H = 30 * 24; // 1.41.2 本番に入れた時の猶予：ゲームの 30 日（影響は効かせず、お知らせだけ）
+export const acGraceLeft = (G, t = G?.t || 0) => (G?.acRules && G.acGraceUntil > t ? G.acGraceUntil - t : 0); // 猶予の残り（時間）
 export const AC_VCUT_RESTORE_V = 0.92; // 1.41.1 止めた負荷を戻すとき、戻しても この電圧以上と見込める分だけ戻す
-export const SYNC_COND_SIZES = [10, 20, 50]; // 同期調相機の容量（Mvar）
-export const SYNC_COND_COST_K = { 10: 0.4, 20: 0.6, 50: 1.0 }; // subCost(mva) * k
+export const SYNC_COND_SIZES = [2, 5, 10, 20, 50]; // 同期調相機の容量（Mvar）。1.41.2 大正〜戦前の小さな変電所向けに 2・5 を足した。変圧器容量を超える大きさは選べない
+export const SYNC_COND_COST_K = 2; // 1.41.2 1 Mvar あたり subCost(mva) ÷ mva × 2（回る機械なのでコンデンサ・リアクトルの 2 倍。ゲームの値）
 export const SYNC_COND_LOSS_RATE = 0.015; // 損失＝容量の 1.5%（kW。定着で最大 20% 減）
 export const SYNC_COND_LEAD_K = 0.5; // 進み側の無効電力上限＝容量 × 0.5
 export const HYDRO_COND_Q_K = 0.5; // 水力の調相運転の無効電力＝定格 × 0.5
@@ -782,6 +784,7 @@ export function newGrid(seed = 1, nowMs = 0, { terrain = 'standard', start = nul
     runChg: {}, failLog: [], // 1.24.0 運転パネルの変更後結果・故障の損の目安用ログ
     haulNotice: true, // 1.10.1 新しく始める系統には移行の報告書を出さない
     eraKNotice: true, // 1.10.2 新しく始める系統には移行の報告書を出さない
+    acRules: true, // 1.41.2 電圧の決まり（新しく始める系統は猶予なし）
   };
   if (G.era >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
   return G;
@@ -797,6 +800,11 @@ export function upgrade(G, lc = null) {
     G.v = 2;
   }
   if (G.mode !== 'free') G.mode = 'history'; // 1.8.0：mode のない古い保存データは史実モード
+  // 1.41.2 電圧の決まりを本番にも入れる。1.41.1 までの保存（acRules なし）は、開いた時からゲームの 30 日は影響を効かせない（猶予）
+  if (G.acRules === undefined) {
+    G.acRules = true;
+    G.acGraceUntil = (G.t || 0) + AC_GRACE_H;
+  }
   if (G.debt == null) G.debt = 0; // 1.10.2 借入れの残り
   // 1.16.0 社債の残り（古い保存データは空にする）
   if (!G.bond || typeof G.bond !== 'object') G.bond = { items: [], left: 0 };
