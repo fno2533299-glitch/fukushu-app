@@ -187,7 +187,7 @@ export function listPanel(g, lc) {
     <span class="gschip">合計 <b>${kw(totAppKw)}</b></span>
     <span class="gschip ok">すぐ受けられる <b>${quickItems.length}件・${kw(quickKw)}</b></span>
   </div>
-  <p class="gssub">枠は時代の ${capBase}件＋定着 ${Gm.APP_CAP_STEP} 問ごとに 1 件（最大 +${Gm.APP_CAP_BONUS_MAX}）。保留に罰はありません（枠がいっぱいのときは、古い保留から取り下げられます）</p>`;
+  <p class="gssub">枠は時代の ${capBase}件＋定着 ${Gm.APP_CAP_STEP} 問ごとに 1 件（最大 +${Gm.APP_CAP_BONUS_MAX}）。保留しても不利にはなりません（枠がいっぱいのときは、古い保留から取り下げられます）</p>`;
 
   const appCardHtml = ({ a, as }) => {
     const p = as.p;

@@ -721,7 +721,7 @@ export const TUTORIAL = [
   { id: 'line5', target: '[data-bcard]', text: '距離・危険・損失を見て「建設する」。直流は遠くへ送るほど損失が大きくなります。', on: 'built:line' },
   { id: 'line6', target: '[data-line]', text: '線の工事が始まりました（点線）。時間をとばします。', next: 'とばす（開通まで）', after: 'skipWork' },
   { id: 'app1', target: '[data-dockp="list"]', before: 'spawnApp', text: '京橋・銀座から接続の申し込みが届きました。「一覧」を押します。', on: 'panel:list' },
-  { id: 'app2', target: '[data-accept]', text: '受けたときの見込み（供給の余裕・線の使用率）を見て「受ける」。保留しても罰はありません。', on: 'app:accept' },
+  { id: 'app2', target: '[data-accept]', text: '受けたときの見込み（供給の余裕・線の使用率）を見て「受ける」。保留しても不利にはなりません。', on: 'app:accept' },
   { id: 'flow', target: '[data-line]', before: 'toEvening', text: '京橋・銀座にも電気が届きました。黄色い点線は電気の流れる向きで、線が混むほど速く流れます。', next: true },
   { id: 'inc1', target: '[data-dockp="list"]', before: 'raiseInc', need: 'incident', text: '事故が起きました（赤い印）。「一覧」を押します。', on: 'panel:list' },
   { id: 'inc2', target: '[data-inc]', need: 'incident', text: '「対処を選ぶ」を押します。', on: 'inc:open' },

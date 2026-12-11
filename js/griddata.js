@@ -283,6 +283,9 @@ export function subRelayInfo(s, t = Infinity) {
 export const GEN_VSETS = [1.0, 1.025, 1.05]; // 発電所の送り出し電圧（pu）
 export const SUB_TAPS = [0.95, 0.975, 1.0, 1.025, 1.05, 1.075, 1.1]; // 変電所タップ（2.5% 刻み）
 export const SUB_TAP_DOWN_H = 3; // 無電圧タップ切換時の停止時間（時間）
+export const AC_NET_CUT_H = 2; // 1.41.1 送電の網の電圧崩壊：網の需要を止める時間（発電機は止めない）
+export const AC_VCUT_HOLD_H = 3; // 1.41.1 0.90 pu 未満で止めた負荷を止めたままにする時間
+export const AC_VCUT_RESTORE_V = 0.92; // 1.41.1 止めた負荷を戻すとき、戻しても この電圧以上と見込める分だけ戻す
 export const SYNC_COND_SIZES = [10, 20, 50]; // 同期調相機の容量（Mvar）
 export const SYNC_COND_COST_K = { 10: 0.4, 20: 0.6, 50: 1.0 }; // subCost(mva) * k
 export const SYNC_COND_LOSS_RATE = 0.015; // 損失＝容量の 1.5%（kW。定着で最大 20% 減）
@@ -290,18 +293,22 @@ export const SYNC_COND_LEAD_K = 0.5; // 進み側の無効電力上限＝容量 
 export const HYDRO_COND_Q_K = 0.5; // 水力の調相運転の無効電力＝定格 × 0.5
 export const HYDRO_COND_LOSS_RATE = 0.01; // 水力の調相運転の損失＝定格の 1%
 export const isHydroType = (type) => type === 'ror' || type === 'pond' || type === 'dam' || type === 'pumped';
-export const SHUNT_STEPS = [1, 2, 3]; // 変圧器容量の 10・20・30%
-export const SHUNT_MODES = { always: '常に', day: '昼だけ（8〜20時）', night: '夜だけ（20〜8時）' };
+// 1.41.1 電力用コンデンサ・分路リアクトルの大きさは Mvar で選ぶ（変圧器容量を超える大きさは選べない。1 Mvar あたりの値段は subCost(mva) ÷ mva）
+export const SHUNT_SIZES = [5, 10, 20, 50, 100];
+// 付いている大きさ（Mvar）。1.41.0 の保存（デモ）の step は mvar = 変圧器容量 × 0.1 × step に読み替える
+export const shuntMvar = (s, it) => (!it ? 0 : it.mvar != null ? it.mvar : (s?.mva || 0) * 0.1 * (it.step || 0));
+// 1.41.1 夜だけ＝22〜6 時（20〜22 時の電灯の山には入れない）、昼だけ＝6〜22 時
+export const SHUNT_MODES = { always: '常に', day: '昼だけ（6〜22時）', night: '夜だけ（22〜6時）' };
 export function shuntActiveAt(mode, t) {
   const h = ((t % 24) + 24) % 24;
-  if (mode === 'day') return h >= 8 && h < 20;
-  if (mode === 'night') return h < 8 || h >= 20;
+  if (mode === 'day') return h >= 6 && h < 22;
+  if (mode === 'night') return h < 6 || h >= 22;
   return mode === 'always';
 }
 export const SUB_VAR_OPTS = {
   sync: { name: '同期調相機', short: '同期調相機', era: 3, gates: ['var'], perf: 'var', sizes: SYNC_COND_SIZES, lossRate: SYNC_COND_LOSS_RATE, leadK: SYNC_COND_LEAD_K },
-  cap: { name: '電力用コンデンサ', short: '電力用コンデンサ', era: 5, gates: ['var'], perf: 'var', steps: SHUNT_STEPS, costPerStep: 0.1 },
-  re: { name: '分路リアクトル', short: '分路リアクトル', era: 5, tech: 'ac275', gates: ['var'], perf: 'var', steps: SHUNT_STEPS, costPerStep: 0.1 },
+  cap: { name: '電力用コンデンサ', short: '電力用コンデンサ', era: 5, gates: ['var'], perf: 'var', sizes: SHUNT_SIZES },
+  re: { name: '分路リアクトル', short: '分路リアクトル', era: 5, tech: 'ac275', gates: ['var'], perf: 'var', sizes: SHUNT_SIZES },
 };
 // 1.10.4 電鉄用の変換所（交流を直流 600 V に変える。町に 2 台まで。変圧器が必要。値はゲームの値）
 export const CONV_SIZES = [300, 1000, 3000]; // kW

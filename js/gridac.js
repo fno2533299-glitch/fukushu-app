@@ -27,7 +27,7 @@ export function acLinePu(e, hz, n, t = Infinity) {
   };
 }
 
-// 密な行列の LU 分解（並べ替えなし。B′・B″ は対角が強いので足りる）と解き方
+// LU 分解（並べ替えなし。B′・B″ は対角が強いので足りる）。1.41.1 分解したあと 0 でない所だけを覚えて、解くときは疎に（木の網はほとんど 0）
 function luDense(A) {
   const m = A.length;
   for (let k = 0; k < m; k++) {
@@ -39,29 +39,36 @@ function luDense(A) {
       for (let j = k + 1; j < m; j++) Ai[j] -= f * Ak[j];
     }
   }
-  return A;
+  const lIdx = [], lVal = [], uIdx = [], uVal = [], d = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    const Ai = A[i], li = [], lv = [], ui = [], uv = [];
+    for (let j = 0; j < i; j++) if (Ai[j]) (li.push(j), lv.push(Ai[j]));
+    for (let j = i + 1; j < m; j++) if (Ai[j]) (ui.push(j), uv.push(Ai[j]));
+    lIdx.push(Int32Array.from(li)), lVal.push(Float64Array.from(lv)), uIdx.push(Int32Array.from(ui)), uVal.push(Float64Array.from(uv));
+    d[i] = Ai[i];
+  }
+  return { m, lIdx, lVal, uIdx, uVal, d };
 }
-function luSolve(A, y) {
-  const m = A.length;
-  for (let i = 0; i < m; i++) { const Ai = A[i]; let s = y[i]; for (let j = 0; j < i; j++) s -= Ai[j] * y[j]; y[i] = s; }
-  for (let i = m - 1; i >= 0; i--) { const Ai = A[i]; let s = y[i]; for (let j = i + 1; j < m; j++) s -= Ai[j] * y[j]; y[i] = s / Ai[i]; }
+function luSolve(F, y) {
+  const { m, lIdx, lVal, uIdx, uVal, d } = F;
+  for (let i = 0; i < m; i++) { const ix = lIdx[i], vl = lVal[i]; let s = y[i]; for (let j = 0; j < ix.length; j++) s -= vl[j] * y[ix[j]]; y[i] = s; }
+  for (let i = m - 1; i >= 0; i--) { const ix = uIdx[i], vl = uVal[i]; let s = y[i]; for (let j = 0; j < ix.length; j++) s -= vl[j] * y[ix[j]]; y[i] = s / d[i]; }
   return y;
 }
 
-// 網の形 → アドミタンス行列（疎な隣の一覧）。網の形・周波数・分路リアクトルで決まる。B′・B″ の分解はそれぞれ 16 件まで覚える
+// 網の形 → アドミタンス行列（疎な隣の一覧）。網の形・周波数・分路リアクトル・タップ・調相設備で決まる（16 件まで覚える）
+// 1.41.1 B′・B″ の分解は Y に付けて覚える（長い鍵の文字列を毎回くらべない）。B″ は PV の組み合わせごとに 64 件まで
 const Y_CACHE = new Map();
-const B1_CACHE = new Map();
-const B2_CACHE = new Map();
-const remember = (C, k, v) => {
-  if (C.size >= 16) C.delete(C.keys().next().value);
+const remember = (C, k, v, max = 16) => {
+  if (C.size >= max) C.delete(C.keys().next().value);
   C.set(k, v);
   return v;
 };
-export const acCacheStat = () => ({ y: Y_CACHE.size, b1: B1_CACHE.size, b2: B2_CACHE.size });
+const B2_MAX = 64;
+const WARM = new WeakMap(); // 1.41.1 決まりの系統：網の形（Y）→ slack → 前の 1 時間の解
+export const acCacheStat = () => ({ y: Y_CACHE.size, b1: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b1.size, 0), b2: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b2.size, 0) });
 export function acClearCache() {
   Y_CACHE.clear();
-  B1_CACHE.clear();
-  B2_CACHE.clear();
 }
 
 // 線の一覧（{ id, a, b, r, x, bsh, ta?, tb? }。a・b は節点の名前）から Y を作る。vs：節点の名前の一覧（先に並べる順）
@@ -105,23 +112,26 @@ function buildY(vs, lines, nodeShunts = null) {
     nbG.push(Float64Array.from(ks, (k) => (k === i ? Gd[i] : off[i].get(k).g)));
     nbB.push(Float64Array.from(ks, (k) => (k === i ? Bd[i] : off[i].get(k).b)));
   }
-  return { ix, ids, N, Bd, Bpd, off, L, nbIdx, nbG, nbB };
+  return { ix, ids, N, Bd, Bpd, off, L, nbIdx, nbG, nbB, b1: new Map(), b2: new Map() };
 }
 
 // 高速分離法の本体。buses：[{ p, q（注入。発電が正・pu）, vSet?, gen: { qmax（pu）, qmin?（pu）, qLoad（pu）, vSet? } | null }]、slack：節点の番号
-// Y：buildY の結果、keyY：B″ の鍵、keyB1：B′ の鍵
-function fdSolve(Y, keyY, keyB1, buses, slack) {
+// Y：buildY の結果（B′・B″ の分解もここに覚える）
+// warm：1.41.1 前の 1 時間の解（{ V, th, clamped }。同じ網の形・同じ slack のとき）。そこから解き始め、上限に当たっていた発電機は PQ から始める（決まりの系統だけ）
+function fdSolve(Y, buses, slack, warm = null) {
   const { N, nbIdx, nbG, nbB } = Y;
   const th = new Float64Array(N), V = new Float64Array(N).fill(1);
   const Psp = new Float64Array(N), Qsp = new Float64Array(N), vSet = new Float64Array(N).fill(1);
   const isPV = new Uint8Array(N), qmax = new Float64Array(N), qmin = new Float64Array(N), qLoad = new Float64Array(N);
   const clamped = new Int8Array(N), flips = new Uint8Array(N);
+  const w = warm && warm.V.length === N ? warm : null;
   for (let i = 0; i < N; i++) {
     const b = buses[i];
     Psp[i] = b.p;
     Qsp[i] = b.q;
     const vs = b.gen?.vSet ?? b.vSet ?? 1;
     vSet[i] = vs;
+    if (w) (V[i] = w.V[i]), (th[i] = w.th[i]);
     if (i === slack) V[i] = vs;
     else if (b.gen) {
       isPV[i] = 1;
@@ -129,12 +139,17 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
       qmax[i] = b.gen.qmax;
       qmin[i] = b.gen.qmin ?? -b.gen.qmax;
       qLoad[i] = b.gen.qLoad;
+      if (w?.clamped[i]) {
+        isPV[i] = 0;
+        clamped[i] = w.clamped[i];
+        Qsp[i] = (clamped[i] > 0 ? qmax[i] : qmin[i]) - qLoad[i];
+        V[i] = w.V[i];
+      }
     }
   }
   const nonSlack = [];
   for (let i = 0; i < N; i++) if (i !== slack) nonSlack.push(i);
-  const k1 = `${keyB1}#${slack}`;
-  let B1 = B1_CACHE.get(k1);
+  let B1 = Y.b1.get(slack);
   if (!B1) {
     const pos = new Map(nonSlack.map((i, j) => [i, j]));
     const A = nonSlack.map(() => new Float64Array(nonSlack.length));
@@ -142,7 +157,7 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
       A[j][j] = Y.Bpd[i];
       for (const [k, o] of Y.off[i]) if (pos.has(k)) A[j][pos.get(k)] = o.bp;
     });
-    B1 = remember(B1_CACHE, k1, luDense(A));
+    B1 = remember(Y.b1, slack, luDense(A));
   }
   let pq = null, B2 = null, pvKey = null;
   const P = new Float64Array(N), Q = new Float64Array(N);
@@ -201,8 +216,8 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
     if (k2 !== pvKey) {
       pvKey = k2;
       pq = nonSlack.filter((i) => !isPV[i]);
-      const kb = `${keyY}#${slack}#${k2}`;
-      B2 = B2_CACHE.get(kb);
+      const kb = `${slack}#${k2}`;
+      B2 = Y.b2.get(kb);
       if (!B2) {
         const pos = new Map(pq.map((i, j) => [i, j]));
         const A = pq.map(() => new Float64Array(pq.length));
@@ -210,7 +225,7 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
           A[j][j] = -Y.Bd[i];
           for (const [k, o] of Y.off[i]) if (pos.has(k)) A[j][pos.get(k)] = -o.b;
         });
-        B2 = remember(B2_CACHE, kb, luDense(A));
+        B2 = remember(Y.b2, kb, luDense(A), B2_MAX);
       }
     }
     mis = 0;
@@ -248,7 +263,7 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
     if (V[i] < V[lowIdx]) lowIdx = i;
     if (V[i] > V[highIdx]) highIdx = i;
   }
-  return { it, mis, V, th, P, Q, qHit, collapse, why, lowIdx, highIdx };
+  return { it, mis, V, th, P, Q, qHit, collapse, why, lowIdx, highIdx, clamped };
 }
 
 // 線の両端の電力（pu）：pa・qa は a の側から線に入る向き、pb・qb は b の側へ出る向き（受け端に届く）
@@ -269,8 +284,6 @@ export function acSolveBuses(buses, lines, { slack = null } = {}) {
   const shunts = new Map();
   for (const b of buses) if (b.shunt) shunts.set(b.id, (shunts.get(b.id) || 0) + b.shunt / AC_SB);
   const Y = buildY(buses.map((b) => b.id), lines, shunts.size ? shunts : null);
-  const keyB1 = `rawB1:${buses.map((b) => b.id).join(',')}|${lines.map((l) => `${l.a}>${l.b}:${l.r}:${l.x}:${l.bsh}`).join('|')}`;
-  const keyY = `${keyB1}|t:${lines.map((l) => `${l.ta ?? 1},${l.tb ?? 1}`).join(',')}|s:${[...shunts].map(([k, v]) => `${k}=${v}`).join(',')}`;
   const bs = new Array(Y.N);
   for (const [v, i] of Y.ix) bs[i] = { p: 0, q: 0, vSet: 1, gen: null };
   for (const b of buses) {
@@ -285,7 +298,7 @@ export function acSolveBuses(buses, lines, { slack = null } = {}) {
     }
   }
   const s = Y.ix.get(slack ?? buses[0].id);
-  const r = fdSolve(Y, keyY, keyB1, bs, s);
+  const r = fdSolve(Y, bs, s);
   const V = new Map(), th = new Map();
   for (const [v, i] of Y.ix) (V.set(v, r.V[i]), th.set(v, r.th[i]));
   const lineRes = new Map();
@@ -428,7 +441,13 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
     bs[i].q = -qLoad; // PQ になったとき、ここに発電機・調相の上限／下限を足す
   }
   const s = Y.ix.get(slackV);
-  const r = fdSolve(Y, keyY, keyB1, bs, s);
+  // 1.41.1 毎刻み解く（o.warm）ときは、前の 1 時間の解から始める（反復と B″ の分解のやり直しを減らす）
+  const wm = o.warm ? WARM.get(Y) || (WARM.set(Y, new Map()), WARM.get(Y)) : null;
+  const r = fdSolve(Y, bs, s, wm ? wm.get(s) : null);
+  if (wm) {
+    if (r.collapse) wm.delete(s);
+    else wm.set(s, { V: r.V, th: r.th, clamped: r.clamped });
+  }
   const V = new Map(), th = new Map();
   for (const [v, i] of Y.ix) (V.set(v, r.V[i]), th.set(v, r.th[i]));
   const lineRes = new Map();
@@ -446,6 +465,31 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
     }
   }
   return { ok: !r.collapse, collapse: r.collapse, why: r.why, none: false, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, qGen, slack: slackV, hz: f0, lowNode: Y.ids[r.lowIdx], highNode: Y.ids[r.highIdx] };
+}
+
+// 1.41.1 網の無効電力の収支（測った事実。Mvar）：線の充電容量（1 pu で）・入っている分路リアクトル・電力用コンデンサ・同期調相機・発電機の無効電力の上限と下限
+// gens：flowsFor の gens（運転中だけ数える）。電圧崩壊の報告に出す（「◯◯を外すと直る」は書かない）
+export function acVarBalance(G, net, t, gens = [], o = {}) {
+  const f0 = net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+  let charge = 0;
+  for (const e of net.edges) charge += (acLinePu(e, f0, lineCircuits(e, t), t).bsh * AC_SB) / 1000;
+  const sv = subVarActive(G, net, t);
+  const live = (gens || []).filter((g) => g.on !== false);
+  const liveIds = new Set(live.map((g) => g.id));
+  let qmax = live.reduce((a, g) => a + (g.kw * AC_QMAX_K) / 1000, 0);
+  let qmin = live.reduce((a, g) => a + (g.kw * (G?.acRules ? AC_QMIN_K : AC_QMAX_K)) / 1000, 0);
+  const cond = G?.acRules ? hydroCondPlants(G, net, t, liveIds, o.pumping) : [];
+  for (const p of cond) (qmax += (p.kw * HYDRO_COND_Q_K) / 1000), (qmin += (p.kw * HYDRO_COND_Q_K) / 1000);
+  return {
+    charge,
+    re: sv.res.reduce((a, x) => a + x.mvar, 0),
+    cap: sv.caps.reduce((a, x) => a + x.mvar, 0),
+    sync: sv.syncs.reduce((a, x) => a + x.mvar, 0),
+    syncLead: sv.syncs.reduce((a, x) => a + x.mvar * SYNC_COND_LEAD_K, 0),
+    genQmax: qmax,
+    genQmin: qmin,
+    gens: live.length + cond.length,
+  };
 }
 
 // ---- 画面から：町の詳細・線の詳細を開いたとき、その網を 1 回解く（開いたままなら 1 時間ごと。lineCutCheck と同じ）----

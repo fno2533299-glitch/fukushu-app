@@ -7,7 +7,7 @@ import {
   BLUEPRINTS, buildPrice, CABLE_C, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
   dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isHydroType, isJapan, LINE_C, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
-  OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, SHUNT_MODES, SHUNT_STEPS, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
+  OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, SHUNT_MODES, SHUNT_SIZES, shuntMvar, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
   SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, YEAR_DAYS,
 } from './griddata.js';
 import {
@@ -708,7 +708,7 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
   }
   const cur = s.varDev?.[kind];
   if (cur && cur.readyAt > G.t) return { ok: false, why: `${O.name}は工事中` };
-  let mvar = 0, step = null, mode = null, base = 0;
+  let mvar = 0, mode = null, base = 0;
   if (kind === 'sync') {
     mvar = Number(spec.mvar);
     if (!SYNC_COND_SIZES.includes(mvar)) return { ok: false, why: '同期調相機の容量を選ぶ' };
@@ -716,17 +716,18 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
     const prevK = cur?.mvar ? (SYNC_COND_COST_K[cur.mvar] || 0) : 0;
     base = Math.max(50, Math.round(subCost(s.mva) * ((SYNC_COND_COST_K[mvar] || 0.4) - prevK)));
   } else {
-    step = Number(spec.step);
-    if (!SHUNT_STEPS.includes(step)) return { ok: false, why: '段（容量の割合）を選ぶ' };
+    // 1.41.1 大きさは Mvar（5・10・20・50・100）。変圧器容量を超える大きさは選べない。1 Mvar あたり subCost(mva) ÷ mva、足すときは差の分だけ
+    mvar = Number(spec.mvar);
+    if (!SHUNT_SIZES.includes(mvar)) return { ok: false, why: '大きさ（Mvar）を選ぶ' };
+    if (mvar > s.mva) return { ok: false, why: `変圧器（${s.mva} MVA）より大きい${O.name}は付けられない` };
     mode = spec.mode && spec.mode in SHUNT_MODES ? spec.mode : (cur?.mode || 'always');
-    if ((cur?.step || 0) >= step) return { ok: false, why: `${O.name}（${cur.step * 10}%）はもう付いている` };
-    const diffStep = step - (cur?.step || 0);
-    base = Math.max(50, Math.round(subCost(s.mva) * O.costPerStep * diffStep));
-    mvar = s.mva * 0.1 * step;
+    const curMvar = shuntMvar(s, cur);
+    if (curMvar >= mvar) return { ok: false, why: `${O.name}（${Math.round(curMvar * 10) / 10} Mvar）はもう付いている` };
+    base = Math.max(50, Math.round((subCost(s.mva) / s.mva) * (mvar - curMvar)));
   }
   const hours = buildHours(TR.build, lc, O.perf, G);
   const pr = buildPrice(base, O.era, lc, O.perf);
-  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, step, mode, readyAt: Math.max(s.readyAt, G.t + hours) };
+  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, mode, readyAt: Math.max(s.readyAt, G.t + hours) };
 }
 export function addSubVar(G, lc, subId, kind, spec = {}) {
   const q = quoteSubVar(G, lc, subId, kind, spec);
@@ -734,7 +735,7 @@ export function addSubVar(G, lc, subId, kind, spec = {}) {
   const s = q.sub, O = SUB_VAR_OPTS[kind];
   s.varDev = { ...(s.varDev || {}) };
   if (kind === 'sync') s.varDev.sync = { mvar: q.mvar, readyAt: q.readyAt };
-  else s.varDev[kind] = { step: q.step, mode: q.mode, readyAt: q.readyAt };
+  else s.varDev[kind] = { mvar: q.mvar, mode: q.mode, readyAt: q.readyAt };
   s.cost += q.base;
   const vBefore = G.acLast?.towns?.[s.town]?.v ?? null;
   const townName = nodeOf(G, s.town)?.name || s.town;

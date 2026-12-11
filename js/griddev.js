@@ -57,6 +57,13 @@ export function normalize(state, nowMs, { demo = false } = {}) {
   if (!state || !state.grid) return newDevState(nowMs, 'japan', null, { demo });
   const grid = Gm.upgrade(state.grid);
   if (demo) grid.acRules = true;
+  // 1.41.1 調相設備（コンデンサ・リアクトル）の段 step を Mvar に読み替える（mvar = 変圧器容量 × 0.1 × step）
+  for (const s of grid.subs || []) {
+    for (const k of ['cap', 're']) {
+      const it = s.varDev?.[k];
+      if (it && it.mvar == null && it.step != null) (it.mvar = (s.mva || 0) * 0.1 * it.step), delete it.step;
+    }
+  }
   return { v: 1, grid, opts: { ...defaultOpts(), ...(state.opts || {}) }, money: Array.isArray(state.money) ? state.money : [] };
 }
 
