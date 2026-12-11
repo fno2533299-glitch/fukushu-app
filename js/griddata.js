@@ -181,6 +181,8 @@ export const CABLE_L = 0.35;
 export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - (l.cableKm || 0)) + CABLE_L * (l.cableKm || 0);
 // 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
 export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
+// 1.40.0 交流潮流：架空線の対地静電容量 µF/km（ゲームの値。どの電圧も同じ）
+export const LINE_C = 0.009;
 export function cableLc(kv, capKw, hz = 50) {
   const c = CABLE_C[kv];
   if (!c || !(kv > 0) || !(capKw > 0) || !(hz > 0)) return Infinity;
