@@ -730,7 +730,7 @@ export function ucLockText(w) {
 }
 
 export function ucNormalizeRow(G, p, row, day = ucTargetDay(G)) {
-  const r = row.map((v) => (v ? 1 : 0));
+  const r = G?.acRules && p?.noStop ? Array(12).fill(1) : row.map((v) => (v ? 1 : 0));
   for (let pass = 0; pass < 12; pass++) {
     const locks = ucCellLocks(G, p, r, day);
     let changed = false;

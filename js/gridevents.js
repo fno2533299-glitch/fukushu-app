@@ -931,7 +931,8 @@ export function plantFailRate(G, p, t, lc, maint = G.maint) {
 }
 export function subFailRate(G, s, t, lc, util = 0, maint = G.maint) {
   const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
-  return 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (maint === 'defer' ? 2.5 : 1);
+  const ovK = G?.acRules && G.vOver?.[s.town] ? 3 : 1;
+  return 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * ovK * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (maint === 'defer' ? 2.5 : 1);
 }
 export function convFailBase(G, c, t, lc, util = 0, maint = G.maint) {
   const D = CONVS[c.type];

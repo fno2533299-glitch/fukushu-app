@@ -2,8 +2,8 @@
 // 1.41.0 G.acRules が true の系統（デモ）では、タップ・電力用コンデンサ・分路リアクトル・同期調相機・水力の調相運転・発電所送り出し電圧・進相限界を反映する
 // 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）.md、Code依頼_1.41.0_電圧の決まりと調相設備（デモでお試し）.md
 // 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（タップは低い kV の線の端に掛ける）
-import { CABLE_C, HYDRO_COND_Q_K, isHydroType, LINE_C, LINES, lineKv, optOn, shuntActiveAt, SYNC_COND_LEAD_K } from './griddata.js';
-import { lineCircuits, lineVEnd, lineXohm, plantReady, plantVNode, solve, townVNode } from './gridnet.js';
+import { CABLE_C, HYDRO_COND_Q_K, LINE_C, LINES, lineKv, optOn, SYNC_COND_LEAD_K } from './griddata.js';
+import { hydroCondPlants, lineCircuits, lineVEnd, lineXohm, plantVNode, solve, subVarActive, townVNode } from './gridnet.js';
 
 export const AC_SB = 100e3; // 基準容量 100 MVA（kW で）
 export const AC_TOL = 1e-6; // 収束：ミスマッチ ≤ 1e-6 pu（0.1 kW）
@@ -13,34 +13,6 @@ export const AC_V_HI = 2;
 export const AC_QMAX_K = 0.62; // 発電機の無効電力の上限＝定格 × 0.62（力率 0.85。ゲームの値）
 export const AC_QMIN_K = 0.3; // 1.41.0 発電機の進相側の限界＝−定格 × 0.3（ゲームの値）
 const PV_MAX_FLIPS = 4; // PV ↔ PQ 切り替えの往復上限（チャタリング防止）
-
-// 1.41.0 調相運転中の水力（揚水を含む）：G.acRules が true の網で、停止中かつ「調相運転」ON かつくみ上げ中でない水力
-export function hydroCondPlants(G, net, t, liveIds = null, pumpingIds = null) {
-  if (!G?.acRules || !net) return [];
-  return (net.plants || []).filter(
-    (p) => isHydroType(p.type) && p.condMode && plantReady(p, t) && !(liveIds ? liveIds.has(p.id) : p.on) && !(pumpingIds?.has(p.id)),
-  );
-}
-
-// 1.41.0 稼働中の変電所から、いま効いている調相設備（同期調相機・電力用コンデンサ・分路リアクトル）を集める
-export function subVarActive(G, net, t) {
-  const empty = { syncs: [], caps: [], res: [] };
-  if (!G?.acRules || !net) return empty;
-  const inNet = new Set(net.nodes || []);
-  const syncs = [], caps = [], res = [];
-  for (const s of G.subs || []) {
-    if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t || !s.varDev) continue;
-    const vd = s.varDev;
-    if (vd.sync && !(vd.sync.readyAt > t) && vd.sync.mvar > 0) syncs.push({ sub: s, town: s.town, mvar: vd.sync.mvar });
-    if (vd.cap && !(vd.cap.readyAt > t) && vd.cap.step > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
-      caps.push({ sub: s, town: s.town, step: vd.cap.step, mvar: s.mva * 0.1 * vd.cap.step });
-    }
-    if (vd.re && !(vd.re.readyAt > t) && vd.re.step > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
-      res.push({ sub: s, town: s.town, step: vd.re.step, mvar: s.mva * 0.1 * vd.re.step });
-    }
-  }
-  return { syncs, caps, res };
-}
 
 // 線 → π 形の r・x・対地 bsh（全体）。どれも pu（基準 100 MVA・線の kV）。n は動いている回線の数、hz は網の周波数
 export function acLinePu(e, hz, n, t = Infinity) {
@@ -491,8 +463,9 @@ function acOfResult(G, S, r) {
   if (!S.byNet.has(r)) S.byNet.set(r, r.inj ? acFlow(G, r.net, G.t, r.inj, r.genInj, { waste: r.plantWaste }) : null);
   return S.byNet.get(r);
 }
-// 町の電圧：{ v（pu）, kv（いちばん高い電圧の線の kV）, collapse } | null（交流の網につながっていない・解けない網）
+// 町の電圧：{ v（pu）, kv（いちばん高い電圧の線の kV）, collapse, why, pen? } | null（交流の網につながっていない・解けない網）
 export function acTownView(G, lc, id) {
+  if (G?.acRules && G.acLast && G.acLast.t === G.t - 1) return G.acLast.towns?.[id] || null;
   const S = viewOf(G, lc);
   const r = S.sol.results.find((x) => !x.net.dc && x.net.nodes.includes(id) && x.net.edges.length);
   if (!r) return null;
@@ -504,10 +477,14 @@ export function acTownView(G, lc, id) {
   if (!(kv > 0)) return null;
   return { collapse: ac.collapse, why: ac.why, v: ac.V.get(vnOk), kv, it: ac.it };
 }
-// 線の電圧と無効電力：{ ac（acFlow の結果）, l（その線の結果）, va, vb, ta, tb, kv } | null
+// 線の電圧と無効電力：{ ac（acFlow の結果）, f（その線の結果）, va, vb, ta, tb, kv } | null
 export function acLineView(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return null;
+  if (G?.acRules && G.acLast && G.acLast.t === G.t - 1) {
+    const e = G.acLast.lines?.[id];
+    return e ? { ac: G.acLast.nets?.[e.netKey] || { collapse: e.collapse, why: e.why }, collapse: e.collapse, why: e.why, f: e.f, va: e.va, vb: e.vb, ta: e.ta, tb: e.tb, kv: e.kv } : null;
+  }
   const S = viewOf(G, lc);
   const r = S.sol.results.find((x) => !x.net.dc && x.net.edges.includes(l));
   if (!r) return null;

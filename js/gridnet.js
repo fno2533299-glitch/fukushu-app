@@ -2,8 +2,8 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import {
-  convEff, convsAt, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, LINE_OPTS, lineCap, lineCapAt, LINES,
-  lineKv, lineLmh, LOADS, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, tanOf, TR,
+  convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
+  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -282,7 +282,37 @@ export function setRestrict(G, r) {
   }
   return { ok: true };
 }
-const loadTan = (ld) => tanOf(LOADS[ld.type].pfFixed && loadHasGoodPf(ld) ? LOADS[ld.type].pfFixed : LOADS[ld.type].pf);
+const loadTan = (ld, acRules = false) => {
+  const L = LOADS[ld.type];
+  const pf = L.pfFixed && loadHasGoodPf(ld) ? L.pfFixed : acRules ? (LOADS_PF_AC[ld.type] ?? L.pf) : L.pf;
+  return tanOf(pf);
+};
+// 1.41.0 調相運転中の水力（揚水を含む）：G.acRules が true の網で、停止中かつ「調相運転」ON かつくみ上げ中でない水力
+export function hydroCondPlants(G, net, t, liveIds = null, pumpingIds = null) {
+  if (!G?.acRules || !net) return [];
+  return (net.plants || []).filter(
+    (p) => isHydroType(p.type) && p.condMode && plantReady(p, t) && !(liveIds ? liveIds.has(p.id) : p.on) && !(pumpingIds?.has(p.id)),
+  );
+}
+// 1.41.0 稼働中の変電所から、いま効いている調相設備（同期調相機・電力用コンデンサ・分路リアクトル）を集める
+export function subVarActive(G, net, t) {
+  const empty = { syncs: [], caps: [], res: [] };
+  if (!G?.acRules || !net) return empty;
+  const inNet = new Set(net.nodes || []);
+  const syncs = [], caps = [], res = [];
+  for (const s of G.subs || []) {
+    if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t || !s.varDev) continue;
+    const vd = s.varDev;
+    if (vd.sync && !(vd.sync.readyAt > t) && vd.sync.mvar > 0) syncs.push({ sub: s, town: s.town, mvar: vd.sync.mvar });
+    if (vd.cap && !(vd.cap.readyAt > t) && vd.cap.step > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
+      caps.push({ sub: s, town: s.town, step: vd.cap.step, mvar: s.mva * 0.1 * vd.cap.step });
+    }
+    if (vd.re && !(vd.re.readyAt > t) && vd.re.step > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
+      res.push({ sub: s, town: s.town, step: vd.re.step, mvar: s.mva * 0.1 * vd.re.step });
+    }
+  }
+  return { syncs, caps, res };
+}
 // 町ごとの予測の需要（kW）
 export function townForecast(G, t) {
   const m = new Map();
@@ -747,7 +777,10 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     const cap = capNow(G, p, t, true, lc);
     let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false, rough = false;
     const row = ucPlan && (ucActiveDay || ucPreDay) ? ucPlan.rows[p.id] : null;
-    if (!(row && ucActiveDay) && isRough(p)) {
+    if (G.acRules && p.noStop) {
+      want = true;
+      keep = true;
+    } else if (!(row && ucActiveDay) && isRough(p)) {
       rough = true;
       const next0 = (dayNow + 1) * 24;
       const selToday = roughSetOf(dayNow).has(p.id);
@@ -917,7 +950,32 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
   const fcOut = o.fcOut || 0;
   const fcIn = o.fcIn || 0;
-  if (A <= 0 && F <= 0 && !(fcOut > 1e-6) && !(fcIn > 1e-6)) return res;
+  const calcVarLoss = (liveSet, pumpSet) => {
+    const map = new Map();
+    let sum = 0;
+    if (net.dc || !G.acRules) return { map, sum };
+    const kSync = SYNC_COND_LOSS_RATE * (1 - DISC_MAX * perfNow(G, lc, 'var'));
+    for (const sc of subVarActive(G, net, t).syncs) {
+      const kw = sc.mvar * 1000 * kSync;
+      if (kw > 0) {
+        const vn = townVNode(G, sc.town);
+        map.set(vn, (map.get(vn) || 0) + kw);
+        sum += kw;
+      }
+    }
+    for (const p of hydroCondPlants(G, net, t, liveSet, pumpSet)) {
+      const kw = p.kw * HYDRO_COND_LOSS_RATE;
+      if (kw > 0) {
+        const vn = plantVNode(G, p);
+        map.set(vn, (map.get(vn) || 0) + kw);
+        sum += kw;
+      }
+    }
+    return { map, sum };
+  };
+  const onlineIds0 = new Set(online.filter((p) => !o.trip?.has(p.id)).map((p) => p.id));
+  const vl0 = calcVarLoss(onlineIds0, null);
+  if (A <= 0 && F <= 0 && !(fcOut > 1e-6) && !(fcIn > 1e-6) && !(vl0.sum > 1e-6)) return res;
   if (blackout) {
     res.black = true;
     for (const n of towns) res.served.set(n, 0);
@@ -971,7 +1029,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
     return hvAt.get(vn) || [];
   };
-  const flowsFor = (out, served, pumpMap = null) => {
+  const flowsFor = (out, served, pumpMap = null, varMap = null) => {
     const inj = new Map();
     const add = (n, p, q) => {
       const v = inj.get(n) || { p: 0, q: 0 };
@@ -986,6 +1044,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
       const d = dem.get(n), r = served(n);
       add(tKey(n), d.a * r, d.q * r);
       Q += d.q * r;
+    }
+    if (varMap) {
+      for (const [vn, kw] of varMap) if (kw > 0) add(vn, kw, 0);
     }
     if (o.fcInj) {
       for (const [vn, p] of o.fcInj) if (Math.abs(p) > 1e-9) add(vn, p, 0);
@@ -1042,13 +1103,13 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
     return { flows, loss: lLoss + subLoss, lineLoss: lLoss, subLoss, subs, inj, gens };
   };
-  const F_eff = Math.max(0, F + (o.fcPlanDelta || 0) + (o.fcHelpOut || 0));
-  const A_eff = Math.max(0, A + fcOut - fcIn);
+  const F_eff = Math.max(0, F + (o.fcPlanDelta || 0) + (o.fcHelpOut || 0) + vl0.sum);
+  const A_eff = Math.max(0, A + fcOut - fcIn + vl0.sum);
   let plan = dispatch(units, F_eff);
   applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   const scale = F_eff > 0 ? A_eff / F_eff : 1;
   const all1 = () => 1;
-  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), res.drKw > 0 ? drK : all1).loss;
+  const est = flowsFor(new Map([...plan.out].map(([k, v]) => [k, v * scale])), res.drKw > 0 ? drK : all1, null, vl0.map).loss;
   plan = dispatch(units, F_eff + est / Math.max(scale * scale, 1e-9));
   const ed = applyEconDispatch(G, lc, t, net, units, plan, o.ctrlReach);
   if (ed) (res.lambda = ed.lambda), (res.ed = ed);
@@ -1066,7 +1127,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
   res.trippedInfo = units.filter((u) => o.trip?.has(u.p.id)).map((u) => ({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.kw, out: plan.out.get(u.p.id) || 0 }));
   const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
-  let R = A + fcOut - fcIn + est;
+  let R = A + fcOut - fcIn + vl0.sum + est;
   let dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
   const out = new Map(alive.map((u) => [u.p.id, plan.out.get(u.p.id)]));
   let ratio = 1;
@@ -1215,12 +1276,15 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
   }
   for (const n of towns) res.served.set(n, ratio);
-  const fin = flowsFor(out, (n) => res.served.get(n) * drK(n), res.pump);
+  const pumpIds = new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
+  const vlFin = calcVarLoss(new Set(alive.map((u) => u.p.id)), pumpIds);
+  const fin = flowsFor(out, (n) => res.served.get(n) * drK(n), res.pump, vlFin.map);
   res.flows = fin.flows;
   res.subs = fin.subs;
-  res.loss = fin.loss;
+  res.varLoss = vlFin.sum;
+  res.loss = fin.loss + vlFin.sum;
   res.lineLoss = fin.lineLoss;
-  res.subLoss = fin.subLoss;
+  res.subLoss = fin.subLoss + vlFin.sum;
   res.inj = fin.inj; // 1.40.0 交流潮流（町と線の詳細の電圧）に使う：節点の注入と、発電機ごとの分
   res.genInj = fin.gens;
   res.out = out;
@@ -1297,7 +1361,7 @@ export function solve(G, lc, t, o = {}) {
     const ag = Math.max(0, fg * noise);
     const at = Math.max(0, ft * noise);
     if (!(fg + ft > 0 || ag + at > 0)) continue;
-    const qg = (loadsByTown.get(n.id) || []).filter((ld) => ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld), 0) * (fg > 0 ? ag / fg : 0) * (1 - (f0.cut.get(n.id) || 0));
+    const qg = (loadsByTown.get(n.id) || []).filter((ld) => ld.type !== 'tram').reduce((s, ld) => s + loadKw(G, ld, t) * loadTan(ld, !!G.acRules), 0) * (fg > 0 ? ag / fg : 0) * (1 - (f0.cut.get(n.id) || 0));
     dem.set(n.id, { f: fg + ft, a: ag + at, q: qg, genA: ag, tramA: at });
     if (fg > 0 || ag > 0) demGen.set(n.id, { f: fg, a: ag, q: qg });
     if (ft > 0 || at > 0) {
@@ -1386,9 +1450,13 @@ export function solve(G, lc, t, o = {}) {
     const k = dg ? 1 - (genServed.get(n) || 0) : 0;
     const fk = dg ? 1 - (dcShareAt(dcOf.get(n), t).get(n) || 0) : 0;
     const ti = tramInfo.get(n);
-    const acNeedA = (dg ? dg.a * k : 0) + (ti ? ti.acA : 0);
-    const acNeedF = (dg ? dg.f * fk : 0) + (ti ? ti.acF : 0);
-    if (acNeedA > 1e-9 || acNeedF > 1e-9) rest.set(n, { f: acNeedF, a: acNeedA, q: dg ? dg.q * k : 0, genRemA: dg ? dg.a * k : 0, tramAcA: ti ? ti.acA : 0 });
+    const vc = G.acRules && G.vCut?.[n]?.until > t ? Math.min(1, Math.max(0, G.vCut[n].ratio || 0)) : 0;
+    const keepK = 1 - vc;
+    const acNeedA = ((dg ? dg.a * k : 0) + (ti ? ti.acA : 0)) * keepK;
+    const acNeedF = ((dg ? dg.f * fk : 0) + (ti ? ti.acF : 0)) * keepK;
+    const tramQ = G.acRules && ti && ti.acA > 0 ? ti.acA * tanOf(LOADS_PF_AC.tram) : 0;
+    const qNeed = ((dg ? dg.q * k : 0) + tramQ) * keepK;
+    if (acNeedA > 1e-9 || acNeedF > 1e-9) rest.set(n, { f: acNeedF, a: acNeedA, q: qNeed, genRemA: (dg ? dg.a * k : 0) * keepK, tramAcA: (ti ? ti.acA : 0) * keepK, keepK });
   }
   const convs = new Map(); // 町 → 変換所の使用率
   const tramWhy = new Map(); // 町 → 電鉄が届いていない原因
@@ -1684,10 +1752,11 @@ export function solve(G, lc, t, o = {}) {
       }
       const ti = tramInfo.get(n);
       if (ti && ti.a > 0 && ti.ok > 0) {
-        const deliv = ti.ok * ratio;
+        const kk = rn.keepK ?? 1;
+        const deliv = ti.ok * kk * ratio;
         tramServed.set(n, deliv / ti.a);
         srcAdd(n, 'ac', deliv);
-        convLoss += ti.acA * ratio - deliv;
+        convLoss += ti.acA * kk * ratio - deliv;
         if (ti.cap > 0) convs.set(n, deliv / ti.cap);
       }
     }
@@ -1760,6 +1829,7 @@ function plantWhy(G, p, r, t) {
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
   if (out >= cap - 1e-6) return { k: 'water', cap };
   const min = Math.min(plantMin(p) * p.kw, cap);
+  if (G.acRules && p.noStop && out <= min + 1e-6) return { k: 'noStop' };
   if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep' };
   if (c?.rough && c.keep && !c.keepShort && out <= min + 1e-6) return { k: 'rough' };
   if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
@@ -1816,6 +1886,7 @@ function linkWhy(G, n, t, only = null) {
 // 届いていない町の原因（step の solve の結果から）。byNode：地点 → [網の結果]
 export function townWhy(G, sol, byNode, n, t) {
   if ((G.black[n] || 0) > t) return { k: 'black', h: G.black[n] - t };
+  if (G.acRules && G.vCut?.[n]?.until > t) return { k: 'vCut', v: G.vCut[n].ratio, branch: !!G.vCut[n].branch, h: G.vCut[n].until - t };
   const rs = byNode.get(n) || [];
   const ac = rs.find((r) => !r.net.dc), dc = rs.find((r) => r.net.dc);
   if (ac?.black) return { k: 'black', h: Math.max(0, (G.black[n] || t) - t) };
@@ -1912,6 +1983,7 @@ export function whyText(G, w) {
     case 'noConv': return `電鉄用の変換所がない（交流を${tramVolt(G)}に変える設備が要る）`;
     case 'convCap': return `電鉄用の変換所の容量が足りない（あと ${fmtKw(w.need)}）`;
     case 'tramDown': return `架線の事故で電鉄が止まっている（あと${hh(w.h)}）`;
+    case 'vCut': return w.branch ? `3.3 kV の枝の電圧崩壊で停電（あと${hh(w.h)}）` : `低い電圧で需要の ${Math.round((w.v || 0) * 100)}% が止まっている`;
     default: return '';
   }
 }
@@ -1937,6 +2009,7 @@ export function plantWhyText(G, p, w) {
     case 'noDemand': return 'つながった町に需要がない';
     case 'noLoad': return 'いまは需要がない時間';
     case 'min': return '最低出力で運転中（需要が少なく、余りは捨てている）';
+    case 'noStop': return '電圧のために止めない指定で運転中';
     case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';
     case 'reserve': return '予備力の目標のために、最低出力で運転中';
     case 'rough': return '指令所の手順：その日のピークに要る台数＋1台は、1日通して動かす（夜も止めない）';
