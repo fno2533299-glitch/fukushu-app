@@ -1,5 +1,5 @@
 // 1.40.0 交流潮流：網ごとに各節点の電圧の大きさ・位相と、線の有効・無効電力を高速分離法（XB 形）で解く
-// 1.41.0 G.acRules が true の系統（デモ）では、タップ・電力用コンデンサ・分路リアクトル・同期調相機・水力の調相運転・発電所送り出し電圧・進相限界を反映する
+// 1.41.0 G.acRules が true の系統（1.41.2 から本番も）では、タップ・電力用コンデンサ・分路リアクトル・同期調相機・水力の調相運転・発電所送り出し電圧・進相限界を反映する
 // 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）.md、Code依頼_1.41.0_電圧の決まりと調相設備（デモでお試し）.md
 // 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（タップは低い kV の線の端に掛ける）
 import { CABLE_C, HYDRO_COND_Q_K, LINE_C, LINES, lineKv, optOn, SYNC_COND_LEAD_K } from './griddata.js';
@@ -25,6 +25,25 @@ export function acLinePu(e, hz, n, t = Infinity) {
     x: Math.max(lineXohm(e, hz, m), 1e-9) / zb,
     bsh: 2 * Math.PI * hz * cUf * 1e-6 * m * zb,
   };
+}
+
+// 1.41.2 受電端円線図（送配電工学1 U06）：π 形の線（r・x・bsh は pu）から A = 1 + ZY/2、B = Z。
+// 受電端の電力 Pr + jQr（受電端へ届く向き。Q は遅れが正）は、Vs・Vr を決めると 中心 −(A*/B*)·Vr²・半径 Vs·Vr/|B| の円の上
+export function lineAbcd({ r, x, bsh }) {
+  // A = 1 + (r + jx)(j·bsh)/2 = 1 − x·bsh/2 + j·r·bsh/2
+  return { A: [1 - (x * bsh) / 2, (r * bsh) / 2], B: [r, x] };
+}
+export function recvCircle(pi, vs, vr) {
+  const { A, B } = lineAbcd(pi);
+  // A*/B* = conj(A)·B / |B|²
+  const b2 = B[0] * B[0] + B[1] * B[1];
+  const re = (A[0] * B[0] + A[1] * B[1]) / b2, im = (A[0] * B[1] - A[1] * B[0]) / b2;
+  return { cx: -re * vr * vr, cy: -im * vr * vr, R: (vs * vr) / Math.sqrt(b2) };
+}
+// 円の上で有効電力 P のときの Q（上側の交点。届かないときは null）
+export function recvCircleQ(c, p) {
+  const d = c.R * c.R - (p - c.cx) * (p - c.cx);
+  return d < 0 ? null : c.cy + Math.sqrt(d);
 }
 
 // LU 分解（並べ替えなし。B′・B″ は対角が強いので足りる）。1.41.1 分解したあと 0 でない所だけを覚えて、解くときは疎に（木の網はほとんど 0）
@@ -65,7 +84,10 @@ const remember = (C, k, v, max = 16) => {
   return v;
 };
 const B2_MAX = 64;
-const WARM = new WeakMap(); // 1.41.1 決まりの系統：網の形（Y）→ slack → 前の 1 時間の解
+// 1.41.1 決まりの系統：前の 1 時間の解。1.41.2 系統（G）ごと・網の形の鍵（keyY）と slack ごとに覚える
+// （Y の覚え直しや別の系統の解に左右されない＝同じ状態から同じ結果。保存はしない）
+const WARM = new WeakMap();
+const WARM_MAX = 32;
 export const acCacheStat = () => ({ y: Y_CACHE.size, b1: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b1.size, 0), b2: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b2.size, 0) });
 export function acClearCache() {
   Y_CACHE.clear();
@@ -442,7 +464,8 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
   }
   const s = Y.ix.get(slackV);
   // 1.41.1 毎刻み解く（o.warm）ときは、前の 1 時間の解から始める（反復と B″ の分解のやり直しを減らす）
-  const wm = o.warm ? WARM.get(Y) || (WARM.set(Y, new Map()), WARM.get(Y)) : null;
+  const wg = o.warm && G && typeof G === 'object' ? WARM.get(G) || (WARM.set(G, new Map()), WARM.get(G)) : null;
+  const wm = wg ? wg.get(keyY) || remember(wg, keyY, new Map(), WARM_MAX) : null;
   const r = fdSolve(Y, bs, s, wm ? wm.get(s) : null);
   if (wm) {
     if (r.collapse) wm.delete(s);

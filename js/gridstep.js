@@ -3,8 +3,8 @@
 
 import * as J from './gridjapan.js';
 import {
-  AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
+  AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -154,6 +154,21 @@ export function step(G, lc) {
       (G.acRepDay ||= {})[nk] = dayIdx;
       return true;
     };
+    // 1.41.2 猶予（本番に入れた時からゲームの 30 日）：影響（品質の低下・一部停止・崩壊の停電・故障 ×3）は効かせず、
+    // 影響が出るはずだった網ごとに 1 日 1 回「猶予が終わると起きること」を出す（その日いちばん重いもの。測った事実だけ）
+    const graceH = acGraceLeft(G, t);
+    const grace = graceH > 0;
+    const graceHit = new Map(); // nk → { sev, txt, units, r }
+    const graceNote = (nk, sev, txt, units) => {
+      const cur = graceHit.get(nk);
+      if (!cur || sev > cur.sev) graceHit.set(nk, { sev, txt, units });
+    };
+    const netNameOf = (r) => {
+      const bigTown = r.net.nodes.filter((n) => nodeOf(G, n)?.town).sort((a, b) => demA(b) - demA(a) || (a < b ? -1 : a > b ? 1 : 0))[0];
+      return bigTown ? `${nodeOf(G, bigTown).name}などの網` : 'この網';
+    };
+    const tName = (n) => nodeOf(G, n)?.name || n;
+    const UNITS_V = ['transmission-1-U07', 'power-system-U07', 'power-system-U08'];
     const zeroTownAc = (n) => {
       const sv = sol.src.get(n);
       if (sv) sv.ac = 0;
@@ -240,6 +255,8 @@ export function step(G, lc) {
           }
           const vaId = lineVEnd(G, e, 'a'), vbId = lineVEnd(G, e, 'b');
           acLast.lines[e.id] = { netKey: nk, collapse: false, why: null, kv: lineKv(e), va: ac.V.get(vaId), vb: ac.V.get(vbId), ta: ac.th.get(vaId), tb: ac.th.get(vbId), f: al || null };
+          // 1.41.2 受電端円線図の昼・夜の点（acDayV と同じ形。両端の有効・無効電力 kW・kvar）
+          if (al) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
         }
         const deltaLoss = newEdgeLoss - oldEdgeLoss;
         r.lineLoss = Math.max(0, (r.lineLoss ?? r.loss) + deltaLoss);
@@ -247,7 +264,20 @@ export function step(G, lc) {
         const slackGens = (r.genInj || []).filter((g) => g.on !== false && g.v === ac.slack).sort((a, b) => b.kw - a.kw || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
         if (slackGens.length) {
           const sid = slackGens[0].id;
-          r.out.set(sid, Math.max(0, (r.out.get(sid) || 0) + deltaLoss));
+          // 1.41.2 損失が減った分は slack の発電機が下げる。ただし最低出力より下げられない分は捨てた分に数える（原子力 95% など）
+          const sp = r.net.plants.find((x) => x.id === sid);
+          const cur = r.out.get(sid) || 0;
+          const mn = sp ? plantMin(sp) * sp.kw : 0;
+          const nv = cur + deltaLoss;
+          if (deltaLoss < 0 && nv < mn - 1e-9) {
+            const keep = Math.max(cur, 0) >= mn ? mn : Math.max(cur, 0);
+            const extra = Math.max(0, keep - Math.max(0, nv));
+            r.out.set(sid, keep);
+            if (extra > 0) {
+              r.waste = (r.waste || 0) + extra;
+              (r.plantWaste ||= new Map()).set(sid, (r.plantWaste.get(sid) || 0) + extra);
+            }
+          } else r.out.set(sid, Math.max(0, nv));
         }
         for (const n of r.net.nodes) {
           if (!nodeOf(G, n)?.town) continue;
@@ -269,19 +299,31 @@ export function step(G, lc) {
             const cr = Math.min(1, (0.90 - v) / 0.10);
             cutRatio = 1 - (1 - c0) * (1 - cr);
             if (!noDem) {
-              quality.set(n, 0.95);
-              anyBad = true;
-              if (!nextVCut[n]?.branch && !nextVCut[n]?.net) nextVCut[n] = { until: t + 1 + AC_VCUT_HOLD_H, ratio: Math.max(cutRatio, nextVCut[n]?.ratio || 0) };
               vRed++;
+              if (grace) graceNote(nk, 2, `${tName(n)}の電圧 ${v.toFixed(3)} pu（0.90 未満）で、需要の ${Math.round(cutRatio * 100)}% が ${AC_VCUT_HOLD_H} 時間止まる`, UNITS_V);
+              else {
+                quality.set(n, 0.95);
+                anyBad = true;
+                if (!nextVCut[n]?.branch && !nextVCut[n]?.net) nextVCut[n] = { until: t + 1 + AC_VCUT_HOLD_H, ratio: Math.max(cutRatio, nextVCut[n]?.ratio || 0) };
+              }
             }
           } else {
             if (v > 1.10) {
               pen = 'high';
-              nextVOver[n] = true;
-              if (!noDem) (quality.set(n, 0.95), (anyBad = true), vRed++);
+              // 1.41.2 需要 0 の町も 1.10 超は赤に数える（変電所の故障 ×3 は効くので）
+              vRed++;
+              if (grace) graceNote(nk, 1, `${tName(n)}の電圧 ${v.toFixed(3)} pu（1.10 超）で、変電所の故障が 3 倍起きやすくなる${noDem ? '' : '・品質の低下（料金 ×0.95）'}`, UNITS_V);
+              else {
+                nextVOver[n] = true;
+                if (!noDem) (quality.set(n, 0.95), (anyBad = true));
+              }
             } else if (v < 0.95 || v > 1.05) {
               pen = 'warn';
-              if (!noDem) (quality.set(n, 0.95), (anyBad = true), vWarn++);
+              if (!noDem) {
+                vWarn++;
+                if (grace) graceNote(nk, 0, `${tName(n)}の電圧 ${v.toFixed(3)} pu（0.95〜1.05 の外）で、品質の低下（料金 ×0.95）`, UNITS_V);
+                else (quality.set(n, 0.95), (anyBad = true));
+              }
             }
             // 1.41.1 止めた負荷を戻すとき（3 時間の最後の 1 時間）：戻しても 0.92 pu 以上と見込める分だけ戻す
             // 見込み：止めていない分 (1 − c0) で 1 − V 下がった → 下がり方は負荷に比例（ゲームの値）。全部止めていたら半分戻す
@@ -306,11 +348,15 @@ export function step(G, lc) {
             const kv = townKv(n);
             if (!(kv > 0)) continue;
             const noDem = !(demA(n) > 1e-9);
-            nextVOver[n] = true;
-            if (!noDem) (quality.set(n, 0.95), (anyBad = true), vRed++);
+            vRed++; // 1.41.2 需要 0 の町も赤（変電所の故障 ×3 は効く）
+            if (!grace) {
+              nextVOver[n] = true;
+              if (!noDem) (quality.set(n, 0.95), (anyBad = true));
+            }
             acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}) };
           }
-          if (canAcReport(nk)) {
+          if (grace) graceNote(nk, 4, '異常な過電圧（軽い負荷の長い線の充電電流で、網の電圧が保てなかった）で、網全体の品質の低下（料金 ×0.95）と変電所の故障が 3 倍起きやすくなる', ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05']);
+          else if (canAcReport(nk)) {
             addReport(G, {
               title: '異常な過電圧',
               what: `異常な過電圧：軽い負荷の長い線の充電電流により、網の電圧が保てなくなった。${subVarActive(G, r.net, t).caps.length ? 'この網では電力用コンデンサも入っている。' : ''}網全体の品質が低下し、変電所の故障が起きやすくなっている。`,
@@ -323,12 +369,14 @@ export function step(G, lc) {
           const br = branch33Towns(r, ac);
           if (br) {
             for (const n of br) {
-              nextVCut[n] = { until: t + 2, ratio: 1, branch: true };
-              r.served.set(n, 0);
-              zeroTownAc(n);
+              if (!grace) {
+                nextVCut[n] = { until: t + 2, ratio: 1, branch: true };
+                r.served.set(n, 0);
+                zeroTownAc(n);
+              }
               vRed++;
               const kv = townKv(n);
-              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', branch: true };
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', branch: true, ...(grace ? { grace: true } : {}) };
             }
             for (const n of r.net.nodes) {
               if (!nodeOf(G, n)?.town || br.includes(n)) continue;
@@ -337,7 +385,10 @@ export function step(G, lc) {
               const v = ac.V.get(townVNode(G, n));
               acLast.towns[n] = { v, kv, collapse: false, why: null, it: ac.it, pen: v != null && (v < 0.95 || v > 1.05) ? 'warn' : 'ok' };
             }
-            if (canAcReport(nk)) {
+            if (grace) {
+              const nm = nodeOf(G, nodeIdOf(ac.lowNode))?.name || ac.lowNode;
+              graceNote(nk, 3, `${nm}の 3.3 kV の枝で電圧崩壊（電圧が保てなかった）が起き、この枝の町（${br.map(tName).join('・')}）が 2 時間停電する`, ['transmission-1-U07', 'power-system-U09', 'power-system-U10', 'power-system-U11']);
+            } else if (canAcReport(nk)) {
               const nm = nodeOf(G, nodeIdOf(ac.lowNode))?.name || ac.lowNode;
               addReport(G, {
                 title: '3.3 kV 配電の枝で電圧崩壊',
@@ -347,6 +398,17 @@ export function step(G, lc) {
               });
               note(G, `${nm}の 3.3 kV の枝で電圧崩壊が起きた`);
             }
+          } else if (grace) {
+            // 1.41.2 猶予の間：需要は止めない（線の流れは直流法のまま）。色・数とお知らせだけ
+            for (const n of r.net.nodes) {
+              if (!nodeOf(G, n)?.town) continue;
+              const kv = townKv(n);
+              if (demA(n) > 1e-9) vRed++;
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', grace: true };
+            }
+            const bal = acVarBalance(G, r.net, t, r.genInj, { pumping: pumpingIds });
+            const mv = (x) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10} Mvar`;
+            graceNote(nk, 5, `電圧崩壊（無効電力が足りず、網の電圧が保てなかった）が起き、網の需要が ${AC_NET_CUT_H} 時間止まる。崩れた時刻の無効電力（測った値）：線の充電容量 ${mv(bal.charge)}・入っている分路リアクトル ${mv(bal.re)}・電力用コンデンサ ${mv(bal.cap)}・同期調相機 ${mv(bal.sync)}・発電機（${bal.gens} 台）の無効電力 遅れ ${mv(bal.genQmax)} まで／進み ${mv(bal.genQmin)} まで`, ['power-system-U09', 'power-system-U10', 'power-system-U11', 'transmission-1-U07', 'denken2-denryoku-U05']);
           } else {
             // 1.41.1 送電の網の電圧崩壊：網の需要を 2 時間止める（停電に数える・信用も停電と同じ）。発電機は止めない（ブラックスタートは要らない）
             // 2 時間後に戻して解き直し、また崩れたらまた 2 時間
@@ -393,7 +455,24 @@ export function step(G, lc) {
         }
       }
       netVStat.set(r, { warn: vWarn, red: vRed });
+      if (graceHit.has(nk)) graceHit.get(nk).r = r;
     }
+    // 1.41.2 猶予のお知らせ：網ごとに 1 日 1 回。同じ日にもっと重いことが起きたら書き換える
+    if (grace && graceHit.size) {
+      const gd = (G.acGraceRep ||= {});
+      for (const [nk, h] of graceHit) {
+        const prev = gd[nk];
+        if (prev?.d === dayIdx && prev.sev >= h.sev) continue;
+        const days = Math.ceil(graceH / 24);
+        const hh = ((t % 24) + 24) % 24;
+        const what = `猶予が終わると、${h.r ? netNameOf(h.r) : 'この網'}では、${h.txt}（今日いちばん重いもの・${hh} 時の測った値）。電圧の決まりの猶予：あと ${days} 日。`;
+        const old = prev?.d === dayIdx ? (G.reports || []).find((x) => x.graceNet === nk && Math.floor(x.t / 24) === dayIdx) : null;
+        if (old) Object.assign(old, { what, t, units: h.units });
+        else addReport(G, { title: '電圧の決まりの猶予：お知らせ', what, why: '電圧の決まりの猶予', graceNet: nk, units: h.units });
+        gd[nk] = { d: dayIdx, sev: h.sev };
+      }
+    }
+    if (!grace && G.acGraceRep) delete G.acGraceRep;
     G.acLast = acLast;
     G.vCut = nextVCut;
     G.vOver = nextVOver;

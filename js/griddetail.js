@@ -1037,6 +1037,14 @@ const acCollapseText = (why, rules = false) => (why === 'high'
     ? '電圧が保てない（進みの無効電力〔軽い負荷の長い線の充電電流・電力用コンデンサ〕が余って、電圧が上がりすぎる）'
     : '電圧が保てない（軽い負荷の長い線の充電電流で、受け端の電圧が上がりすぎる）'
   : '電圧が保てない（送る量に対して線が長すぎる・電圧が低すぎる）');
+// 1.41.2 電圧が黄・赤のときの直し方の一言（どれが効くかは書かない）
+export const AC_FIX_HINT = '電圧を直す手：発電所の詳細の送り出し電圧・変電所のタップ・調相設備';
+const fixHint = () => `<p class="small gvfix">${AC_FIX_HINT}</p>`;
+// 1.41.2 猶予の間は「電圧の影響」が効かない（あと ◯ 日）
+const graceWrap = (g, html) => {
+  const left = Gm.acGraceLeft(g);
+  return left > 0 && html ? html.replace('電圧の影響：', `電圧の影響（猶予の間は効かない・あと ${Math.ceil(left / 24)} 日）：`) : html;
+};
 // 1.41.1 pu の一言（畳める説明）
 const puHelp = () => '<details class="gpuhelp"><summary>pu とは</summary><p class="small">pu：基準の電圧に対する比。1.000 がちょうど（0.95〜1.05 なら品質はそのまま）。</p></details>';
 function townVoltHtml(g, lc, id) {
@@ -1051,7 +1059,7 @@ function townVoltHtml(g, lc, id) {
           ? '<p class="small gneg">電圧の影響：3.3 kV の枝が 2 時間停電</p>'
           : `<p class="small gneg">電圧の影響：網の需要が ${Gm.AC_NET_CUT_H} 時間止まる（電圧崩壊。発電機は止めない）${g.vCut?.[id]?.net && g.vCut[id].until > g.t ? `・あと ${Mn.hoursText(g.vCut[id].until - g.t)}` : ''}</p>`
       : '';
-    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${penLine}`;
+    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${graceWrap(g, penLine)}${g.acRules ? fixHint() : ''}`;
   }
   let penLine = '';
   if (g.acRules) {
@@ -1070,18 +1078,101 @@ function townVoltHtml(g, lc, id) {
       penLine = `<p class="small gneg">電圧の影響：低い電圧で負荷の ${Math.round((cutNow.ratio || 0) * 100)}% を止めている（あと ${Mn.hoursText(cutNow.until - g.t)}。戻しても ${Gm.AC_VCUT_RESTORE_V.toFixed(2)} pu 以上と見込める分だけ戻す）</p>`;
     }
   }
-  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${puHelp()}${penLine}`;
+  const off = g.acRules && vClass(tv.v) !== '';
+  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${puHelp()}${graceWrap(g, penLine)}${off ? fixHint() : ''}`;
 }
 // 1.41.1 無効電力・充電容量：0.1 Mvar 未満は kvar で
 const varTxt = (q) => {
   const a = Math.abs(q), sg = q < -0.05 ? '−' : '';
   return a < 100 ? `${sg}${a < 10 ? a.toFixed(1) : Math.round(a)} kvar` : `${sg}${(a / 1000).toFixed(a < 10000 ? 2 : 1)} Mvar`;
 };
+// 1.41.2 線の矢印の図（横長 1 枚）：両端の丸（色は町の電圧と同じ・中に pu）、太い矢印 P（向きと MW）、細い矢印 Q（両端に 1 本ずつ）、線の下に充電容量
+const vFill = (v) => (vClass(v) === 'gneg' ? 'ng' : vClass(v) === 'gcaut' ? 'caut' : 'ok');
+export function acArrowSvg({ nmA, nmB, va, vb, x }) {
+  const W = 320, xa = 42, xb = W - 42, y = 46;
+  const aSend = x.pa >= 0;
+  const p = Math.abs(aSend ? x.pa : x.pb);
+  const pTxt = kw(p);
+  // P：送り端 → 受け端
+  const x1 = aSend ? xa + 30 : xb - 30, x2 = aSend ? xb - 34 : xa + 34;
+  const head = (xe, dir, yy, sz, cls) => `<path d="M${xe} ${yy} l${-dir * sz} ${-sz * 0.6} l0 ${sz * 1.2} z" class="${cls}"/>`;
+  const dirP = aSend ? 1 : -1;
+  // Q：端 a は qa（a から線へ入る向きが正）、端 b は qb（線から b へ出る向きが正）
+  const qArrow = (xc, q, yy) => {
+    if (Math.abs(q) < 0.05) return `<text x="${xc}" y="${yy + 3}" text-anchor="middle" class="qt">Q 0</text>`;
+    const dir = q > 0 ? 1 : -1;
+    const xs = xc - dir * 20, xe = xc + dir * 20;
+    return `<line x1="${xs}" y1="${yy}" x2="${xe - dir * 5}" y2="${yy}" class="qa"/>${head(xe, dir, yy, 5, 'qh')}<text x="${xc}" y="${yy + 12}" text-anchor="middle" class="qt">${varTxt(Math.abs(q))}</text>`;
+  };
+  const end = (xc, v, nm) => `<circle cx="${xc}" cy="${y}" r="24" class="vend ${vFill(v)}"/><text x="${xc}" y="${y + 4}" text-anchor="middle" class="vt">${v.toFixed(3)}</text><text x="${xc}" y="${y - 30}" text-anchor="middle" class="nm">${nm}</text>`;
+  return `<svg class="gacarrow" viewBox="0 0 ${W} 112" role="img" aria-label="線の有効電力と無効電力の向き">
+    <line x1="${xa + 24}" y1="${y}" x2="${xb - 24}" y2="${y}" class="ln"/>
+    <line x1="${x1}" y1="${y}" x2="${x2 - dirP * 8}" y2="${y}" class="pa"/>${head(x2, dirP, y, 9, 'ph')}
+    <text x="${W / 2}" y="${y - 9}" text-anchor="middle" class="pt">P ${pTxt}</text>
+    ${qArrow(xa + 54, x.qa, y + 22)}${qArrow(xb - 54, x.qb, y + 22)}
+    ${end(xa, va, nmA)}${end(xb, vb, nmB)}
+    <text x="${W / 2}" y="${y + 58}" text-anchor="middle" class="ct">充電容量 ${varTxt(x.charge)}</text>
+  </svg>`;
+}
+// 1.41.2 受電端円線図（pu・基準 100 MVA）：Vs は今の値で固定し、Vr = 0.95・1.00・1.05 の 3 つの円。点は いま・直近の昼・夜
+export function recvCircleSvg({ pi, vs, pts }) {
+  const VRS = [0.95, 1, 1.05];
+  const cs = VRS.map((vr) => ({ vr, ...Gm.recvCircle(pi, vs, vr) }));
+  const W = 300, H = 210, L0 = 34, R0 = W - 8, T0 = 8, B0 = H - 26;
+  // 点のまわり（原点も入れる）
+  const xsP = [0, ...pts.map((p) => p.p)], ysP = [0, ...pts.map((p) => p.q)];
+  const span = Math.max(0.02, ...xsP.map(Math.abs), ...ysP.map(Math.abs));
+  const R = Math.max(...cs.map((c) => c.R));
+  // 円がそれほど大きくなければ円の全体、大きすぎるときは点のまわりを拡大（全体は小さな図で添える）
+  const whole = R <= 6 * span;
+  const box = (xs, ys) => {
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const s = Math.max((x1 - x0) / (R0 - L0), (y1 - y0) / (B0 - T0)) * 1.1 || 1;
+    return { s, mx: (x0 + x1) / 2, my: (y0 + y1) / 2 };
+  };
+  const bx = whole
+    ? box([...cs.map((c) => c.cx - c.R), ...cs.map((c) => c.cx + c.R), ...xsP], [...cs.map((c) => c.cy - c.R), ...cs.map((c) => c.cy + c.R), ...ysP])
+    : box(xsP.flatMap((v) => [v - span * 0.6, v + span * 0.6]), ysP.flatMap((v) => [v - span * 0.6, v + span * 0.6]));
+  const X = (p) => (L0 + R0) / 2 + (p - bx.mx) / bx.s, Y = (q) => (T0 + B0) / 2 - (q - bx.my) / bx.s;
+  const f = (v) => v.toFixed(1);
+  const circ = cs.map((c, i) => `<circle cx="${f(X(c.cx))}" cy="${f(Y(c.cy))}" r="${f(c.R / bx.s)}" class="cc c${i}"/>`).join('');
+  const mark = (p) => (p.k === 'now'
+    ? `<circle cx="${f(X(p.p))}" cy="${f(Y(p.q))}" r="4.5" class="pnow"/>`
+    : p.k === 'day'
+      ? `<rect x="${f(X(p.p) - 3.5)}" y="${f(Y(p.q) - 3.5)}" width="7" height="7" class="pday"/>`
+      : `<path d="M${f(X(p.p))} ${f(Y(p.q) - 4.5)} l4 7 l-8 0 z" class="pnight"/>`);
+  const tick = (v) => (Math.abs(v) >= 10 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toFixed(Math.abs(v) >= 0.1 ? 2 : 3));
+  const main = `<svg class="gcircle" viewBox="0 0 ${W} ${H}" role="img" aria-label="受電端円線図">
+    <defs><clipPath id="gccl"><rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}"/></clipPath></defs>
+    <rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" class="fr"/>
+    <g clip-path="url(#gccl)">
+      <line x1="${L0}" y1="${f(Y(0))}" x2="${R0}" y2="${f(Y(0))}" class="ax"/><line x1="${f(X(0))}" y1="${T0}" x2="${f(X(0))}" y2="${B0}" class="ax"/>
+      ${circ}${[...pts].reverse().map(mark).join('')}
+    </g>
+    <text x="${R0}" y="${H - 14}" text-anchor="end">P（有効）→</text><text x="${L0 - 2}" y="${T0 + 8}" text-anchor="end">Q↑</text>
+    <text x="${L0}" y="${H - 14}">${tick(bx.mx - ((R0 - L0) / 2) * bx.s)}</text><text x="${(L0 + R0) / 2}" y="${H - 14}" text-anchor="middle">${tick(bx.mx)}</text>
+    <text x="${L0 - 2}" y="${B0}" text-anchor="end">${tick(bx.my - ((B0 - T0) / 2) * bx.s)}</text><text x="${L0 - 2}" y="${(T0 + B0) / 2 + 3}" text-anchor="end">${tick(bx.my)}</text>
+    <g class="lg"><line x1="40" y1="${H - 4}" x2="52" y2="${H - 4}" class="cc c0"/><text x="55" y="${H - 1}">Vr 0.95</text><line x1="100" y1="${H - 4}" x2="112" y2="${H - 4}" class="cc c1"/><text x="115" y="${H - 1}">1.00</text><line x1="140" y1="${H - 4}" x2="152" y2="${H - 4}" class="cc c2"/><text x="155" y="${H - 1}">1.05</text>
+    <circle cx="190" cy="${H - 4}" r="3.5" class="pnow"/><text x="196" y="${H - 1}">いま</text><rect x="222" y="${H - 7.5}" width="7" height="7" class="pday"/><text x="232" y="${H - 1}">昼</text><path d="M252 ${H - 8.5} l4 7 l-8 0 z" class="pnight"/><text x="259" y="${H - 1}">夜</text></g>
+  </svg>`;
+  if (whole) return main;
+  // 全体の小さな図（円と点の位置）
+  const sb = box([...cs.map((c) => c.cx - c.R), ...cs.map((c) => c.cx + c.R), 0], [...cs.map((c) => c.cy - c.R), ...cs.map((c) => c.cy + c.R), 0]);
+  const w2 = 120, h2 = 84, sc = Math.max(sb.s * (R0 - L0) / (w2 - 8), sb.s * (B0 - T0) / (h2 - 8));
+  const X2 = (p) => w2 / 2 + (p - sb.mx) / sc, Y2 = (q) => h2 / 2 - (q - sb.my) / sc;
+  const mini = `<svg class="gcircle mini" viewBox="0 0 ${w2} ${h2}" role="img" aria-label="受電端円線図の全体">
+    <rect x="0.5" y="0.5" width="${w2 - 1}" height="${h2 - 1}" class="fr"/>
+    <line x1="0" y1="${f(Y2(0))}" x2="${w2}" y2="${f(Y2(0))}" class="ax"/><line x1="${f(X2(0))}" y1="0" x2="${f(X2(0))}" y2="${h2}" class="ax"/>
+    ${cs.map((c, i) => `<circle cx="${f(X2(c.cx))}" cy="${f(Y2(c.cy))}" r="${f(c.R / sc)}" class="cc c${i}"/>`).join('')}
+    <circle cx="${f(X2(pts[0]?.p || 0))}" cy="${f(Y2(pts[0]?.q || 0))}" r="2.5" class="pnow"/>
+  </svg>`;
+  return `${main}<p class="small">円が大きいので、運転点のまわりを拡大した。全体：</p>${mini}`;
+}
 function acLineSecHtml(g, lc, l, f, hz, n) {
   const av = Gm.acLineView(g, lc, l.id);
   const units = ['transmission-1-U06', 'transmission-1-U07', 'power-system-U07', 'power-system-U09'];
   if (!av) return '';
-  const modeTxt = g.acRules ? 'デモの系統では電圧の決まり・線の損失の置き換えが効いている。' : '今は見るだけ（遊びの決まりは変わらない）。';
+  const modeTxt = g.acRules ? '電圧の決まり・線の損失の置き換えが効いている。' : 'この系統は見るだけ（遊びの決まりは変わらない）。';
   if (av.collapse) return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
   const x = av.f;
   if (!x) return '';
@@ -1093,14 +1184,26 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const dAc = Math.abs(((av.ta - av.tb) * 180) / Math.PI);
   const dDc = Gm.lineDeltaDeg(l, Math.abs(f.p || 0), hz, g.t);
   const vTxt = (nm, v) => `${nm} <b class="${vClass(v)}">${v.toFixed(3)} pu</b>（${kvText(v * av.kv)} kV）`;
+  // 1.41.2 受電端円線図（π 形の線。回線の数・リアクトルの分も入れる。Vs は今の値で固定）
+  const pi = Gm.acLinePu(l, hz, n, g.t);
+  const toRecv = (y) => (aSend ? { p: y.pb / Gm.AC_SB, q: y.qb / Gm.AC_SB } : { p: -y.pa / Gm.AC_SB, q: -y.qa / Gm.AC_SB });
+  const dpq = g.acDayPQ?.[l.id] || {};
+  const pts = [{ k: 'now', ...toRecv(x) }, ...(dpq.day ? [{ k: 'day', ...toRecv(dpq.day) }] : []), ...(dpq.night ? [{ k: 'night', ...toRecv(dpq.night) }] : [])];
+  const abcd = Gm.lineAbcd(pi);
+  const cplx = (z) => `${z[0].toFixed(4)} ${z[1] < 0 ? '−' : '+'} j${Math.abs(z[1]).toFixed(4)}`;
+  const circleHtml = `<p class="small"><b>受電端円線図</b>（受け端 ${aSend ? nmB : nmA}。基準 100 MVA の pu）</p>
+    ${recvCircleSvg({ pi, vs, pts })}
+    <p class="small">π 形の線：A = 1 + ZY/2 = ${cplx(abcd.A)}、B = Z = ${cplx(abcd.B)}（${n} 回線）。送り端の電圧 Vs = ${vs.toFixed(3)} pu で固定し、受け端の電圧 Vr = 0.95・1.00・1.05 の円を描いた。受け端の電力 Pr + jQr は、中心 −(A*/B*)Vr²・半径 VsVr/|B| の円の上にある。</p>`;
   // 1.41.1 上には 両端の電圧・電圧降下率・有効電力と無効電力・充電容量 だけ。式・相差角・解き方は「くわしく」に畳む
   const more = `<details class="gpuhelp"><summary>くわしく</summary>
+    ${circleHtml}
     <p class="small">電圧降下率 ε =（送り端 − 受け端）÷ 受け端（送り端 ${aSend ? nmA : nmB}）。電圧の降下はおよそ (RP + XQ) ÷ V。無効電力を遠くへ送ると電圧が下がる。</p>
     <p class="small">線の損失：${kw(x.loss)}（交流で解いた値）・今の損失の表示 ${kw(f.loss || 0)}</p>
     <p class="small">相差角 δ：${dAc.toFixed(2)}°（交流で解いた値）・${dDc.toFixed(2)}°（直流法）</p>
     <p class="small">網ごとに交流の潮流を高速分離法で解いた（${av.ac.it} 回で収束）。${modeTxt}</p>
   </details>`;
-  const body = `<p class="small">両端の電圧：${vTxt(nmA, av.va)}・${vTxt(nmB, av.vb)}</p>${puHelp()}
+  const body = `${acArrowSvg({ nmA, nmB, va: av.va, vb: av.vb, x })}
+    <p class="small">両端の電圧：${vTxt(nmA, av.va)}・${vTxt(nmB, av.vb)}</p>${puHelp()}
     <p class="small">電圧降下率：<b>${eps.toFixed(2)}%</b></p>
     <p class="small">送り端：有効 ${kwS(ps)}・無効 ${varTxt(qs)} ／ 受け端：有効 ${kwS(pr)}・無効 ${varTxt(qr)}</p>
     <p class="small">充電容量：${varTxt(x.charge)}（線の対地静電容量が出す無効電力。長い線・ケーブルほど大きい）</p>

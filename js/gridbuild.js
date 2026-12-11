@@ -710,11 +710,12 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
   if (cur && cur.readyAt > G.t) return { ok: false, why: `${O.name}は工事中` };
   let mvar = 0, mode = null, base = 0;
   if (kind === 'sync') {
+    // 1.41.2 大きさは 2・5・10・20・50 Mvar（変圧器容量まで）。1 Mvar あたり subCost(mva) ÷ mva × 2、大きくするときは差の分だけ
     mvar = Number(spec.mvar);
     if (!SYNC_COND_SIZES.includes(mvar)) return { ok: false, why: '同期調相機の容量を選ぶ' };
     if ((cur?.mvar || 0) >= mvar) return { ok: false, why: `同期調相機（${cur.mvar} Mvar）はもう付いている` };
-    const prevK = cur?.mvar ? (SYNC_COND_COST_K[cur.mvar] || 0) : 0;
-    base = Math.max(50, Math.round(subCost(s.mva) * ((SYNC_COND_COST_K[mvar] || 0.4) - prevK)));
+    if (mvar > s.mva) return { ok: false, why: `変圧器（${s.mva} MVA）より大きい同期調相機は付けられない` };
+    base = Math.max(50, Math.round((subCost(s.mva) / s.mva) * SYNC_COND_COST_K * (mvar - (cur?.mvar || 0))));
   } else {
     // 1.41.1 大きさは Mvar（5・10・20・50・100）。変圧器容量を超える大きさは選べない。1 Mvar あたり subCost(mva) ÷ mva、足すときは差の分だけ
     mvar = Number(spec.mvar);
