@@ -234,6 +234,9 @@ function fdSolve(Y, keyY, keyB1, buses, slack) {
     if (V.some((x) => !(x > AC_V_LO && x < AC_V_HI))) {
       collapse = true;
       why = V.some((x) => x >= AC_V_HI) && !V.some((x) => !(x > AC_V_LO)) ? 'high' : 'low';
+      // 1.41.0 対地の容量（コンデンサ・充電容量）が線の直列のサセプタンスを上回る節点がある（B″ の対角が正でない）ときは、
+      // 高速分離法の 1 回目で電圧が負に飛んで「低い」に見えても、実際は上がりすぎ（異常な過電圧）。r の大きい配電線で起きる
+      if (why === 'low' && pq.some((i) => !(-Y.Bd[i] > 0))) why = 'high';
       it++;
       break;
     }

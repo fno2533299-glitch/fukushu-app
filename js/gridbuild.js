@@ -649,13 +649,16 @@ export function setSubTap(G, lc, subId, tap) {
   const v = SUB_TAPS.find((x) => Math.abs(x - Number(tap)) < 1e-6);
   if (v == null) return { ok: false, why: 'タップの値を選ぶ' };
   if (Math.abs((s.tap ?? 1) - v) < 1e-6) return { ok: false, why: 'いまの設定と同じ' };
-  const vBefore = G.acLast?.towns?.[s.town]?.v ?? null;
+  // タップは低い kV の線の端に掛かるので、前後の電圧はその先（低い kV の線でつながる町）のうち、いちばん低い町で見る
+  const watch = tapWatchTown(G, s.town);
+  const vBefore = G.acLast?.towns?.[watch]?.v ?? null;
   s.tap = v;
   s.downUntil = Math.max(s.downUntil || 0, G.t + SUB_TAP_DOWN_H);
   s.downWhy = 'タップ切換';
   const townName = nodeOf(G, s.town)?.name || s.town;
   (G.acPendingRep ||= []).push({
-    town: s.town,
+    town: watch,
+    ...(watch !== s.town ? { vName: nodeOf(G, watch)?.name || watch } : {}),
     title: `${townName}変電所のタップ切換`,
     label: `${townName}変電所のタップを ${v.toFixed(3)} pu に変更`,
     vBefore,
@@ -664,6 +667,32 @@ export function setSubTap(G, lc, subId, tap) {
     units: ['transmission-1-U07'],
   });
   return { ok: true, sub: s, tap: v, downUntil: s.downUntil };
+}
+// タップの効きを見る町：変電所の町から低い kV の線（その町のいちばん高い kV より低い線）でたどれる町のうち、いま電圧がいちばん低い町（値がなければいちばん遠い町）。なければ変電所の町
+export function tapWatchTown(G, town) {
+  const live = (l) => !LINES[l.kind].dc && !(l.readyAt > G.t);
+  const at = (G.lines || []).filter((l) => live(l) && (l.a === town || l.b === town));
+  const maxKv = Math.max(0, ...at.map((l) => lineKv(l)));
+  const low = at.filter((l) => lineKv(l) < maxKv);
+  if (!low.length) return town;
+  const lowKv = Math.max(...low.map((l) => lineKv(l)));
+  const seen = new Set([town]);
+  const order = [];
+  let q = low.map((l) => (l.a === town ? l.b : l.a));
+  while (q.length) {
+    const next = [];
+    for (const n of q) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (nodeOf(G, n)?.town) order.push(n);
+      for (const l of G.lines) if (live(l) && lineKv(l) <= lowKv && (l.a === n || l.b === n)) next.push(l.a === n ? l.b : l.a);
+    }
+    q = next;
+  }
+  if (!order.length) return town;
+  const vs = order.map((n) => G.acLast?.towns?.[n]?.v).filter((x) => x != null);
+  if (vs.length) return order.reduce((b, n) => ((G.acLast?.towns?.[n]?.v ?? Infinity) < (G.acLast?.towns?.[b]?.v ?? Infinity) ? n : b));
+  return order[order.length - 1];
 }
 export function quoteSubVar(G, lc, subId, kind, spec = {}) {
   if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };

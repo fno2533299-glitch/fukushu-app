@@ -1011,8 +1011,10 @@ const vClass = (v) => (!(v >= 0.9 && v <= 1.1) ? 'gneg' : !(v >= 0.95 && v <= 1.
 const kvText = (kv) => (kv >= 10 ? kv.toFixed(1) : kv.toFixed(2));
 const kwS = (v) => `${v < -0.05 ? '−' : ''}${kw(Math.abs(v))}`;
 const kvarTxt = (q) => kwS(q).replace(/kW|MW/, (u) => (u === 'kW' ? 'kvar' : 'Mvar'));
-const acCollapseText = (why) => (why === 'high'
-  ? '電圧が保てない（軽い負荷の長い線の充電電流で、受け端の電圧が上がりすぎる）'
+const acCollapseText = (why, rules = false) => (why === 'high'
+  ? rules
+    ? '電圧が保てない（進みの無効電力〔軽い負荷の長い線の充電電流・電力用コンデンサ〕が余って、電圧が上がりすぎる）'
+    : '電圧が保てない（軽い負荷の長い線の充電電流で、受け端の電圧が上がりすぎる）'
   : '電圧が保てない（送る量に対して線が長すぎる・電圧が低すぎる）');
 function townVoltHtml(g, lc, id) {
   const tv = Gm.acTownView(g, lc, id);
@@ -1025,7 +1027,7 @@ function townVoltHtml(g, lc, id) {
           ? '<p class="small gneg">罰：3.3 kV の枝が 2 時間停電</p>'
           : '<p class="small gneg">罰：網全体が停電（電圧崩壊）</p>'
       : '';
-    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why)}</b></p>${penLine}`;
+    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${penLine}`;
   }
   let penLine = '';
   if (g.acRules) {
@@ -1047,7 +1049,7 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const units = ['transmission-1-U06', 'transmission-1-U07', 'power-system-U07', 'power-system-U09'];
   if (!av) return '';
   const modeTxt = g.acRules ? 'デモの系統では電圧の決まり・線の損失の置き換えが効いている。' : '今は見るだけ（遊びの決まりは変わらない）。';
-  if (av.collapse) return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why)}</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
+  if (av.collapse) return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
   const x = av.f;
   if (!x) return '';
   const nmA = A.esc(Gm.nodeOf(g, l.a).name), nmB = A.esc(Gm.nodeOf(g, l.b).name);

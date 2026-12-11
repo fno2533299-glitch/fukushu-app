@@ -8,7 +8,7 @@ import {
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
-  restrictOn, solve, townVNode,
+  restrictOn, solve, subVarActive, townVNode,
 } from './gridnet.js';
 import {
   addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
@@ -273,7 +273,7 @@ export function step(G, lc) {
           if (canAcReport(nk)) {
             addReport(G, {
               title: '異常な過電圧',
-              what: '異常な過電圧：軽い負荷の長い線の充電電流により、網の電圧が保てなくなった。網全体の品質が低下し、変電所の故障が起きやすくなっている。',
+              what: `異常な過電圧：軽い負荷の長い線の充電電流により、網の電圧が保てなくなった。${subVarActive(G, r.net, t).caps.length ? 'この網では電力用コンデンサも入っている。' : ''}網全体の品質が低下し、変電所の故障が起きやすくなっている。`,
               why: '異常な過電圧',
               units: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05'],
             });
@@ -354,7 +354,7 @@ export function step(G, lc) {
           const vTxt = item.vBefore != null ? `${item.vBefore.toFixed(3)} → ${tv.v.toFixed(3)} pu` : `${tv.v.toFixed(3)} pu`;
           addReport(G, {
             title: item.title || `${item.label}の効果`,
-            what: `${item.label}：町の電圧 ${vTxt}${item.note ? `（${item.note}）` : ''}`,
+            what: `${item.label}：${item.vName ? `${item.vName}の` : '町の'}電圧 ${vTxt}${item.note ? `（${item.note}）` : ''}`,
             units: item.units || ['transmission-1-U07', 'power-system-U07'],
             ok: true,
           });
