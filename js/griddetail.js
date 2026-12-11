@@ -265,6 +265,7 @@ export function nodePanel(g, lc, id) {
     if (fcs.length) chips.push(dChip('状態', fl?.totalKw > 0.5 ? `送電 ${kw(fl.totalKw)}` : fl?.status === 'oneSide' || fl?.status === 'blackout' || fl?.status === 'down' ? '停止・未接続' : '待機', fl?.totalKw > 0.5 ? 'ok' : ''));
   }
   if (chips.length) h += `<div class="gchips-d">${chips.join('')}</div>`;
+  if (n.town) h += townVoltHtml(g, lc, id); // 1.40.0 交流潮流：町の電圧（見るだけ）
 
   // いまやること（ある時だけ）
   if (incs.length) {
@@ -859,6 +860,7 @@ export function linePanel(g, lc, id) {
       <div class="gsrow2">${actBtns.join('')}</div>
       ${dSec('lstat', '状態と設備', stTxt, statBody)}
       ${loopBody ? dSec('lloop', '流れの分かれ方と相差角', f.loop ? '輪の中の線' : '枝の線', loopBody) : ''}
+      ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
     bind: ({ onAll }) => {
@@ -908,6 +910,46 @@ function loopSecHtml(g, lc, l, f, hz, n, cap1) {
     ${svg}
     <p class="small">電力相差角曲線 P = V²/X · sin δ（両端 1 pu）。この線の最大は ${kw(pmax)}。直流法は sin δ ≈ δ とみなす。90° を超えると安定に送れない。輪の中では、電気は線のリアクタンスの比で分かれて流れる。</p>
     ${unitButtons(['transmission-1-U06', 'transmission-1-U09'])}`;
+}
+
+// ---- 1.40.0 交流潮流（高速分離法）：町の電圧・線の電圧と無効電力（見るだけ。遊びの決まりは変わらない）----
+const vClass = (v) => (!(v >= 0.9 && v <= 1.1) ? 'gneg' : !(v >= 0.95 && v <= 1.05) ? 'gcaut' : '');
+const kvText = (kv) => (kv >= 10 ? kv.toFixed(1) : kv.toFixed(2));
+const kwS = (v) => `${v < -0.05 ? '−' : ''}${kw(Math.abs(v))}`;
+const kvarTxt = (q) => kwS(q).replace(/kW|MW/, (u) => (u === 'kW' ? 'kvar' : 'Mvar'));
+const acCollapseText = (why) => (why === 'high'
+  ? '電圧が保てない（軽い負荷の長い線の充電電流で、受け端の電圧が上がりすぎる）'
+  : '電圧が保てない（送る量に対して線が長すぎる・電圧が低すぎる）');
+function townVoltHtml(g, lc, id) {
+  const tv = Gm.acTownView(g, lc, id);
+  if (!tv) return '';
+  if (tv.collapse) return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why)}</b></p>`;
+  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>`;
+}
+function acLineSecHtml(g, lc, l, f, hz, n) {
+  const av = Gm.acLineView(g, lc, l.id);
+  const units = ['transmission-1-U06', 'transmission-1-U07', 'power-system-U07', 'power-system-U09'];
+  if (!av) return '';
+  if (av.collapse) return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why)}</p><p class="small">今は見るだけ（遊びの決まりは変わらない）。</p>${unitButtons(units)}`);
+  const x = av.f;
+  if (!x) return '';
+  const nmA = A.esc(Gm.nodeOf(g, l.a).name), nmB = A.esc(Gm.nodeOf(g, l.b).name);
+  const aSend = x.pa >= 0; // 有効電力の入る側が送り端
+  const vs = aSend ? av.va : av.vb, vr = aSend ? av.vb : av.va;
+  const ps = aSend ? x.pa : -x.pb, qs = aSend ? x.qa : -x.qb, pr = aSend ? x.pb : -x.pa, qr = aSend ? x.qb : -x.qa;
+  const eps = ((vs - vr) / vr) * 100;
+  const dAc = Math.abs(((av.ta - av.tb) * 180) / Math.PI);
+  const dDc = Gm.lineDeltaDeg(l, Math.abs(f.p || 0), hz, g.t);
+  const vTxt = (nm, v) => `${nm} <b class="${vClass(v)}">${v.toFixed(3)} pu</b>（${kvText(v * av.kv)} kV）`;
+  const body = `<p class="small">両端の電圧：${vTxt(nmA, av.va)}・${vTxt(nmB, av.vb)}</p>
+    <p class="small">電圧降下率 ε =（送り端 − 受け端）÷ 受け端：<b>${eps.toFixed(2)}%</b>（送り端 ${aSend ? nmA : nmB}）</p>
+    <p class="small">送り端：有効 ${kwS(ps)}・無効 ${kvarTxt(qs)} ／ 受け端：有効 ${kwS(pr)}・無効 ${kvarTxt(qr)}</p>
+    <p class="small">線の損失：<b>${kw(x.loss)}</b>（交流で解いた値）・今の損失の表示 ${kw(f.loss || 0)}</p>
+    ${x.charge >= 1 ? `<p class="small">充電容量：${kvarTxt(x.charge)}（線の対地静電容量が出す無効電力。長い線・ケーブルほど大きい）</p>` : ''}
+    <p class="small">相差角 δ：<b>${dAc.toFixed(2)}°</b>（交流で解いた値）・${dDc.toFixed(2)}°（直流法）</p>
+    <p class="small">網ごとに交流の潮流を高速分離法で解いた（${av.ac.it} 回で収束・発電機の地点は 1.0 pu）。電圧の降下はおよそ (RP + XQ) ÷ V。無効電力を遠くへ送ると電圧が下がる。今は見るだけ（遊びの決まりは変わらない）。</p>
+    ${unitButtons(units)}`;
+  return dSec('lacv', '電圧と無効電力', `${Math.min(av.va, av.vb).toFixed(3)} pu`, body);
 }
 
 // ---- 1.14.0 直流送電の詳細（下シート）：送る量と向き・つまみ・損失の内訳・畳める見出し ----

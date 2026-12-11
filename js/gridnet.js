@@ -998,10 +998,13 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
     for (const u of units) Pg += out.get(u.p.id) || 0;
     let fl = 0;
+    const gens = []; // 1.40.0 交流潮流：発電機ごとに inj へ足した分（交流潮流では発電機の無効電力を解き直すので、ここで分けて覚える）
     for (const u of units) {
       const g = out.get(u.p.id) || 0;
       fl += feederLoss(u.p, g);
-      add(pKey(u.p), -g + feederLoss(u.p, g), Pg > 0 ? (-Q * g) / Pg : 0);
+      const gq = Pg > 0 ? (-Q * g) / Pg : 0;
+      add(pKey(u.p), -g + feederLoss(u.p, g), gq);
+      gens.push({ id: u.p.id, v: pKey(u.p), kw: u.p.kw, p: g, q: gq, on: !o.trip?.has(u.p.id) });
     }
     const flows = treeFlows(net, inj, G, t);
     let lLoss = fl;
@@ -1037,7 +1040,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
         subs.set(n, { util: S / capK, loss: l });
       }
     }
-    return { flows, loss: lLoss + subLoss, lineLoss: lLoss, subLoss, subs };
+    return { flows, loss: lLoss + subLoss, lineLoss: lLoss, subLoss, subs, inj, gens };
   };
   const F_eff = Math.max(0, F + (o.fcPlanDelta || 0) + (o.fcHelpOut || 0));
   const A_eff = Math.max(0, A + fcOut - fcIn);
@@ -1218,6 +1221,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.loss = fin.loss;
   res.lineLoss = fin.lineLoss;
   res.subLoss = fin.subLoss;
+  res.inj = fin.inj; // 1.40.0 交流潮流（町と線の詳細の電圧）に使う：節点の注入と、発電機ごとの分
+  res.genInj = fin.gens;
   res.out = out;
   // 1.10.2 最低出力で捨てた分を、最低出力で運転している発電機に按分（5.2 の発電所ごとの表示）
   res.plantWaste = new Map();
