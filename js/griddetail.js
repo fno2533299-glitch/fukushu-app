@@ -386,12 +386,32 @@ export function nodePanel(g, lc, id) {
         if (g.acRules) {
           const tap = x.tap ?? 1;
           const tapKey = `subtap-${x.id}`;
-          // 1.41.1 タップは「−・いまの値・＋」の 1 段。押す前に止まる需要（いまの需要を測った値）を出し、押したら確かめる
           const ti = Gm.SUB_TAPS.findIndex((v) => Math.abs(tap - v) < 1e-6);
-          const tapDn = ti > 0 ? Gm.SUB_TAPS[ti - 1] : null, tapUp = ti >= 0 && ti < Gm.SUB_TAPS.length - 1 ? Gm.SUB_TAPS[ti + 1] : null;
-          const tapBtns = `<button class="btn small" ${tapDn != null ? `data-subtap="${x.id}:${tapDn}"` : 'disabled'} aria-label="タップを下げる">−</button><span class="gtapv"><b>${tap.toFixed(3)} pu</b></span><button class="btn small" ${tapUp != null ? `data-subtap="${x.id}:${tapUp}"` : 'disabled'} aria-label="タップを上げる">＋</button>`;
-          const demNow = g.last?.towns?.[id]?.d || 0;
-          const tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（タップ）：${tap.toFixed(3)} pu</summary><div class="in"><div class="gseg gtapseg">${tapBtns}</div><p class="small">1 段 2.5%（${Gm.SUB_TAPS[0].toFixed(3)}〜${Gm.SUB_TAPS.at(-1).toFixed(3)} pu）。無電圧タップ（明治〜）：変えるとこの変電所が ${Gm.SUB_TAP_DOWN_H} 時間止まり、<b>この町の需要 ${kw(demNow)}（いま）が ${Gm.SUB_TAP_DOWN_H} 時間止まる</b>。低い kV の線の送り出し電圧を変える。</p>${unitButtons(['transmission-1-U07'])}</div></details>`;
+          const hasOltc = Gm.optOn(x, 'oltc', t);
+          const vqcOn = Gm.ctrlStage(g, t) >= 6 && !(x.readyAt > t) && !(x.downUntil > t) && Gm.ctrlLinked5(g, 'sub', x);
+          const wId = Gm.tapWatchTown(g, id);
+          const wName = A.esc(Gm.nodeOf(g, wId)?.name || wId);
+          let tapHtml = '';
+          if (hasOltc) {
+            const stepNo = ti >= 0 ? ti - 2 : 0;
+            const stepTxt = stepNo > 0 ? `+${stepNo}` : `${stepNo}`;
+            const curTarget = x.tapTarget ?? 1;
+            const userTarget = x.tapTargetUser != null ? x.tapTargetUser : curTarget;
+            const dayNow = Math.floor(t / 24);
+            const mv = x.tapMoves?.day === dayNow ? x.tapMoves : { up: 0, down: 0 };
+            const tgtBtns = Gm.SUB_TAPS.map((tv) => `<button class="btn small ${Math.abs(userTarget - tv) < 1e-6 ? 'on' : ''}" data-oltc="${x.id}:${tv}">${tv.toFixed(3)}</button>`).join('');
+            const vqcTapNote = vqcOn
+              ? `<p class="small"><b>VQC（指令所の段 6）が決めている</b>：いま目標 ${curTarget.toFixed(3)} pu。あなたの設定（${userTarget.toFixed(3)} pu）は段 6 が届かなくなったら戻る</p>`
+              : '';
+            tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（負荷時タップ）：いま ${stepTxt} 段（${tap.toFixed(3)} pu）・目標 ${curTarget.toFixed(3)} pu</summary><div class="in">${vqcTapNote}<div class="gseg gsizes">${tgtBtns}</div><p class="small">負荷をかけたまま 1 段 2.5% ずつ切り換える（戦後復興〜）。見る町（${wName}）の電圧が目標から ±0.02 pu 外れると、1 時間に 1 段ずつ戻す（1 段で約 0.025 pu 動く見込み）。低い kV の線の送り出し電圧を変える。</p><p class="small">きょう動いた段数 <b>${mv.up + mv.down}</b>（上げ ${mv.up}・下げ ${mv.down}）</p>${unitButtons(['transmission-1-U07', 'power-system-U08'])}</div></details>`;
+          } else {
+            // 1.41.1 タップは「−・いまの値・＋」の 1 段。押す前に止まる需要（いまの需要を測った値）を出し、押したら確かめる
+            const tapDn = ti > 0 ? Gm.SUB_TAPS[ti - 1] : null, tapUp = ti >= 0 && ti < Gm.SUB_TAPS.length - 1 ? Gm.SUB_TAPS[ti + 1] : null;
+            const tapBtns = `<button class="btn small" ${tapDn != null ? `data-subtap="${x.id}:${tapDn}"` : 'disabled'} aria-label="タップを下げる">−</button><span class="gtapv"><b>${tap.toFixed(3)} pu</b></span><button class="btn small" ${tapUp != null ? `data-subtap="${x.id}:${tapUp}"` : 'disabled'} aria-label="タップを上げる">＋</button>`;
+            const demNow = g.last?.towns?.[id]?.d || 0;
+            const oltcHint = Gm.techDone(g, 'sub_oltc', lc) && !x.opts?.oltc ? '<p class="small">負荷時タップ切換器を付けると止めずに変えられる（改造）</p>' : '';
+            tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（タップ）：${tap.toFixed(3)} pu</summary><div class="in"><div class="gseg gtapseg">${tapBtns}</div><p class="small">1 段 2.5%（${Gm.SUB_TAPS[0].toFixed(3)}〜${Gm.SUB_TAPS.at(-1).toFixed(3)} pu）。1 段変えると、見る町（${wName}）の電圧は約 0.025 pu 動く見込み。無電圧タップ（明治〜）：変えるとこの変電所が ${Gm.SUB_TAP_DOWN_H} 時間止まり、<b>この町の需要 ${kw(demNow)}（いま）が ${Gm.SUB_TAP_DOWN_H} 時間止まる</b>。低い kV の線の送り出し電圧を変える。</p>${oltcHint}${unitButtons(['transmission-1-U07'])}</div></details>`;
+          }
           const vd = x.varDev || {};
           const mvarStr = (mv) => (mv >= 1 ? `${Math.round(mv * 10) / 10} Mvar` : `${Math.round(mv * 1000)} kvar`);
           const vNames = [
@@ -405,8 +425,12 @@ export function nodePanel(g, lc, id) {
             const it = vd[kind];
             if (!it) continue;
             const O = Gm.SUB_VAR_OPTS[kind];
+            const isOn = it.auto != null ? it.auto : Gm.shuntActiveAt(it.mode || 'always', t);
+            const vqcShuntNote = vqcOn && !(it.readyAt > t)
+              ? `<p class="small"><b>VQC（指令所の段 6）が決めている</b>：いま ${isOn ? '入' : '切'}。あなたの設定（${Gm.SHUNT_MODES[it.mode || 'always'] || '常に'}）は段 6 が届かなくなったら戻る</p>`
+              : '';
             const mBtns = Object.entries(Gm.SHUNT_MODES).map(([mk, ml]) => `<button class="btn small ${(it.mode || 'always') === mk ? 'on' : ''}" data-varmode="${x.id}:${kind}:${mk}">${ml}</button>`).join('');
-            varRows.push(`<div class="gsideitem"><p class="small"><b>${O.name}</b>：${mvarStr(Gm.shuntMvar(x, it))}（${it.readyAt > t ? `工事中 あと${Mn.hoursText(it.readyAt - t)}` : Gm.shuntActiveAt(it.mode || 'always', t) ? '投入中' : '待機中'}）</p><div class="gseg">${mBtns}</div></div>`);
+            varRows.push(`<div class="gsideitem"><p class="small"><b>${O.name}</b>：${mvarStr(Gm.shuntMvar(x, it))}（${it.readyAt > t ? `工事中 あと${Mn.hoursText(it.readyAt - t)}` : isOn ? '投入中' : '待機中'}）</p>${vqcShuntNote}<div class="gseg">${mBtns}</div></div>`);
           }
           const varKey = `subvar-${x.id}`;
           const varBody = `${varRows.length ? varRows.join('') : '<p class="small">調相設備はまだ付いていません（大正から同期調相機、戦後復興からコンデンサ・分路リアクトル）。</p>'}${unitButtons(VAR_UNITS)}`;
@@ -636,6 +660,14 @@ export function nodePanel(g, lc, id) {
       onAll('[data-subtap]', 'click', (e) => {
         const [sid, tap] = e.currentTarget.dataset.subtap.split(':');
         subTapDialog(sid, Number(tap));
+      });
+      onAll('[data-oltc]', 'click', async (e) => {
+        const [sid, tv] = e.currentTarget.dataset.oltc.split(':');
+        const r = Gm.setSubTapTarget(G(), learningNow(), sid, Number(tv));
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        drawDetail(true);
+        band(`負荷時タップの目標を ${r.target.toFixed(3)} pu にした`);
       });
       onAll('[data-varmode]', 'click', async (e) => {
         const [sid, kind, mode] = e.currentTarget.dataset.varmode.split(':');
@@ -975,7 +1007,7 @@ export function linePanel(g, lc, id) {
       ${Cu.lineCtrlLine(g, l)}
       <div class="gsrow2">${actBtns.join('')}</div>
       ${dSec('lstat', '状態と設備', stTxt, statBody)}
-      ${loopBody ? dSec('lloop', '流れの分かれ方と相差角', f.loop ? '輪の中の線' : '枝の線', loopBody) : ''}
+      ${loopBody ? dSec('lloop', '流れの分かれ方と相差角', f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,

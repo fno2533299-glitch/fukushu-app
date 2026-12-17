@@ -18,8 +18,10 @@ export const CTRL_STAGES = [
   { n: 3, name: 'AFC（自動周波数調整）', era: 5, gates: ['afc'], master: true, k: 56, days: 21, what: 'つながった調整池式・ダムが、需要の読み違いで出た周波数のずれを受け持って 0 に戻す' },
   { n: 4, name: '経済運用計算機', era: 6, gates: ['econ'], k: 112, days: 28, what: 'つながった火力を等増分燃料費で配分できる（給電の切り替え）' },
   { n: 5, name: '総合自動給電', era: 6, gates: ['cdt'], master: true, k: 224, days: 35, what: 'マイクロ波でつながった設備を、計算機がオンラインで動かす（起動停止が起動費を見る・γ の自動・全域停電の復旧が早い）' },
+  { n: 6, name: 'VQC（電圧・無効電力の自動制御）', era: 6, gates: ['vqc'], k: 448, days: 42, what: 'マイクロ波でつながった変電所のコンデンサ・リアクトルの入り切りと、負荷時タップの目標を、計算機が毎時決める' },
 ];
-export const CTRL_MAX = 5; // この版で上げられる段
+export const CTRL_MAX = 6; // この版で上げられる段
+export const VQC_HIST = '1967 年、三菱電機の AQC（系統電圧・無効電力制御装置）を関西電力 南大阪変電所に納めた。発電機の電圧調整器・静止調相機・負荷時タップを動かして、系統の電圧と無効電力を保った。給電指令所の計算機で VQC を動かしたと確かめられる最初は 1974 年の東北電力 青森給電指令所（現代）（S53）';
 export const CTRL_DUR_K = 0.8; // 段 1：つながった設備の故障の停止時間
 export const CTRL_HYDRO_MAINT_K = 0.7; // 段 2：つながった水力の保守費
 export const HYDRO_TYPES = ['ror', 'pond', 'dam', 'pumped'];
@@ -116,9 +118,9 @@ export function ctrlFinish(G, t, lc = null) {
   note(G, `指令所が「${S.name}」になった（段 ${c.stage}）`);
   addReport(G, {
     title: `給電指令所：段 ${c.stage}「${S.name}」`,
-    what: `${S.what}。${c.stage === 5 ? '届くのはマイクロ波だけでつながった設備（電力線搬送だけの道には届かない）。' : '効くのは、指令所と回線（電力線搬送・マイクロ波）でつながった設備だけ。'}`,
+    what: `${S.what}。${c.stage >= 5 ? '届くのはマイクロ波だけでつながった設備（電力線搬送だけの道には届かない）。' : '効くのは、指令所と回線（電力線搬送・マイクロ波）でつながった設備だけ。'}`,
     ...(c.stage === 3 ? { why: AFC_WHY } : {}),
-    units: c.stage === 5 ? ['power-system-U06', 'telecom-1-U08', 'telecom-1-U09'] : c.stage === 4 ? ['power-system-U05', 'power-system-U06'] : c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
+    units: c.stage === 6 ? ['power-system-U08'] : c.stage === 5 ? ['power-system-U06', 'telecom-1-U08', 'telecom-1-U09'] : c.stage === 4 ? ['power-system-U05', 'power-system-U06'] : c.stage === 3 ? ['power-system-U02', 'control-1-U07', 'control-1-U08'] : c.stage === 2 ? ['telecom-1-U02', 'telecom-1-U11'] : ['telecom-1-U01', 'telecom-1-U05'],
     ok: true,
   });
 }

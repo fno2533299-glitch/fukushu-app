@@ -134,7 +134,7 @@ function buildY(vs, lines, nodeShunts = null) {
     nbG.push(Float64Array.from(ks, (k) => (k === i ? Gd[i] : off[i].get(k).g)));
     nbB.push(Float64Array.from(ks, (k) => (k === i ? Bd[i] : off[i].get(k).b)));
   }
-  return { ix, ids, N, Bd, Bpd, off, L, nbIdx, nbG, nbB, b1: new Map(), b2: new Map() };
+  return { ix, ids, N, Gd, Bd, Bpd, off, L, nbIdx, nbG, nbB, b1: new Map(), b2: new Map() };
 }
 
 // 高速分離法の本体。buses：[{ p, q（注入。発電が正・pu）, vSet?, gen: { qmax（pu）, qmin?（pu）, qLoad（pu）, vSet? } | null }]、slack：節点の番号
@@ -560,6 +560,143 @@ export function acLineView(G, lc, id) {
   if (!ac || ac.none) return null;
   const a = lineVEnd(G, l, 'a'), b = lineVEnd(G, l, 'b');
   return { ac, collapse: ac.collapse, f: ac.lines.get(id), va: ac.V.get(a), vb: ac.V.get(b), ta: ac.th.get(a), tb: ac.th.get(b), kv: lineKv(l) };
+}
+// 1.43.0 短絡容量（MVA）：Y 行列から PV・Slack 節点を除いた部分行列の逆行列の対角成分 Z_th を求め、S_sc = (1 / |Z_th|) × 100 MVA を返す
+// 発電機や同期調相機が電圧を固定している町は Infinity、網にない／電源がないときは null
+function solveComplexDiag(Ar, Ai, target) {
+  const m = Ar.length;
+  const br = new Float64Array(m), bi = new Float64Array(m);
+  br[target] = 1;
+  for (let k = 0; k < m; k++) {
+    let piv = k, best = Ar[k][k] * Ar[k][k] + Ai[k][k] * Ai[k][k];
+    for (let i = k + 1; i < m; i++) {
+      const mag = Ar[i][k] * Ar[i][k] + Ai[i][k] * Ai[i][k];
+      if (mag > best) (best = mag), (piv = i);
+    }
+    if (!(best > 1e-24)) return null;
+    if (piv !== k) {
+      [Ar[k], Ar[piv]] = [Ar[piv], Ar[k]];
+      [Ai[k], Ai[piv]] = [Ai[piv], Ai[k]];
+      const tr = br[k], ti = bi[k];
+      br[k] = br[piv]; bi[k] = bi[piv];
+      br[piv] = tr; bi[piv] = ti;
+    }
+    const pr = Ar[k][k], pi = Ai[k][k], pd = pr * pr + pi * pi;
+    for (let i = k + 1; i < m; i++) {
+      const ar = Ar[i][k], ai = Ai[i][k];
+      if (!ar && !ai) continue;
+      const fr = (ar * pr + ai * pi) / pd;
+      const fi = (ai * pr - ar * pi) / pd;
+      for (let j = k + 1; j < m; j++) {
+        Ar[i][j] -= fr * Ar[k][j] - fi * Ai[k][j];
+        Ai[i][j] -= fr * Ai[k][j] + fi * Ar[k][j];
+      }
+      br[i] -= fr * br[k] - fi * bi[k];
+      bi[i] -= fr * bi[k] + fi * br[k];
+    }
+  }
+  const xr = new Float64Array(m), xi = new Float64Array(m);
+  for (let i = m - 1; i >= 0; i--) {
+    let sr = br[i], si = bi[i];
+    for (let j = i + 1; j < m; j++) {
+      sr -= Ar[i][j] * xr[j] - Ai[i][j] * xi[j];
+      si -= Ar[i][j] * xi[j] + Ai[i][j] * xr[j];
+    }
+    const pr = Ar[i][i], pi = Ai[i][i], pd = pr * pr + pi * pi;
+    xr[i] = (sr * pr + si * pi) / pd;
+    xi[i] = (si * pr - sr * pi) / pd;
+  }
+  return { r: xr[target], x: xi[target] };
+}
+export function shortCircuitMva(G, net, town, t = G.t, o = {}) {
+  if (!net || net.dc || !net.edges?.length) return null;
+  const vn = townVNode(G, town);
+  const targetV = (net.vnodes || []).includes(vn) ? vn : town;
+  const rules = !!G?.acRules;
+  const f0 = net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+  const ends = net.edges.map((e) => [lineVEnd(G, e, 'a'), lineVEnd(G, e, 'b')]);
+  const ns = net.edges.map((e) => lineCircuits(e, t));
+  const vTap = new Map(), maxKvAt = new Map(), shunts = new Map();
+  let sv = null;
+  if (rules) {
+    const inNet = new Set(net.nodes || []);
+    const tapAgg = new Map();
+    for (const s of G.subs || []) {
+      if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t) continue;
+      const tap = s.tap ?? 1;
+      if (tap !== 1) {
+        const a = tapAgg.get(s.town) || { sum: 0, w: 0 };
+        a.sum += tap * s.mva; a.w += s.mva;
+        tapAgg.set(s.town, a);
+      }
+    }
+    for (const [tw, a] of tapAgg) if (a.w > 0) vTap.set(townVNode(G, tw), a.sum / a.w);
+    if (vTap.size) {
+      net.edges.forEach((e, k) => {
+        const kv = lineKv(e);
+        for (const v of ends[k]) if (vTap.has(v)) maxKvAt.set(v, Math.max(maxKvAt.get(v) || 0, kv));
+      });
+    }
+    sv = subVarActive(G, net, t);
+    for (const c of sv.caps) { const cv = townVNode(G, c.town); shunts.set(cv, (shunts.get(cv) || 0) + (c.mvar * 1000) / AC_SB); }
+    for (const r of sv.res) { const rv = townVNode(G, r.town); shunts.set(rv, (shunts.get(rv) || 0) - (r.mvar * 1000) / AC_SB); }
+  }
+  const tapOfEdge = (e, k) => {
+    if (!rules || !vTap.size) return { ta: 1, tb: 1 };
+    const kv = lineKv(e), [va, vb] = ends[k];
+    return {
+      ta: vTap.has(va) && kv < (maxKvAt.get(va) || 0) ? vTap.get(va) : 1,
+      tb: vTap.has(vb) && kv < (maxKvAt.get(vb) || 0) ? vTap.get(vb) : 1,
+    };
+  };
+  const lines = net.edges.map((e, k) => ({ id: e.id, a: ends[k][0], b: ends[k][1], ...acLinePu(e, f0, ns[k], t), ...tapOfEdge(e, k) }));
+  const Y = buildY(net.vnodes || [], lines, shunts.size ? shunts : null);
+  const ti = Y.ix.get(targetV);
+  if (ti == null) return null;
+  const pvSet = new Set();
+  const liveIds = new Set();
+  if (o.gens) {
+    for (const g of o.gens) if (g.on !== false) (liveIds.add(g.id), pvSet.add(Y.ix.get(g.v)));
+  } else {
+    const readyPs = (net.plants || []).filter((p) => p.readyAt <= t && !(p.downUntil > t) && !p.idle);
+    const activePs = readyPs.filter((p) => p.on !== false);
+    for (const p of activePs.length ? activePs : readyPs) (liveIds.add(p.id), pvSet.add(Y.ix.get(plantVNode(G, p))));
+  }
+  if (rules) {
+    for (const p of hydroCondPlants(G, net, t, liveIds, o.pumping)) pvSet.add(Y.ix.get(plantVNode(G, p)));
+    for (const sc of sv?.syncs || []) pvSet.add(Y.ix.get(townVNode(G, sc.town)));
+  }
+  pvSet.delete(undefined);
+  if (!pvSet.size) return null;
+  if (pvSet.has(ti)) return Infinity;
+  const pq = [];
+  for (let i = 0; i < Y.N; i++) if (!pvSet.has(i)) pq.push(i);
+  const pos = new Map(pq.map((i, j) => [i, j]));
+  const m = pq.length;
+  const Ar = Array.from({ length: m }, () => new Float64Array(m));
+  const Ai = Array.from({ length: m }, () => new Float64Array(m));
+  pq.forEach((i, j) => {
+    Ar[j][j] = Y.Gd[i];
+    Ai[j][j] = Y.Bd[i];
+    for (const [k, oe] of Y.off[i]) {
+      const col = pos.get(k);
+      if (col != null) (Ar[j][col] = oe.g), (Ai[j][col] = oe.b);
+    }
+  });
+  const z = solveComplexDiag(Ar, Ai, pos.get(ti));
+  if (!z) return null;
+  const zAbs = Math.hypot(z.r, z.x);
+  return zAbs > 1e-12 ? (AC_SB / 1000) / zAbs : Infinity;
+}
+// 画面用：町の短絡容量（MVA）と今の電圧
+export function acTownScMva(G, lc, town) {
+  const S = viewOf(G, lc);
+  const r = S.sol.results.find((x) => !x.net.dc && x.net.nodes.includes(town) && x.net.edges.length);
+  if (!r) return null;
+  const mva = shortCircuitMva(G, r.net, town, G.t, { gens: r.genInj, pumping: r.pumping });
+  if (mva == null) return null;
+  const v = acTownView(G, lc, town)?.v ?? null;
+  return { mva, pv: !Number.isFinite(mva), v };
 }
 // テスト用：網を作って、今の時刻の注入で解く（dry）
 export function acNetsNow(G, lc, t = G.t) {

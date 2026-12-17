@@ -6,7 +6,7 @@ import * as J from './gridjapan.js';
 import { buildPrice, closedWhy, CONVS, ERAS, FCS, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, nodeOf, nodeOpen, PLANTS, roundYen, SUB_OPTS, townActive, yearOf } from './griddata.js';
 import { addReport, newMissions, note } from './gridevents.js';
 import { canSpend, eraStatus, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
-import { CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
+import { CTRL_MAX, CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
 import { openedAreas } from './gridstep.js';
 import { askDriveOnTech } from './griddrive.js';
 
@@ -154,6 +154,15 @@ export const TECHS = [
     opensText: '指令所 段 3「AFC（自動周波数調整）」',
     src: 'S46（四国電力 松尾川 1954）',
   },
+  { // 1.43.0 負荷時タップ切換器（OLTC）
+    id: 'sub_oltc', era: 5, year: 1954, conf: false,
+    yearText: '1954 年度（需要が急に増えた年。国内で最初の年は未確認）',
+    name: '負荷時タップ切換',
+    gates: ['tap'], k: 25, days: 12,
+    opens: [{ subOpt: 'oltc' }],
+    opensText: '変電所の改造「負荷時タップ切換器」',
+    src: '日立評論 1955 年 1 月号（S52）',
+  },
 
   // ---- 高度成長（era: 6） ----
   {
@@ -276,6 +285,14 @@ export const TECHS = [
     opensText: '指令所 段 5「総合自動給電」',
     src: 'S50（東北電力 1967）',
   },
+  { // 1.43.0 指令所 段 6（VQC）
+    id: 'ctrl6', era: 6, year: 1967, conf: true,
+    name: 'VQC（指令所 段 6）',
+    gates: ['vqc'], k: 448, days: 42, ctrlStage: 6,
+    opens: [{ ctrl: 6 }],
+    opensText: '指令所 段 6「VQC（電圧・無効電力の自動制御）」',
+    src: '三菱電機技報 Vol.41 No.5（1967）（S53）',
+  },
   // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談でベクトル制御が選べる）
   { id: 'vector', era: 6, year: 1979, conf: true, name: 'ベクトル制御（誘導電動機）', gates: ['vector'], k: 25, days: 12, opens: [{ drive: 'vec' }], opensText: '工場の相談でベクトル制御', src: '電気学会 でんきの礎 第9回（1979 東芝・安川）' },
   // 1.36.0 火力の改造（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
@@ -290,7 +307,7 @@ export const TECHS = [
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive) ? '選べる' : t?.opens?.some((o) => o.mod) ? 'できる' : t?.opens?.some((o) => o.sps) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
@@ -436,7 +453,7 @@ export function syncCtrlTechStage(G) {
   const c = G?.ctrl;
   if (!c || (c.readyAt || 0) > (G?.t || 0)) return false;
   let changed = false;
-  while ((c.stage || 0) < 5 && G?.tech?.[`ctrl${(c.stage || 0) + 1}`]) {
+  while ((c.stage || 0) < CTRL_MAX && G?.tech?.[`ctrl${(c.stage || 0) + 1}`]) {
     c.stage = (c.stage || 0) + 1;
     changed = true;
     if (c.stage >= 5 && c.gammaAuto === undefined) c.gammaAuto = true;

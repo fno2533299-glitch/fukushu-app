@@ -323,16 +323,16 @@ export function subOptDialog(id) {
   const rows = list
     .map(({ key, name, q }) => {
       const O = Gm.SUB_OPTS[key];
-      const nextAvg = Gm.subAvgOutage(g, lc, s, { diff: curInfo.diff || key === 'diff', buchholz: curInfo.buchholz || key === 'buchholz', staticRelay: curInfo.staticRelay || key === 'staticRelay' });
-      const avgTxt = `<small>故障 1 回あたりの止まる時間：平均 ${curAvg.avgHours.toFixed(1)} → ${nextAvg.avgHours.toFixed(1)} 時間</small>`;
+      const nextAvg = O.kind === 'tap' ? null : Gm.subAvgOutage(g, lc, s, { diff: curInfo.diff || key === 'diff', buchholz: curInfo.buchholz || key === 'buchholz', staticRelay: curInfo.staticRelay || key === 'staticRelay' });
+      const avgTxt = nextAvg ? `<small>故障 1 回あたりの止まる時間：平均 ${curAvg.avgHours.toFixed(1)} → ${nextAvg.avgHours.toFixed(1)} 時間</small>` : '';
       return `<div class="gitem gopt"><p class="spread grow"><span><b>${optIcon(key)}${A.esc(name)}</b><small>${A.esc(O.desc)}</small>${avgTxt}</span>${q.ok ? `<button class="btn small" data-addsubopt="${key}">${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}</button>` : ''}</p>${q.ok ? '' : whyHtml(q)}</div>`;
     })
     .join('');
   const hours = list.find((x) => x.q.ok)?.q.hours;
   sheet(
-    `<h2>保護リレーを足す</h2>
+    `<h2>変電所の改造・保護リレーを足す</h2>
     <p class="small">${A.esc(Gm.nodeOf(g, s.town).name)}の変圧器（${s.mva} MVA）・いまの保護：${A.esc(curInfo.label)}</p>
-    ${rows || '<p class="small">足せる保護リレーはありません</p>'}
+    ${rows || '<p class="small">足せる改造・保護リレーはありません</p>'}
     <p class="small">後から工事するぶん、建設のときに足す費用の ${Gm.RETRO_K} 倍。${hours ? `工期 ゲームの ${hours}時間。` : ''}工事の間も変圧器は止めず、効くのは工事が終わってから。残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
@@ -356,9 +356,32 @@ export function subVarDialog(id) {
   if (!s || !g.acRules) return;
   const pickMode = { cap: s.varDev?.cap?.mode || 'always', re: s.varDev?.re?.mode || 'night' };
   const chg = Gm.subLineChargeMvar(g, s.town, g.t);
+  const sc = Gm.acTownScMva(g, lc, s.town);
+  const scLine = sc?.pv
+    ? '<p class="small">発電機（または同期調相機）が電圧を保っている町（無効電力が上限に当たっていない限り、電圧はほとんど動かない）。</p>'
+    : sc && sc.mva > 0
+      ? `<p class="small">この町の短絡容量：約 <b>${Math.round(sc.mva)} MVA</b>${sc.v != null ? ` ・ いまの電圧 <b>${sc.v.toFixed(3)} pu</b>` : ''}</p>`
+      : '';
   // 1.41.1 ボタンに大きさ（Mvar）と工期を書く
   const priceBtn = (attr, q, label) => `<button class="btn small" ${attr}>${label}<small>${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''}・工期 ${Mn.hoursText(q.hours)}</small></button>`;
   const mvarTxt = (v) => (v >= 1 ? `${Math.round(v * 10) / 10} Mvar` : `${Math.round(v * 1000)} kvar`);
+  const estLines = (kind, sizes, curMv) => {
+    if (!sc || sc.pv || !(sc.mva > 0) || sc.v == null) return '';
+    const cand = sizes.filter((mv) => mv > curMv && mv <= s.mva);
+    if (!cand.length) return '';
+    const scInt = Math.round(sc.mva);
+    const items = cand.map((mv) => {
+      if (kind === 'sync') {
+        const dq = sc.v < 1 ? mv : sc.v > 1 ? -mv * Gm.SYNC_COND_LEAD_K : 0;
+        const vEst = sc.v < 1 ? Math.min(1, sc.v + mv / sc.mva) : sc.v > 1 ? Math.max(1, sc.v - (mv * Gm.SYNC_COND_LEAD_K) / sc.mva) : 1;
+        return `<li><b>${mv} Mvar</b>：いま ${sc.v.toFixed(3)} pu → 約 ${vEst.toFixed(3)} pu（1.000 pu に向かう向き。ΔV ≈ ${dq >= 0 ? '+' : '−'}${Math.abs(dq).toFixed(1)} Mvar ÷ ${scInt} MVA）</li>`;
+      }
+      const dq = (kind === 'cap' ? 1 : -1) * (mv - curMv);
+      const vEst = sc.v + dq / sc.mva;
+      return `<li><b>${mv} Mvar</b>：いま ${sc.v.toFixed(3)} pu → 約 ${vEst.toFixed(3)} pu（ΔV ≈ ΔQ ÷ 短絡容量 ＝ ${dq >= 0 ? '+' : '−'}${Math.abs(dq)} Mvar ÷ ${scInt} MVA）</li>`;
+    }).join('');
+    return `<p class="small">入れたあとの見込み：</p><ul class="gnotes">${items}</ul>`;
+  };
 
   const syncCur = s.varDev?.sync;
   const syncQuotes = Gm.SYNC_COND_SIZES.map((mvar) => ({ mvar, q: Gm.quoteSubVar(g, lc, id, 'sync', { mvar }) }));
@@ -369,6 +392,7 @@ export function subVarDialog(id) {
     <p><b>同期調相機</b><small>大正〜・その変電所の電圧を 1.000 pu に保つ（遅れ容量まで／進み ×0.5・損失 1.5%、定着で低減）。2〜50 Mvar から選ぶ。</small></p>
     ${syncCur ? `<p class="small">いま：${syncCur.mvar} Mvar${syncCur.readyAt > g.t ? `（工事中・あと${Mn.hoursText(syncCur.readyAt - g.t)}）` : '（運転中）'}</p>` : ''}
     <div class="gseg gvarsz">${syncQuotes.map(({ mvar, q }) => (syncCur?.mvar || 0) >= mvar ? `<span class="tag ok">${mvar} Mvar（済）</span>` : q.ok ? priceBtn(`data-addsubvar="sync:${mvar}"`, q, `${mvar} Mvar`) : mvar > s.mva ? '' : `<button class="btn small" disabled>${mvar} Mvar</button>`).join('')}</div>
+    ${estLines('sync', Gm.SYNC_COND_SIZES, syncCur?.mvar || 0)}
     ${syncBig ? `<p class="small">変圧器（${s.mva} MVA）より大きい大きさは選べない。大きくするときは差の分だけ払う。</p>` : ''}
     ${syncFirstFail ? whyHtml(syncFirstFail) : ''}
   </div>`;
@@ -386,17 +410,19 @@ export function subVarDialog(id) {
       ${cur ? `<p class="small">いま：${mvarTxt(curMv)}（${Gm.SHUNT_MODES[cur.mode] || '常に'}）${cur.readyAt > g.t ? `（工事中・あと${Mn.hoursText(cur.readyAt - g.t)}）` : ''}</p>` : ''}
       ${modeRow}
       <div class="gseg gvarsz">${qs.map(({ mvar, q }) => (curMv >= mvar ? `<span class="tag ok">${mvar} Mvar（済）</span>` : q.ok ? priceBtn(`data-addsubvar="${kind}:${mvar}"`, q, `${mvar} Mvar`) : mvar > s.mva ? '' : `<button class="btn small" disabled>${mvar} Mvar</button>`)).join('')}</div>
+      ${estLines(kind, Gm.SHUNT_SIZES, curMv)}
       ${big ? `<p class="small">変圧器（${s.mva} MVA）より大きい大きさは選べない。足すときは差の分だけ払う。</p>` : ''}
       ${firstFail ? whyHtml(firstFail) : ''}
     </div>`;
   };
   const capHtml = shuntBlock('cap', '戦後復興〜・電圧が下がりやすい昼に進み無効電力を補う（Q ∝ V²）。5〜100 Mvar から選ぶ。');
-  const reHtml = shuntBlock('re', '戦後復興（研究「275 kV 超高圧送電」）〜・軽負荷の夜に充電電流を打ち消して電圧の上昇を抑える（Q ∝ V²）。目安はつながる線の充電容量の半分ほど。');
+  const reHtml = shuntBlock('re', '戦後復興（研究「275 kV 超高圧送電」）〜・軽負荷の夜に充電電流を打ち消して電圧の上昇を抑える（Q ∝ V²）。目安はつながる線の充電容量の半分〜7 割ほど（夜の軽い時間ほど多く要る）。');
   const varUnits = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
 
   sheet(
     `<h2>調相設備を足す</h2>
     <p class="small">${A.esc(Gm.nodeOf(g, s.town).name)}の変圧器（${s.mva} MVA）${chg.count ? ` ・ つながる線の充電容量 合計 <b>${chg.totalMvar.toFixed(1)} Mvar</b>` : ''}</p>
+    ${scLine}
     ${syncHtml}${capHtml}${reHtml}
     <p class="small">残高 ${coinText(balance())} ・ 収益 ${yenShort(g.yen)}</p>
     ${unitButtons(varUnits)}`,
@@ -964,9 +990,9 @@ export function renderBuildCardInto(sb) {
     U.B.opts ||= {};
     const subSizes = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(g, Gm.subSizeEra(m), 0, lc) !== 'no');
     if (!subSizes.includes(U.B.mva)) U.B.mva = subSizes[0];
-    const availRelays = Object.entries(Gm.SUB_OPTS).filter(([, O]) => Gm.eraStatus(g, O.era, 0, lc) === 'ok');
+    const availRelays = Object.entries(Gm.SUB_OPTS).filter(([, O]) => O.kind !== 'tap' && Gm.eraStatus(g, O.era, 0, lc) === 'ok');
     for (const [k] of Object.entries(U.B.opts)) {
-      if (U.B.opts[k] && (!Gm.SUB_OPTS[k] || Gm.eraStatus(g, Gm.SUB_OPTS[k].era, 0, lc) !== 'ok' || !lc.gate.prot)) delete U.B.opts[k];
+      if (U.B.opts[k] && (!Gm.SUB_OPTS[k] || Gm.SUB_OPTS[k].kind === 'tap' || Gm.eraStatus(g, Gm.SUB_OPTS[k].era, 0, lc) !== 'ok' || !lc.gate.prot)) delete U.B.opts[k];
     }
     q = Gm.quoteSub(g, lc, { town: U.B.town, mva: U.B.mva, opts: U.B.opts });
     title = `${A.esc(Gm.nodeOf(g, U.B.town).name)}に<br>変圧器（変電所）`;

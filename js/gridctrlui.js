@@ -48,8 +48,13 @@ export function ctrlPanel(g, lc) {
       ? '<small class="gfact">史実：1960〜1962年</small>'
       : n === 5 && Gm.modeOf(g) === 'history'
         ? '<small class="gfact">史実：1967年12月末、東北電力の総合自動給電装置が運用に入った。AFC（昭和38・39・41年）と経済負荷配分（ELD、昭和40年）をオンラインで一体にした（S50）</small>'
-        : '';
-    return `<div class="row${n === stage ? ' now' : ''}"><span><b>段 ${n}「${A.esc(s.name)}」</b>${s.what ? `<small>${A.esc(s.what)}</small>` : ''}${hist}${units}</span><small>${right}</small></div>`;
+        : n === 6 && Gm.modeOf(g) === 'history'
+          ? `<small class="gfact">史実：${A.esc(Gm.VQC_HIST)}</small>`
+          : '';
+    const vqcStat = n === 6 && done
+      ? `<small>届いている変電所 ${g.subs.filter((x) => x.readyAt <= t && x.downUntil <= t && Gm.ctrlLinked5(g, 'sub', x, reach)).length} か所・きょうの自動操作 ${c.vqcDay === Math.floor(t / 24) ? c.vqcMoves || 0 : 0} 回</small>`
+      : '';
+    return `<div class="row${n === stage ? ' now' : ''}"><span><b>段 ${n}「${A.esc(s.name)}」</b>${s.what ? `<small>${A.esc(s.what)}</small>` : ''}${vqcStat}${hist}${units}</span><small>${right}</small></div>`;
   }).join('');
   const stageBtn = !building && !c.doing && q.ok ? `<button class="btn primary gwide" data-ctrlstage>段 ${q.stage}「${A.esc(S[q.stage].name)}」に改造する（${yen(q.cost)}・${S[q.stage].days}日）</button>` : '';
   // つながった発電所

@@ -621,10 +621,17 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
         ? `この町に入る最も高い電圧の線（${st.lineK.name}・${st.line.km.toFixed(1)} km・${st.line.n}回線）。同じ電力なら電圧が高いほど電流が小さくなり、送電損失（I²R）と電圧降下が減る。`
         : '直流 200 V の配電線で直接届けている。電圧が低いため遠くへ送るほど損失が大きくなる。';
       break;
-    case 'sub':
+    case 'sub': {
       title = `変電所（合計 ${st.subMva} MVA）`;
       text = `変圧器で ${st.lineK ? `${st.lineK.kv} kV` : '高圧'} を配電の 3.3 kV に下げる。鉄損（容量の 0.5% が常時）と銅損（負荷率の 2 乗）があり、負荷率 58% 前後で効率が最大になる。`;
-      break;
+      let subVoltage = '';
+      if (g.acRules) {
+        const curV = g.acLast && g.last && g.acLast.t === g.last.t ? g.acLast.towns?.[townId]?.v : null;
+        const dv = g.acDayV?.[townId];
+        subVoltage = `この町の電圧：いま ${curV != null ? `${curV.toFixed(2)} pu` : '—'}（昼 ${dv?.day != null ? dv.day.toFixed(2) : '—'}・夜 ${dv?.night != null ? dv.night.toFixed(2) : '—'}）`;
+      }
+      return { key, title, text, subVoltage, subTapOpen: !!lc?.gate?.tap, units: base.units, pic: base.pic || null };
+    }
     case 'conv': {
       const names = [...new Set(st.convs.map((c) => Gm.CONVS[c.type].short))].join('・');
       title = `電鉄用の変換所（${names || '変換所'}・合計 ${kw(st.convKw)}）`;

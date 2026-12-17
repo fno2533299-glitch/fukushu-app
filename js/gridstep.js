@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
+  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -14,7 +14,7 @@ import {
   addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
   newMissions, note, oosDisturb, raise,
 } from './gridevents.js';
-import { bustleAll, bustleRateK, deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour } from './gridbuild.js';
+import { bustleAll, bustleRateK, deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour, tapWatchTown } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
@@ -44,6 +44,72 @@ function freqUpReport(G, r, t, demOf) {
   for (const [k, v] of Object.entries(G.freqUpRep || {})) if (v.d >= day - 1) keep[k] = v;
   keep[nk] = { d: day, x: r.x };
   G.freqUpRep = keep;
+}
+
+// 1.43.0 負荷時タップ切換器（OLTC）の毎時 1 段調整と、指令所 段 6（VQC）の毎時自動制御（交流潮流を解く直前に呼ぶ）
+function vqcOltcHour(G, lc, t, reach, stg6) {
+  const day = Math.floor(t / 24);
+  const h = ((t % 24) + 24) % 24;
+  const isDay = h >= 8 && h < 20;
+  const prevTowns = G.acLast?.t === t - 1 ? G.acLast.towns : null;
+  if (G.ctrl && G.ctrl.vqcDay !== day) {
+    G.ctrl.vqcDay = day;
+    G.ctrl.vqcMoves = 0;
+  }
+  const waitH = stg6 && perfNow(G, lc, 'vqc') >= 0.5 ? 1 : 2;
+  for (const s of G.subs || []) {
+    const ready = !(s.readyAt > t) && !(s.downUntil > t);
+    const vqcOn = stg6 && ready && ctrlLinked5(G, 'sub', s, reach);
+    const vd = s.varDev;
+    if (vqcOn) {
+      const tv = prevTowns?.[s.town];
+      if (vd && tv && !tv.collapse && tv.v != null) {
+        const v = tv.v;
+        const cap = vd.cap && !(vd.cap.readyAt > t) && shuntMvar(s, vd.cap) > 0 ? vd.cap : null;
+        const re = vd.re && !(vd.re.readyAt > t) && shuntMvar(s, vd.re) > 0 ? vd.re : null;
+        const isOn = (it) => (it.auto != null ? it.auto : shuntActiveAt(it.mode || 'always', t));
+        const canSw = (it) => !(it.autoUntil > t);
+        let switched = false;
+        if (v > 1.03) {
+          if (cap && isOn(cap) && canSw(cap)) (cap.auto = false), (cap.autoUntil = t + waitH), (switched = true);
+          else if (re && !isOn(re) && canSw(re)) (re.auto = true), (re.autoUntil = t + waitH), (switched = true);
+        } else if (v < 0.97) {
+          if (re && isOn(re) && canSw(re)) (re.auto = false), (re.autoUntil = t + waitH), (switched = true);
+          else if (cap && !isOn(cap) && canSw(cap)) (cap.auto = true), (cap.autoUntil = t + waitH), (switched = true);
+        }
+        if (switched && G.ctrl) G.ctrl.vqcMoves = (G.ctrl.vqcMoves || 0) + 1;
+      }
+      if (optOn(s, 'oltc', t)) {
+        if (s.tapTargetUser == null) s.tapTargetUser = s.tapTarget ?? 1;
+        s.tapTarget = isDay ? 1.01 : 0.99;
+      }
+    } else {
+      if (vd?.cap && vd.cap.auto != null) (delete vd.cap.auto), delete vd.cap.autoUntil;
+      if (vd?.re && vd.re.auto != null) (delete vd.re.auto), delete vd.re.autoUntil;
+      if (s.tapTargetUser != null) {
+        s.tapTarget = s.tapTargetUser;
+        delete s.tapTargetUser;
+      }
+    }
+    if (ready && optOn(s, 'oltc', t)) {
+      if (s.tapMoves?.day !== day) s.tapMoves = { day, up: 0, down: 0 };
+      const w = tapWatchTown(G, s.town);
+      const tv = prevTowns?.[w];
+      if (tv && !tv.collapse && tv.v != null) {
+        const target = s.tapTarget ?? 1;
+        const cur = s.tap ?? 1;
+        let idx = SUB_TAPS.findIndex((x) => Math.abs(x - cur) < 1e-6);
+        if (idx < 0) idx = 2;
+        if (tv.v < target - 0.02 && idx < SUB_TAPS.length - 1) {
+          s.tap = SUB_TAPS[idx + 1];
+          s.tapMoves.up++;
+        } else if (tv.v > target + 0.02 && idx > 0) {
+          s.tap = SUB_TAPS[idx - 1];
+          s.tapMoves.down++;
+        }
+      }
+    }
+  }
 }
 
 export function step(G, lc) {
@@ -164,6 +230,9 @@ export function step(G, lc) {
   const netVStat = new Map();
   const tAc = globalThis.__dc && G.acRules ? performance.now() : 0; // 1.41.1 決まりの重さを測る（測る_本州275.mjs）
   if (G.acRules) {
+    const stg6 = ctrlStage(G, t) >= 6;
+    const hasOltc = (G.subs || []).some((s) => optOn(s, 'oltc', t) || s.tapTargetUser != null || s.varDev?.cap?.auto != null || s.varDev?.re?.auto != null);
+    if (stg6 || hasOltc) vqcOltcHour(G, lc, t, reach, stg6);
     const nextVCut = {};
     for (const [n, vc] of Object.entries(G.vCut || {})) if (vc && vc.until > t + 1) nextVCut[n] = vc;
     const nextVOver = {};

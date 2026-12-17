@@ -591,6 +591,10 @@ button.tile:active { border-color: var(--primary); }
 .btn.gwarn { background: var(--ng); border-color: var(--ng); color: #fff; }
 .gmap { display: block; width: 100%; height: auto; background: var(--sea); touch-action: manipulation; }
 .gmap .gnode, .gmap .gline { cursor: pointer; }
+.gmap .gvring { fill: none; stroke-width: 2.6; pointer-events: none; }
+.gmap .gvring.warn { stroke: var(--gwarn); }
+.gmap .gvring.red { stroke: var(--ng); }
+.gmap .gvring.sm { stroke-width: 2; }
 .gmap text { font-family: inherit; }
 .gmap .gname { font-size: 9px; font-weight: 600; text-anchor: middle; fill: var(--text); paint-order: stroke; stroke: var(--land); stroke-width: 3.5px; stroke-linejoin: round; }
 .gmap .glabel { font-size: 7px; text-anchor: middle; fill: var(--muted); paint-order: stroke; stroke: var(--land); stroke-width: 3px; }

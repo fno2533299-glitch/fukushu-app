@@ -150,6 +150,8 @@ function townObjectSheet(townId, key, sub = null) {
     `<h2>${A.esc(info.title)}</h2>
     ${info.decorKind ? decorPicHtml(info.decorKind) : info.pic ? pic(info.pic, 'wide') : ''}
     <p>${A.esc(info.text)}</p>
+    ${info.subVoltage ? `<p class="small">${A.esc(info.subVoltage)}</p>` : ''}
+    ${key === 'sub' && g.acRules ? (info.subTapOpen ? '<p><button class="btn primary gwide" data-opensubdetail>変電所の詳細を開く（タップ・調相設備）</button></p>' : '<p class="small">タップの操作は単元「配電・電圧調整（送配電工学1 U07）」で 1 問正解すると開く。</p>') : ''}
     ${ask ? `<p><button class="btn primary gwide" data-openconsult="${A.esc(ask.id)}">相談を見る（あと ${Math.max(1, Math.ceil((ask.until - g.t) / 24))} 日）</button></p>` : ''}
     ${dAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(dAsk.id)}">製紙工場の相談を見る（あと ${Math.max(1, Math.ceil((dAsk.until - g.t) / 24))} 日）</button></p>` : ''}
     ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}
@@ -157,6 +159,11 @@ function townObjectSheet(townId, key, sub = null) {
     ${info.plants ? info.plants.map((x) => `<p><button class="btn ${x.on ? 'primary ' : ''}gwide" data-openplant="${A.esc(x.id)}">発電所を見る${info.plants.length > 1 ? `（${A.esc(x.label)}）` : ''}</button></p>`).join('') : ''}
     ${info.units.length ? `<h3>関係する単元</h3>${unitButtons(info.units)}` : ''}`,
     ({ onAll, close }) => {
+      onAll('[data-opensubdetail]', 'click', () => {
+        close();
+        closeTownView();
+        openSel('node', townId, true);
+      });
       onAll('[data-openconsult]', 'click', (e) => {
         const id = e.currentTarget.dataset.openconsult;
         close();
@@ -704,11 +711,12 @@ const HAZ_ICON = {
   diff: '<path d="M-4.8,0 H-1.5 M-2.8,-1.8 L-1,0 L-2.8,1.8 M4.8,0 H1.5 M2.8,-1.8 L1,0 L2.8,1.8"/>', // 1.23.0 比率差動
   buchholz: '<circle cx="-1.8" cy="1.8" r="1.5"/><circle cx="1.8" cy="-0.4" r="1.3"/><circle cx="-0.4" cy="-3.2" r="1.1"/>', // 1.23.0 ブッフホルツ
   staticRelay: '<rect x="-3.4" y="-3.4" width="6.8" height="6.8" rx="1.1"/><path d="M-1.8,0.4 L-0.4,-1.8 L0.6,1.4 L1.8,-0.6"/>', // 1.23.0 静止形
+  oltc: '<path d="M-3.5,-2.5 H3.5 M-3.5,2.5 H3.5 M0,-4.5 V4.5 M-1.8,-2.8 L0,-4.6 L1.8,-2.8 M-1.8,2.8 L0,4.6 L1.8,2.8"/>', // 1.43.0 負荷時タップ切換器
 };
-const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信', diff: '内部故障', buchholz: 'ガス検知', staticRelay: '静止形' };
+const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信', diff: '内部故障', buchholz: 'ガス検知', staticRelay: '静止形', oltc: '負荷時タップ' };
 // 1.6.5 送電線の対策の印：その対策で防ぐ危険の絵に、右下の小さな ✓（緑）。架空地線＝雷・耐塩がいし＝塩害・相間スペーサ＝雪・消弧リアクトル＝地絡・分路リアクトル＝充電電流・埋設＝錨
 const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor', carrier: 'phone' };
-const SUB_OPT_HAZ = { diff: 'diff', buchholz: 'buchholz', staticRelay: 'staticRelay' };
+const SUB_OPT_HAZ = { diff: 'diff', buchholz: 'buchholz', staticRelay: 'staticRelay', oltc: 'oltc' };
 const CHECK = '<path class="gchkb" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/><path class="gchk" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/>';
 const optGlyph = (o) => {
   const h = OPT_HAZ[o] || SUB_OPT_HAZ[o];
@@ -758,6 +766,16 @@ function missRing(g, id, x, y, r) {
   const dash = k >= 1 ? '' : ` stroke-dasharray="${(C * k).toFixed(1)} ${C.toFixed(1)}"`;
   return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" class="gmiss${r < 10 ? ' sm' : ''}" transform="rotate(-90 ${x.toFixed(1)} ${y.toFixed(1)})"${dash}/>`;
 }
+// 1.43.0 電圧外れの町の色（g.acRules のみ。赤：0.90 未満／1.10 超／崩壊、黄：0.95〜1.05 の外。需要 0 の町は 1.10 超・高電圧崩壊だけ赤）
+function volRing(g, id, x, y, r) {
+  if (!g.acRules || g.acLast?.t !== g.last?.t) return '';
+  const tv = g.acLast?.towns?.[id];
+  if (!tv) return '';
+  const red = tv.collapse ? !tv.noDem || tv.why === 'high' : tv.v != null && (tv.v > 1.1 || (!tv.noDem && tv.v < 0.9));
+  const warn = !red && !tv.noDem && tv.v != null && (tv.v < 0.95 || tv.v > 1.05);
+  if (!red && !warn) return '';
+  return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" class="gvring ${red ? 'red' : 'warn'}${r < 10 ? ' sm' : ''}"/>`;
+}
 // 地点1つの絵。full：絵で描く／点で描く。c：建設モードの候補（'can'・'sel'）。lines：名前（1〜2行）。open：開いている地点か
 function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null, hzNo = false }) {
   const t = g.t;
@@ -774,6 +792,7 @@ function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null
   // 1.6.4：稼働の光（点の地点はいつも。絵の地点は引いて見たときだけ）・周波数の色（網に入っている地点にほのかな円）
   const glow = plants.length && (!full || (Gm.isJapan(g) && VIEW.w >= 150)) ? plantGlow(g, n, x, y, plants) : '';
   const miss = n.town ? missRing(g, n.id, x, y, full ? 19 : 6.8) : '';
+  const vring = n.town ? volRing(g, n.id, x, y, full ? 16 : 5.4) : '';
   const tint = hz ? `<circle cx="${f(x)}" cy="${f(y)}" r="${full ? 13 : 7}" class="ghztint h${hz}"/>` : '';
   if (!full) {
     // 点：町は灯り具合の色、変換所は小さな四角、炭田は小さな黒い山、水力の用地は小さな菱形
@@ -785,7 +804,7 @@ function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null
         : n.coal
           ? `<path d="M${f(x - 4.4)},${f(y + 3.2)} L${f(x)},${f(y - 3.6)} L${f(x + 4.4)},${f(y + 3.2)}Z" class="gdotc c${plants.length ? ' has' : ''}"/>`
           : `<path d="M${f(x)},${f(y - 3.6)} L${f(x + 3.6)},${f(y)} L${f(x)},${f(y + 3.6)} L${f(x - 3.6)},${f(y)}Z" class="gdotc s${plants.length ? ' has' : ''}"/>`;
-    return `<g class="${cls}" data-node="${n.id}"><circle cx="${f(x)}" cy="${f(y)}" r="9" fill="transparent"/>${glow}${tint}${miss}${dot}${inc ? `<circle cx="${f(x + 4)}" cy="${f(y - 4)}" r="3" fill="var(--ng)"/>` : ''}</g>`;
+    return `<g class="${cls}" data-node="${n.id}"><circle cx="${f(x)}" cy="${f(y)}" r="9" fill="transparent"/>${glow}${tint}${vring}${miss}${dot}${inc ? `<circle cx="${f(x + 4)}" cy="${f(y - 4)}" r="3" fill="var(--ng)"/>` : ''}</g>`;
   }
   // 1.5.3：町は家並み（灯ると窓が光り、まわりに光の輪）、1.10.1 炭田は小さな黒い石炭の山、1.13.0 変換所は四角と双方向矢印、水力の用地は菱形。発電所・変電所・FC は種類のアイコンを横に出し、短い線でつなぐ（gridart.js）
   let body = n.town
@@ -822,7 +841,7 @@ function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null
   const name = lines.length ? `<text y="${f(ty)}" class="gname${anc ? ` a${anc.trim()}` : ''}">${lines.map((v, i) => `<tspan x="${f(tx)}" dy="${i ? 10.5 : 0}">${A.esc(v)}</tspan>`).join('')}</text>` : '';
   // 1.6.4 建設モード：周波数が違うためにつなげない地点に短い札（押すと理由。buildTap → whyNot）
   const hzTag = hzNo ? `<g class="ghztag"><rect x="${f(x - 27)}" y="${f(y - 36)}" width="54" height="13" rx="6.5"/><text x="${f(x)}" y="${f(y - 26.5)}">周波数違い</text></g>` : '';
-  return `<g class="${cls}" data-node="${n.id}"><circle cx="${f(x)}" cy="${f(y)}" r="23" fill="transparent"/>${glow}${tint}${ring}${miss}${body}
+  return `<g class="${cls}" data-node="${n.id}"><circle cx="${f(x)}" cy="${f(y)}" r="23" fill="transparent"/>${glow}${tint}${vring}${ring}${miss}${body}
       ${name}${hzTag}
       ${inc ? `<circle cx="${f(x + 12)}" cy="${f(y + 8)}" r="6" fill="var(--ng)"/><text x="${f(x + 12)}" y="${f(y + 11)}" class="gbang">!</text>` : ''}</g>`;
 }

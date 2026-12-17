@@ -348,12 +348,10 @@ export function subVarActive(G, net, t) {
     if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t || !s.varDev) continue;
     const vd = s.varDev;
     if (vd.sync && !(vd.sync.readyAt > t) && vd.sync.mvar > 0) syncs.push({ sub: s, town: s.town, mvar: vd.sync.mvar });
-    if (vd.cap && !(vd.cap.readyAt > t) && shuntMvar(s, vd.cap) > 0 && shuntActiveAt(vd.cap.mode || 'always', t)) {
-      caps.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.cap) });
-    }
-    if (vd.re && !(vd.re.readyAt > t) && shuntMvar(s, vd.re) > 0 && shuntActiveAt(vd.re.mode || 'always', t)) {
-      res.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.re) });
-    }
+    const capOn = vd.cap && !(vd.cap.readyAt > t) && shuntMvar(s, vd.cap) > 0 && (vd.cap.auto != null ? vd.cap.auto : shuntActiveAt(vd.cap.mode || 'always', t));
+    if (capOn) caps.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.cap) });
+    const reOn = vd.re && !(vd.re.readyAt > t) && shuntMvar(s, vd.re) > 0 && (vd.re.auto != null ? vd.re.auto : shuntActiveAt(vd.re.mode || 'always', t));
+    if (reOn) res.push({ sub: s, town: s.town, mvar: shuntMvar(s, vd.re) });
   }
   return { syncs, caps, res };
 }

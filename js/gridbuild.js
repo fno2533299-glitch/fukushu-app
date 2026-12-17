@@ -616,7 +616,7 @@ export function quoteSubOpt(G, lc, id, o) {
   const O = SUB_OPTS[o];
   if (!s || !O) return { ok: false, why: '変電所と保護リレーを選ぶ' };
   if (s.opts?.[o]) return { ok: false, why: s.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
-  if (eraStatus(lc, O.era) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+  if (eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
   if (gc) return gc;
   const otc = techCheck(G, lc, { subOpt: o }, false);
@@ -637,11 +637,29 @@ export function addSubOpt(G, lc, id, o) {
   s.cost += q.base;
   return q;
 }
-// 1.41.0 変電所のタップ切換（無電圧タップ：3時間停止）・調相設備（同期調相機・電力用コンデンサ・分路リアクトル）
+// 1.43.0 負荷時タップ切換器（OLTC）：目標の電圧を選ぶ（停止しない・1時間ごとに 1 段ずつ自動で追う）
+export function setSubTapTarget(G, lc, subId, target) {
+  if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
+  const s = G.subs.find((x) => x.id === subId);
+  if (!s) return { ok: false, why: '変電所がない' };
+  if (s.readyAt > G.t) return { ok: false, why: '工事中の変電所は変えられない' };
+  if (!optOn(s, 'oltc', G.t)) return { ok: false, why: '負荷時タップ切換器が付いていない' };
+  const gc = gateCheck(lc, ['tap'], false);
+  if (gc) return gc;
+  const v = SUB_TAPS.find((x) => Math.abs(x - Number(target)) < 1e-6);
+  if (v == null) return { ok: false, why: '目標の電圧を選ぶ' };
+  const cur = s.tapTargetUser != null ? s.tapTargetUser : (s.tapTarget ?? 1);
+  if (Math.abs(cur - v) < 1e-6) return { ok: false, why: 'いまの目標と同じ' };
+  if (s.tapTargetUser != null) s.tapTargetUser = v;
+  else s.tapTarget = v;
+  return { ok: true, sub: s, target: v, oltc: true };
+}
+// 1.41.0 変電所のタップ切換（無電圧タップ：3時間停止。1.43.0 負荷時タップ切換器が付いているときは目標を変えるだけ）・調相設備（同期調相機・電力用コンデンサ・分路リアクトル）
 export function setSubTap(G, lc, subId, tap) {
   if (!G?.acRules) return { ok: false, why: 'この系統では使えない' };
   const s = G.subs.find((x) => x.id === subId);
   if (!s) return { ok: false, why: '変電所がない' };
+  if (optOn(s, 'oltc', G.t)) return setSubTapTarget(G, lc, subId, tap);
   if (s.readyAt > G.t) return { ok: false, why: '工事中の変電所は変えられない' };
   if (s.downUntil > G.t) return { ok: false, why: '停止中の変電所は変えられない' };
   const gc = gateCheck(lc, ['tap'], false);
