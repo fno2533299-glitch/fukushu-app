@@ -192,7 +192,25 @@ export function lineDownUntil(l, t) {
   const ds = downCircuits(l, t);
   return ds.length ? ds[0].until : 0;
 }
-const subsAt = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
+const subsAt0 = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
+// explainStep の間だけ：町ごとの変電所（同じ t）と、地点ごとの線（G.lines の順）を1回だけ作って使い回す
+let EX_MEMO = null;
+// solve の間も同じ：変電所は solve の中では変わらないので、時刻ごと・町ごとに1回だけ求める（返す配列は書きかえない）
+let SV_MEMO = null;
+const subsAt = (G, town, t) => {
+  let mm;
+  if (EX_MEMO && EX_MEMO.G === G && EX_MEMO.t === t) mm = EX_MEMO.subs;
+  else if (SV_MEMO && SV_MEMO.G === G) mm = SV_MEMO.byT.get(t) || SV_MEMO.byT.set(t, new Map()).get(t);
+  else return subsAt0(G, town, t);
+  let m = mm.get(town);
+  if (!m) mm.set(town, (m = subsAt0(G, town, t)));
+  return m;
+};
+const linesAt = (G, n) => {
+  if (!EX_MEMO || EX_MEMO.G !== G) return G.lines.filter((l) => l.a === n || l.b === n);
+  if (!EX_MEMO.at) { const at = (EX_MEMO.at = new Map()); for (const l of G.lines) { (at.get(l.a) || at.set(l.a, []).get(l.a)).push(l); if (l.b !== l.a) (at.get(l.b) || at.set(l.b, []).get(l.b)).push(l); } }
+  return EX_MEMO.at.get(n) || [];
+};
 // 1.42.0 網の変圧器の鉄損（kW。需要によらずいつもかかる）。最低出力の余りを見るときは、需要の見込みに足す（G.lossRatio は割合で 0.5 までなので、大きい変圧器の鉄損を見落とす）
 export function netIronKw(G, net, t) {
   if (net.dc) return 0;
@@ -239,6 +257,25 @@ export function loadKw(G, ld, t, raw = false) {
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (G.townEv?.length) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
+  return ld.kw * k;
+}
+// 1つの時刻 t で全部の負荷に共通な部分（使用制限・季節・催し）を1回だけ求める。掛ける順は loadKw と同じ
+export function loadKwCtx(G, t, raw = false) {
+  return { t, r: raw ? null : restrictOn(G), s: seasonOf(t), heat: !!evOn(G, 'heat', t), cold: !!evOn(G, 'cold', t), dr: evOn(G, 'drought', t), tev: !!G.townEv?.length };
+}
+export function loadKwC(G, ld, t, c) {
+  const D = LOADS[ld.type];
+  const r = c.r;
+  const shape = r && RESTRICT_TYPES.includes(ld.type) ? restrictShape(r, ld.type) : D.shape;
+  const s = c.s;
+  let k = shape[t % 24] * (s === 3 ? D.winter : 1) * (D.season ? D.season[s] : 1);
+  if (c.heat) k *= ld.type === 'cool' ? 1.4 : 1.15;
+  if (c.cold) k *= 1.15;
+  const dr = c.dr;
+  if (dr?.eased) k *= 0.9;
+  if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
+  if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
+  if (c.tev) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
   return ld.kw * k;
 }
 // ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。
@@ -323,7 +360,8 @@ export function subVarActive(G, net, t) {
 // 町ごとの予測の需要（kW）
 export function townForecast(G, t) {
   const m = new Map();
-  for (const ld of G.loads) m.set(ld.town, (m.get(ld.town) || 0) + loadKw(G, ld, t));
+  const lc0 = loadKwCtx(G, t);
+  for (const ld of G.loads) m.set(ld.town, (m.get(ld.town) || 0) + loadKwC(G, ld, t, lc0));
   return m;
 }
 
@@ -332,17 +370,32 @@ export const nodeIdOf = (v) => (typeof v === 'string' && v.includes('@') ? v.spl
 export const sideOfVNode = (v) => (typeof v === 'string' && v.endsWith('@50') ? 50 : typeof v === 'string' && v.endsWith('@60') ? 60 : null);
 export const isSplitSite = (G, id) => (G.fcs || []).some((f) => f.site === id) || (G.plants || []).some((p) => p.site === id && (p.dualHz || p.dualHzAt > 0));
 export const lineSideAt = (l, id) => (l.a === id ? l.sideA || null : l.b === id ? l.sideB || null : null);
+// isSplitSite と同じ判定を、地点の集合として1回で作る（呼ぶ側の1回の計算の中で使う）
+export function splitSites(G) {
+  const s = new Set();
+  for (const f of G.fcs || []) s.add(f.site);
+  for (const p of G.plants || []) if (p.dualHz || p.dualHzAt > 0) s.add(p.site);
+  return s;
+}
+export function lineVEndS(split, l, end) {
+  const id = l[end];
+  if (!split.has(id)) return id;
+  const s = end === 'a' ? l.sideA : l.sideB;
+  return s === 50 || s === 60 ? `${id}@${s}` : `${id}@u:${l.id}`;
+}
 export function lineVEnd(G, l, end) {
   const id = l[end];
   if (!isSplitSite(G, id)) return id;
   const s = end === 'a' ? l.sideA : l.sideB;
   return s === 50 || s === 60 ? `${id}@${s}` : `${id}@u:${l.id}`;
 }
+export const plantVNodeS = (G, split, p) => (split.has(p.site) ? plantVNode(G, p) : p.site);
 export function plantVNode(G, p) {
   if (!isSplitSite(G, p.site)) return p.site;
   const s = p.dualHz ? p.dualSide || p.hz : p.hz;
   return s === 50 || s === 60 ? `${p.site}@${s}` : p.site;
 }
+export const townVNodeS = (G, split, id) => (split.has(id) ? townVNode(G, id) : id);
 export function townVNode(G, id) {
   if (!isSplitSite(G, id)) return id;
   let s = G.townSide?.[id];
@@ -450,35 +503,37 @@ export function networks(G, t, dc) {
   const regV = (v) => {
     if (!parent.has(v)) (parent.set(v, v), allV.push(v));
   };
+  const split = splitSites(G);
   for (const n of nodesOf(G)) {
-    if (isSplitSite(G, n.id)) (regV(`${n.id}@50`), regV(`${n.id}@60`));
+    if (split.has(n.id)) (regV(`${n.id}@50`), regV(`${n.id}@60`));
     else regV(n.id);
   }
   for (const e of edges) {
-    const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+    const va = lineVEndS(split, e, 'a'), vb = lineVEndS(split, e, 'b');
     regV(va);
     regV(vb);
     parent.set(find(va), find(vb));
   }
-  const nets = new Map();
+  const nets = new Map(), inNet = new Map(); // inNet：網ごとの nodes の集合（includes の代わり。並びは同じ）
   for (const v of allV) {
     const r = find(v);
-    if (!nets.has(r)) nets.set(r, { dc: false, nodes: [], vnodes: [], edges: [], plants: [] });
-    const net = nets.get(r);
+    if (!nets.has(r)) (nets.set(r, { dc: false, nodes: [], vnodes: [], edges: [], plants: [] }), inNet.set(r, new Set()));
+    const net = nets.get(r), has = inNet.get(r);
     net.vnodes.push(v);
     const pid = nodeIdOf(v);
     const nd = nodeOf(G, pid);
     if (nd?.town) {
-      if (townVNode(G, pid) === v && !net.nodes.includes(pid)) net.nodes.push(pid);
-    } else if (!net.nodes.includes(pid)) {
+      if (townVNodeS(G, split, pid) === v && !has.has(pid)) (net.nodes.push(pid), has.add(pid));
+    } else if (!has.has(pid)) {
       net.nodes.push(pid);
+      has.add(pid);
     }
   }
-  for (const e of edges) nets.get(find(lineVEnd(G, e, 'a'))).edges.push(e);
+  for (const e of edges) nets.get(find(lineVEndS(split, e, 'a'))).edges.push(e);
   const order = new Map(G.priority.map((id, i) => [id, i]));
   for (const p of G.plants) {
     if (!P(p).ac) continue;
-    const vp = plantVNode(G, p);
+    const vp = plantVNodeS(G, split, p);
     regV(vp);
     const r = find(vp);
     if (!nets.has(r)) nets.set(r, { dc: false, nodes: [p.site], vnodes: [vp], edges: [], plants: [] });
@@ -581,9 +636,10 @@ function treeFlows(net, inj, G = null, t = 0) {
   }
   const vs = net.vnodes || net.nodes;
   const adj = new Map(vs.map((v) => [v, []]));
+  const split = !net.dc && G ? splitSites(G) : null;
   for (const e of net.edges) {
-    const va = !net.dc && G ? lineVEnd(G, e, 'a') : e.a;
-    const vb = !net.dc && G ? lineVEnd(G, e, 'b') : e.b;
+    const va = split ? lineVEndS(split, e, 'a') : e.a;
+    const vb = split ? lineVEndS(split, e, 'b') : e.b;
     if (!adj.has(va)) adj.set(va, []);
     if (!adj.has(vb)) adj.set(vb, []);
     adj.get(va).push([vb, e]);
@@ -1005,6 +1061,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
 }
 
 function runNet(G, lc, t, net, dem, fc, o) {
+  let splitM = null; const split = () => splitM || (splitM = splitSites(G)); // この runNet の中だけ使う
   const res = { out: new Map(), served: new Map(), flows: new Map(), loss: 0, waste: 0, x: 0, over: false, shed: 0, black: false, noGen: false, tripped: [], cap: 0, load: 0, f: 0, commit: new Map(), readyCap: 0, reserveCut: 0, fcIn: o.fcIn || 0, fcOut: o.fcOut || 0, fcSaved: false };
   // 1.6.0：周波数は網ごと（発電機の周波数。古い島は島の周波数）
   const f0 = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
@@ -1034,7 +1091,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     for (const sc of subVarActive(G, net, t).syncs) {
       const kw = sc.mvar * 1000 * kSync;
       if (kw > 0) {
-        const vn = townVNode(G, sc.town);
+        const vn = townVNodeS(G, split(), sc.town);
         map.set(vn, (map.get(vn) || 0) + kw);
         sum += kw;
       }
@@ -1042,7 +1099,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     for (const p of hydroCondPlants(G, net, t, liveSet, pumpSet)) {
       const kw = p.kw * HYDRO_COND_LOSS_RATE;
       if (kw > 0) {
-        const vn = plantVNode(G, p);
+        const vn = plantVNodeS(G, split(), p);
         map.set(vn, (map.get(vn) || 0) + kw);
         sum += kw;
       }
@@ -1099,7 +1156,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
       hvAt = new Map();
       for (const e of net.edges) {
         if (!LINES[e.kind].hv) continue;
-        const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+        const va = lineVEndS(split(), e, 'a'), vb = lineVEndS(split(), e, 'b');
         for (const v of va === vb ? [va] : [va, vb]) (hvAt.get(v) || hvAt.set(v, []).get(v)).push(e);
       }
     }
@@ -1114,8 +1171,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
       inj.set(n, v);
     };
     let Q = 0, Pg = 0;
-    const tKey = (n) => (net.dc ? n : townVNode(G, n));
-    const pKey = (p) => (net.dc ? p.site : plantVNode(G, p));
+    const tKey = (n) => (net.dc ? n : townVNodeS(G, split(), n));
+    const pKey = (p) => (net.dc ? p.site : plantVNodeS(G, split(), p));
     for (const n of towns) {
       const d = dem.get(n), r = served(n);
       add(tKey(n), d.a * r, d.q * r);
@@ -1405,7 +1462,18 @@ export function ucErrK(G, t) {
   const u = G.ucPlan;
   return u && u.e != null && Math.floor(t / 24) === u.day ? 1 + u.e : 1;
 }
+// 変電所が変わらない短い計算の間だけ、subsAt を使い回す（solve と同じしくみ）
+export function withSubsMemo(G, fn) {
+  if (SV_MEMO) return fn();
+  SV_MEMO = { G, byT: new Map() };
+  try { return fn(); } finally { SV_MEMO = null; }
+}
 export function solve(G, lc, t, o = {}) {
+  if (SV_MEMO) return solve0(G, lc, t, o);
+  SV_MEMO = { G, byT: new Map() };
+  try { return solve0(G, lc, t, o); } finally { SV_MEMO = null; }
+}
+function solve0(G, lc, t, o = {}) {
   const reach = o.ctrlReach !== undefined ? o.ctrlReach : ctrlReach(G, t);
   if (o.ctrlReach === undefined) o = { ...o, ctrlReach: reach };
   const errK = o.assume ? 1 : ucErrK(G, t);
@@ -1416,8 +1484,9 @@ export function solve(G, lc, t, o = {}) {
     if (!fcCache.has(tt)) {
       const gen = new Map(), tram = new Map();
       const k = errK !== 1 && Math.floor(tt / 24) === errDay ? errK : 1;
+      const lc0 = loadKwCtx(G, tt);
       for (const ld of G.loads) {
-        const v = loadKw(G, ld, tt) * k;
+        const v = loadKwC(G, ld, tt, lc0) * k;
         if (ld.type === 'tram') tram.set(ld.town, (tram.get(ld.town) || 0) + v);
         else gen.set(ld.town, (gen.get(ld.town) || 0) + v);
       }
@@ -1875,12 +1944,17 @@ export function solve(G, lc, t, o = {}) {
 // ---- 1.7.4 いま何が起きているか：届いていない原因・発電所が全開でない理由・網ごとの予備 ----
 // step で G.last に残す（why：町 → 原因、pw：発電所 → 理由、nets：網ごとのまとめ）。文は whyText・plantWhyText
 // 線でつながった地点と線（工事中・止まっている線も含む。dc：直流の線だけ／交流の線だけ）
+let ADJ_MEMO = null; // explainStep の間だけ使う（その間は G.lines が変わらない）
 function compOf(G, id, dc) {
-  const adj = new Map();
-  for (const l of G.lines) {
-    if (!!LINES[l.kind].dc !== dc) continue;
-    (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l);
-    (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l);
+  let adj = ADJ_MEMO && ADJ_MEMO[+dc];
+  if (!adj) {
+    adj = new Map();
+    for (const l of G.lines) {
+      if (!!LINES[l.kind].dc !== dc) continue;
+      (adj.get(l.a) || adj.set(l.a, []).get(l.a)).push(l);
+      (adj.get(l.b) || adj.set(l.b, []).get(l.b)).push(l);
+    }
+    if (ADJ_MEMO) ADJ_MEMO[+dc] = adj;
   }
   const seen = new Set([id]);
   const lines = new Set();
@@ -1935,7 +2009,7 @@ function netPlantsWhy(G, plants, r, t) {
 }
 // 発電所につながった網に入っていない町の原因：線がない／つながった網に発電所がない（直流と交流の違い）／途中の線が工事中・止まっている・変電所がない
 function linkWhy(G, n, t, only = null) {
-  const has = G.lines.filter((l) => l.a === n || l.b === n);
+  const has = linesAt(G, n);
   if (!has.length) return { k: 'noLine' };
   const out = [];
   for (const dc of [false, true]) {
@@ -1987,7 +2061,7 @@ export function townWhy(G, sol, byNode, n, t) {
   if (dc && !dc.noGen && (dc.dim || 0) > 0 && !(ac && !ac.noGen)) return { k: 'dcShort', kw: left };
   const r = (ac?.noGen && ac) || (dc?.noGen && dc);
   // 交流の網に入れていない町で、交流の線があれば、その理由も添える（also。例：直流の火力は休止中で、送電線の先には変電所がない）
-  const also = !ac && G.lines.some((l) => !LINES[l.kind].dc && (l.a === n || l.b === n)) ? linkWhy(G, n, t, false) : null;
+  const also = !ac && linesAt(G, n).some((l) => !LINES[l.kind].dc) ? linkWhy(G, n, t, false) : null;
   const w = r ? netPlantsWhy(G, r.net.plants, r, t) : !ac && !dc ? linkWhy(G, n, t) : !ac ? { k: 'dcShort', kw: left } : { k: 'short', kw: left };
   if (tw && tw.k !== w.k) w.also = tw;
   else if (also && also.k !== w.k && w.k !== 'noAcGen') w.also = also;
@@ -1995,6 +2069,10 @@ export function townWhy(G, sol, byNode, n, t) {
 }
 // step のあとに G.last に残す分を作る
 export function explainStep(G, sol, t) {
+  ADJ_MEMO = [null, null]; EX_MEMO = { G, t, subs: new Map(), at: null };
+  try { return explainStep0(G, sol, t); } finally { ADJ_MEMO = null; EX_MEMO = null; }
+}
+function explainStep0(G, sol, t) {
   const byNode = new Map();
   for (const r of sol.results) for (const n of r.net.nodes) (byNode.get(n) || byNode.set(n, []).get(n)).push(r);
   const why = {};

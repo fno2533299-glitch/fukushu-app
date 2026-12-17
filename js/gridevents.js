@@ -10,8 +10,8 @@ import {
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
-  evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, loadKw, nodeIdOf, P, plantReady, plantVNode, RESTRICT,
-  RESTRICT_ERA, restrictOn, townForecast, townVNode, flowDaily, FLOW_REGION_NAME, flowState,
+  evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, lineVEndS, loadKw, nodeIdOf, P, plantReady, plantVNode, plantVNodeS, RESTRICT,
+  RESTRICT_ERA, restrictOn, splitSites, withSubsMemo, townForecast, townVNode, townVNodeS, flowDaily, FLOW_REGION_NAME, flowState,
 } from './gridnet.js';
 import { acComponent, bustleAll, checkDeficit, eraStatus, gateCheck, hzList, INVEST_APP, investK, isChushi, isKanmon, netHz, payBonds, perfNow } from './gridbuild.js';
 import { BADCODE, BADCODE_WHY, CARRIER_WHY, carrierLost, ctrlDurK, ctrlLinked5, ctrlReach, ctrlStage, FADING_WHY, lostNames, REACH, reachOf } from './gridctrl.js';
@@ -1241,10 +1241,12 @@ export function lineName(G, l) {
 // 事故 outOfStep は同じ線で 24 時間に1回まで。切れた刻みは、両側の網の周波数の乱れ（±0.5 Hz。品質の低下と同じ扱い。負荷遮断はしない）
 export const OOS_X = 0.5;
 export function hzCheck(G, lc, t) {
-  const live = G.lines.filter((l) => !LINES[l.kind].dc && !l.hzTrip && lineActive(G, l, t));
-  for (const l of G.lines) if (l.inAt != null && !live.includes(l)) delete l.inAt;
+  const live = withSubsMemo(G, () => G.lines.filter((l) => !LINES[l.kind].dc && !l.hzTrip && lineActive(G, l, t)));
+  const liveS = new Set(live);
+  for (const l of G.lines) if (l.inAt != null && !liveS.has(l)) delete l.inAt;
   if (!live.length) return [];
   const up = new Map(), hz = new Map();
+  const split = splitSites(G);
   const find = (x) => {
     if (!up.has(x)) up.set(x, x);
     let r = x;
@@ -1260,13 +1262,13 @@ export function hzCheck(G, lc, t) {
     if (!PLANTS[p.type].ac || p.readyAt > t) continue;
     const ph = p.dualHz ? p.dualSide || p.hz : p.hz;
     if (!ph) continue;
-    const vp = plantVNode(G, p);
+    const vp = plantVNodeS(G, split, p);
     if (!hz.has(find(vp))) hz.set(find(vp), ph);
   }
   live.sort((a, b) => (a.inAt ?? Infinity) - (b.inAt ?? Infinity) || 0);
   const out = [];
   for (const l of live) {
-    const va = lineVEnd(G, l, 'a'), vb = lineVEnd(G, l, 'b');
+    const va = lineVEndS(split, l, 'a'), vb = lineVEndS(split, l, 'b');
     const ra = find(va), rb = find(vb);
     if (ra === rb) continue;
     const ha = hz.get(ra), hb = hz.get(rb);
@@ -1489,16 +1491,17 @@ export function missionHour(G, last, bad) {
       return r;
     };
     const join = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); };
-    for (const l of G.lines) if (!LINES[l.kind].dc && lineActive(G, l, last.t)) join(lineVEnd(G, l, 'a'), lineVEnd(G, l, 'b'));
+    const split = splitSites(G);
+    for (const l of G.lines) if (!LINES[l.kind].dc && lineActive(G, l, last.t)) join(lineVEndS(split, l, 'a'), lineVEndS(split, l, 'b'));
     for (const [site, fr] of Object.entries(last.fcs || {})) if (fr?.status === 'ok') join(`${site}@50`, `${site}@60`);
     for (const hr of Object.values(last.hvdcs || {})) if (hr?.status === 'ok' && hr.vA && hr.vB) join(hr.vA, hr.vB);
-    const acPlantRoots = new Set(G.plants.filter((p) => P(p).ac && plantReady(p, last.t)).map((p) => find(plantVNode(G, p))));
+    const acPlantRoots = new Set(G.plants.filter((p) => P(p).ac && plantReady(p, last.t)).map((p) => find(plantVNodeS(G, split, p))));
     const islByRoot = new Map();
     for (const [nid, st] of Object.entries(last.towns || {})) {
       if (!(st.d > 1e-6 && st.r > 0.01)) continue;
       const nd = nodeOf(G, nid);
       if (!nd?.island) continue;
-      const rt = find(townVNode(G, nid));
+      const rt = find(townVNodeS(G, split, nid));
       if (!acPlantRoots.has(rt)) continue;
       if (!islByRoot.has(rt)) islByRoot.set(rt, new Set());
       islByRoot.get(rt).add(nd.island);
@@ -1566,10 +1569,11 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
     return x;
   };
   let loop = false;
+  const split = dc ? null : splitSites(G);
   for (const l of G.lines) {
     if (!!LINES[l.kind].dc !== dc || l.hzTrip || (live && !lineActive(G, l, t))) continue;
-    const va = dc ? l.a : lineVEnd(G, l, 'a');
-    const vb = dc ? l.b : lineVEnd(G, l, 'b');
+    const va = dc ? l.a : lineVEndS(split, l, 'a');
+    const vb = dc ? l.b : lineVEndS(split, l, 'b');
     (adj.get(va) || adj.set(va, []).get(va)).push([vb, l]);
     (adj.get(vb) || adj.set(vb, []).get(vb)).push([va, l]);
     const ra = find(va), rb = find(vb);
@@ -1582,7 +1586,7 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
   const visit = (p, w, q) => {
     const wid = nodeIdOf(w);
     if (!nodeOf(G, wid)?.town) return;
-    if (!dc && townVNode(G, wid) !== w) return;
+    if (!dc && townVNodeS(G, split, wid) !== w) return;
     if (live && !servedDay(day, wid)) return;
     if (q > best.km + 1e-9) Object.assign(best, { km: q, plant: p.id, town: wid });
     if (q >= cond.km - 1e-9) best.ok = true;
@@ -1590,7 +1594,7 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
   let walks = 0;
   for (const p of G.plants) {
     if (!srcOk(p) || (live && !((day?.plants[p.id] || 0) > 0))) continue;
-    const startV = dc ? p.site : plantVNode(G, p);
+    const startV = dc ? p.site : plantVNodeS(G, split, p);
     if (!loop) {
       const seen = new Set([startV]);
       const stack = [[startV, 0]];

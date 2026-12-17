@@ -7,8 +7,8 @@ import {
   NUC_INSPECT_DAYS, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, SUB_INRUSH_RATE, yearOf,
 } from './griddata.js';
 import {
-  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
-  restrictOn, solve, subVarActive, townVNode,
+  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
+  restrictOn, solve, splitSites, subVarActive, townVNode, townVNodeS,
 } from './gridnet.js';
 import {
   addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
@@ -201,11 +201,12 @@ export function step(G, lc) {
       if (sol.served && d) sol.served.set(n, d.a > 1e-9 ? Math.min(1, dcGot / d.a) : 0);
       sol.dr?.delete(n);
     };
+    const splitS = splitSites(G); // 地点を分けるかどうかは、この網ごとの計算の間は変わらない
     const branch33Towns = (r, ac) => {
       if (!ac.lowNode) return null;
       const hvNodes = new Set();
       for (const e of r.net.edges) {
-        if (lineKv(e) > 3.3 + 1e-6) (hvNodes.add(lineVEnd(G, e, 'a')), hvNodes.add(lineVEnd(G, e, 'b')));
+        if (lineKv(e) > 3.3 + 1e-6) (hvNodes.add(lineVEndS(splitS, e, 'a')), hvNodes.add(lineVEndS(splitS, e, 'b')));
       }
       if (hvNodes.has(ac.lowNode)) return null;
       const seen = new Set([ac.lowNode]);
@@ -214,7 +215,7 @@ export function step(G, lc) {
         const cur = q.shift();
         for (const e of r.net.edges) {
           if (lineKv(e) > 3.3 + 1e-6) continue;
-          const va = lineVEnd(G, e, 'a'), vb = lineVEnd(G, e, 'b');
+          const va = lineVEndS(splitS, e, 'a'), vb = lineVEndS(splitS, e, 'b');
           const nxt = va === cur ? vb : vb === cur ? va : null;
           if (!nxt || seen.has(nxt) || hvNodes.has(nxt) || nxt === ac.slack) continue;
           seen.add(nxt);
@@ -274,7 +275,7 @@ export function step(G, lc) {
             const cap1 = lineCapAt(e, ac.hz || 50, t), nC = lineCircuits(e, t);
             f.util = cap1 * nC > 1e-9 ? S / (cap1 * nC) : S > 1e-6 ? 99 : 0;
           }
-          const vaId = lineVEnd(G, e, 'a'), vbId = lineVEnd(G, e, 'b');
+          const vaId = lineVEndS(splitS, e, 'a'), vbId = lineVEndS(splitS, e, 'b');
           acLast.lines[e.id] = { netKey: nk, collapse: false, why: null, kv: lineKv(e), va: ac.V.get(vaId), vb: ac.V.get(vbId), ta: ac.th.get(vaId), tb: ac.th.get(vbId), f: al || null };
           // 1.41.2 受電端円線図の昼・夜の点（acDayV と同じ形。両端の有効・無効電力 kW・kvar）
           if (al) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
@@ -325,7 +326,7 @@ export function step(G, lc) {
           if (!nodeOf(G, n)?.town) continue;
           const kv = townKv(n);
           if (!(kv > 0)) continue;
-          const vn = townVNode(G, n);
+          const vn = townVNodeS(G, splitS, n);
           const v = ac.V.get(vnodeSet.has(vn) ? vn : n);
           if (v == null) continue;
           ((G.acDayV ||= {})[n] ||= {})[isDay ? 'day' : 'night'] = v;
@@ -395,7 +396,7 @@ export function step(G, lc) {
               nextVOver[n] = true;
               if (!noDem) (quality.set(n, 0.95), (anyBad = true));
             }
-            acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}) };
+            acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}) };
           }
           if (grace) graceNote(nk, 4, '異常な過電圧（軽い負荷の長い線の充電電流で、網の電圧が保てなかった）で、網全体の品質の低下（料金 ×0.95）と変電所の故障が 3 倍起きやすくなる', ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05']);
           else if (canAcReport(nk)) {
@@ -418,13 +419,13 @@ export function step(G, lc) {
               }
               vRed++;
               const kv = townKv(n);
-              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', branch: true, ...(grace ? { grace: true } : {}) };
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', branch: true, ...(grace ? { grace: true } : {}) };
             }
             for (const n of r.net.nodes) {
               if (!nodeOf(G, n)?.town || br.includes(n)) continue;
               const kv = townKv(n);
               if (!(kv > 0)) continue;
-              const v = ac.V.get(townVNode(G, n));
+              const v = ac.V.get(townVNodeS(G, splitS, n));
               acLast.towns[n] = { v, kv, collapse: false, why: null, it: ac.it, pen: v != null && (v < 0.95 || v > 1.05) ? 'warn' : 'ok' };
             }
             if (grace) {
@@ -446,7 +447,7 @@ export function step(G, lc) {
               if (!nodeOf(G, n)?.town) continue;
               const kv = townKv(n);
               if (demA(n) > 1e-9) vRed++;
-              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', grace: true };
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', grace: true };
             }
             const bal = acVarBalance(G, r.net, t, r.genInj, { pumping: pumpingIds });
             const mv = (x) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10} Mvar`;
@@ -467,7 +468,7 @@ export function step(G, lc) {
               zeroTownAc(n);
               const kv = townKv(n);
               if (demA(n) > 1e-9) vRed++;
-              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNode(G, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', netCut: true };
+              if (kv > 0) acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'low', pen: 'collapseLow', netCut: true };
             }
             // 報告：網ごとに 1 日 1 回。同じ網で 1 日に 2 回目からは「また電圧崩壊」にまとめる
             const day = (G.acColDay ||= {});
