@@ -1221,6 +1221,13 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gcircle .pnow { fill: #e0533d; stroke: var(--fg, #222); stroke-width: 0.8; }
 .gcircle .pday { fill: #f0b429; stroke: var(--fg, #222); stroke-width: 0.6; }
 .gcircle .pnight { fill: #5b6ee1; stroke: var(--fg, #222); stroke-width: 0.6; }
+.gpv .pvref { stroke: #d4961a; stroke-width: 0.8; stroke-dasharray: 3 3; opacity: 0.65; }
+.gpv .pvref.pvred { stroke: #c8372d; }
+.gpv .pvnow { fill: none; stroke: var(--primary, #2b6cb0); stroke-width: 1.8; }
+.gpv .pvcut { fill: none; stroke: #c8372d; stroke-width: 1.4; stroke-dasharray: 4 3; }
+.gpv .pvnose { fill: var(--primary, #2b6cb0); stroke: var(--fg, #222); stroke-width: 0.7; }
+.gpv .pvnose.cut { fill: #c8372d; }
+.gpv .pqhit { fill: #f0b429; stroke: var(--fg, #222); stroke-width: 0.6; }
 .gvfix { color: var(--muted); }
 .gloopnote { border-left: 3px solid var(--primary); padding-left: 6px; }
 .gconv { border-left: 3px solid var(--gwarn); padding-left: 6px; }

@@ -3,7 +3,7 @@
 // 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）.md、Code依頼_1.41.0_電圧の決まりと調相設備（デモでお試し）.md
 // 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（タップは低い kV の線の端に掛ける）
 import { CABLE_C, HYDRO_COND_Q_K, LINE_C, LINES, lineKv, optOn, SYNC_COND_LEAD_K } from './griddata.js';
-import { hydroCondPlants, lineCircuits, lineVEnd, lineXohm, plantVNode, solve, subVarActive, townVNode } from './gridnet.js';
+import { hydroCondPlants, lineCircuits, lineVEnd, lineXohm, nodeIdOf, plantVNode, solve, subVarActive, townVNode } from './gridnet.js';
 
 export const AC_SB = 100e3; // 基準容量 100 MVA（kW で）
 export const AC_TOL = 1e-6; // 収束：ミスマッチ ≤ 1e-6 pu（0.1 kW）
@@ -89,8 +89,10 @@ const B2_MAX = 64;
 const WARM = new WeakMap();
 const WARM_MAX = 32;
 export const acCacheStat = () => ({ y: Y_CACHE.size, b1: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b1.size, 0), b2: [...Y_CACHE.values()].reduce((a, Y) => a + Y.b2.size, 0) });
+const pvCache = new Map();
 export function acClearCache() {
   Y_CACHE.clear();
+  pvCache.clear();
 }
 
 // 線の一覧（{ id, a, b, r, x, bsh, ta?, tb? }。a・b は節点の名前）から Y を作る。vs：節点の名前の一覧（先に並べる順）
@@ -300,6 +302,196 @@ function branchPower(L, V, th) {
   return { pa: pab, qa: qab, pb: -pba, qb: -qba, loss: pab + pba, charge: (bsh / 2) * (vi * vi + vk * vk) };
 }
 
+// 1.44.0 崩壊の判定を解き方に左右されないようにする（続けて解く方法＝連続法）
+// 高速分離法が崩壊と言ったときだけ、注入（発電・負荷）と対地分（線の充電容量・コンデンサ・リアクトル）を 0 倍から 1 倍まで
+// 少しずつ増やし、各段でニュートン法で解き直す。1 倍まで届き、電圧が 0.5〜2 pu の中なら崩壊ではない（その答えを使う）。
+export const AC_CPF = true; // false にすると今までの判定に戻る
+// 高い側（過電圧）は「解けるか」ではなく、解けた電圧の値で決める（ゲームの値）。
+// net：網のいちばん高い節点がこれを超えたら網全体を「異常な過電圧」。back：前の 1 時間が過電圧ならこれ以下になるまで戻らない
+export const AC_HIGH_RULE = { net: 1.2, back: 1.17 };
+const CPF_TOL = 1e-8;
+function cpfLuFactor(A) {
+  const n = A.length;
+  const pivIdx = new Int32Array(n), nz = new Int32Array(n);
+  for (let k = 0; k < n; k++) {
+    let p = k, mx = Math.abs(A[k][k]);
+    for (let i = k + 1; i < n; i++) if (Math.abs(A[i][k]) > mx) (mx = Math.abs(A[i][k])), (p = i);
+    if (!(mx > 1e-14)) return null;
+    pivIdx[k] = p;
+    if (p !== k) { const tmp = A[k]; A[k] = A[p]; A[p] = tmp; }
+    const ak = A[k], piv = ak[k];
+    let m = 0;
+    for (let j = k + 1; j < n; j++) if (ak[j] !== 0) nz[m++] = j;
+    for (let i = k + 1; i < n; i++) {
+      const ai = A[i], f = ai[k] / piv;
+      if (!f) continue;
+      ai[k] = f;
+      for (let t = 0; t < m; t++) { const j = nz[t]; ai[j] -= f * ak[j]; }
+    }
+  }
+  return { A, pivIdx, n };
+}
+function cpfLuSolve(F, b) {
+  const { A, pivIdx, n } = F;
+  const x = Float64Array.from(b);
+  for (let k = 0; k < n; k++) {
+    const p = pivIdx[k];
+    if (p !== k) { const tmp = x[k]; x[k] = x[p]; x[p] = tmp; }
+    const xk = x[k];
+    if (!xk) continue;
+    for (let i = k + 1; i < n; i++) { const f = A[i][k]; if (f) x[i] -= f * xk; }
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let s = x[i]; const ai = A[i];
+    for (let j = i + 1; j < n; j++) if (ai[j]) s -= ai[j] * x[j];
+    x[i] = s / ai[i];
+  }
+  return x;
+}
+function cpfCalc(Y, V, th, P, Q) {
+  const { N, nbIdx, nbG, nbB } = Y;
+  for (let i = 0; i < N; i++) {
+    const ks = nbIdx[i], gs = nbG[i], bs = nbB[i];
+    let p = 0, q = 0;
+    for (let j = 0; j < ks.length; j++) {
+      const k = ks[j], d = th[i] - th[k], c = Math.cos(d), s = Math.sin(d), vv = V[i] * V[k];
+      p += vv * (gs[j] * c + bs[j] * s); q += vv * (gs[j] * s - bs[j] * c);
+    }
+    P[i] = p; Q[i] = q;
+  }
+}
+// isPV が 1 の節点は電圧を固定。Psp・Qsp に合わせてニュートン法で解く
+function cpfNewton(Y, slack, isPV, Psp, Qsp, V, th, maxIt = 30, tol = CPF_TOL) {
+  const { N, nbIdx, nbG, nbB } = Y;
+  const P = new Float64Array(N), Q = new Float64Array(N);
+  const aI = [], vI = [], pos = new Int32Array(N).fill(-1), vpos = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (i !== slack) { pos[i] = aI.length; aI.push(i); }
+  for (let i = 0; i < N; i++) if (i !== slack && !isPV[i]) { vpos[i] = aI.length + vI.length; vI.push(i); }
+  const n = aI.length + vI.length;
+  let prevMis = Infinity, luF = null;
+  for (let it = 0; it < maxIt; it++) {
+    cpfCalc(Y, V, th, P, Q);
+    const f = new Float64Array(n); let mis = 0;
+    for (const i of aI) { const d = Psp[i] - P[i]; f[pos[i]] = d; if (Math.abs(d) > mis) mis = Math.abs(d); }
+    for (const i of vI) { const d = Qsp[i] - Q[i]; f[vpos[i]] = d; if (Math.abs(d) > mis) mis = Math.abs(d); }
+    if (!Number.isFinite(mis)) return { ok: false, it, P, Q };
+    if (mis <= tol) return { ok: true, it, P, Q, mis };
+    if (it >= 4 && mis > prevMis * 2 && mis > 1e-2) return { ok: false, it, P, Q };
+    if (!luF || mis > prevMis * 0.45) {
+      const J = Array.from({ length: n }, () => new Float64Array(n));
+      for (let i = 0; i < N; i++) {
+        if (i === slack) continue;
+        const ks = nbIdx[i], gs = nbG[i], bs = nbB[i], Gii = gs[0], Bii = bs[0];
+        const rp = pos[i], rq = vpos[i];
+        for (let j = 0; j < ks.length; j++) {
+          const k = ks[j];
+          if (k === i) {
+            J[rp][pos[i]] = -Q[i] - Bii * V[i] * V[i];
+            if (vpos[i] >= 0) J[rp][vpos[i]] = P[i] / V[i] + Gii * V[i];
+            if (rq >= 0) {
+              J[rq][pos[i]] = P[i] - Gii * V[i] * V[i];
+              J[rq][vpos[i]] = Q[i] / V[i] - Bii * V[i];
+            }
+            continue;
+          }
+          const d = th[i] - th[k], c = Math.cos(d), s = Math.sin(d), g = gs[j], b = bs[j];
+          if (pos[k] >= 0) J[rp][pos[k]] = V[i] * V[k] * (g * s - b * c);
+          if (vpos[k] >= 0) J[rp][vpos[k]] = V[i] * (g * c + b * s);
+          if (rq >= 0) {
+            if (pos[k] >= 0) J[rq][pos[k]] = -V[i] * V[k] * (g * c + b * s);
+            if (vpos[k] >= 0) J[rq][vpos[k]] = V[i] * (g * s - b * c);
+          }
+        }
+      }
+      luF = cpfLuFactor(J);
+      if (!luF) return { ok: false, it, P, Q, singular: true };
+    }
+    prevMis = mis;
+    const dx = cpfLuSolve(luF, f);
+    for (const i of aI) th[i] += dx[pos[i]];
+    for (const i of vI) V[i] += dx[vpos[i]];
+    for (const i of vI) if (!(V[i] > 0.05 && V[i] < 5)) return { ok: false, it, P, Q };
+  }
+  return { ok: false, it: maxIt, P, Q };
+}
+// λ での解：PV↔PQ をまとめて切り替えながら
+function cpfSolveAt(Y0, buses, slack, lam, st, o = null) {
+  const Y = st.shY ? st.shY(lam) : Y0;
+  const N = Y.N, Psp = new Float64Array(N), Qsp = new Float64Array(N);
+  const maxIt = o?.maxIt ?? 30, tol = o?.tol ?? CPF_TOL;
+  for (let outer = 0; outer < 20; outer++) {
+    const isPV = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const b = buses[i];
+      Psp[i] = lam * b.p; Qsp[i] = lam * b.q;
+      if (i === slack) continue;
+      if (b.gen) {
+        if (st.cl[i]) Qsp[i] = (st.cl[i] > 0 ? b.gen.qmax : (b.gen.qmin ?? -b.gen.qmax)) - lam * b.gen.qLoad;
+        else { isPV[i] = 1; st.V[i] = b.gen?.vSet ?? b.vSet ?? 1; }
+      }
+    }
+    const V = Float64Array.from(st.V), th = Float64Array.from(st.th);
+    const r = cpfNewton(Y, slack, isPV, Psp, Qsp, V, th, maxIt, tol);
+    st.nIt += r.it;
+    if (!r.ok) return false;
+    let changed = false;
+    for (let i = 0; i < N; i++) {
+      const g = buses[i].gen; if (!g || i === slack) continue;
+      const vs = g.vSet ?? 1, qmax = g.qmax, qmin = g.qmin ?? -g.qmax, qg = r.Q[i] + lam * g.qLoad;
+      if (!st.cl[i]) {
+        if (qg > qmax + 1e-7) { st.cl[i] = 1; changed = true; } else if (qg < qmin - 1e-7) { st.cl[i] = -1; changed = true; }
+      } else if (st.cl[i] > 0 ? V[i] > vs + 1e-7 : V[i] < vs - 1e-7) { st.cl[i] = 0; changed = true; }
+    }
+    st.V.set(V); st.th.set(th);
+    if (!changed) { st.P = r.P; st.Q = r.Q; return true; }
+  }
+  return false;
+}
+// scaleShunt：対地分（線の充電容量・コンデンサなど、対角から直列分を引いた残り）も λ 倍する。
+// λ=0 は「負荷も対地分もない網」で、電圧がほぼ設定値の答えから必ず始められる
+function contSolve(Y, buses, slack, { minStep = 1e-4, scaleShunt = true } = {}) {
+  const N = Y.N;
+  const st = { V: new Float64Array(N).fill(1), th: new Float64Array(N), cl: new Int8Array(N), nIt: 0 };
+  if (scaleShunt) {
+    const gsh = new Float64Array(N), bsh = new Float64Array(N);
+    for (let i = 0; i < N; i++) { let sg = 0, sb = 0; for (let j = 1; j < Y.nbIdx[i].length; j++) (sg += Y.nbG[i][j]), (sb += Y.nbB[i][j]); gsh[i] = Y.nbG[i][0] + sg; bsh[i] = Y.nbB[i][0] + sb; }
+    const Yl = { N, nbIdx: Y.nbIdx, nbG: Y.nbG.map((a) => Float64Array.from(a)), nbB: Y.nbB.map((a) => Float64Array.from(a)) };
+    st.shY = (lam) => { for (let i = 0; i < N; i++) { Yl.nbG[i][0] = Y.nbG[i][0] - (1 - lam) * gsh[i]; Yl.nbB[i][0] = Y.nbB[i][0] - (1 - lam) * bsh[i]; } return Yl; };
+  }
+  for (let i = 0; i < N; i++) { const b = buses[i]; if (b.gen || i === slack) st.V[i] = b.gen?.vSet ?? b.vSet ?? 1; }
+  if (!cpfSolveAt(Y, buses, slack, 0, st)) return { ok: false, lamMax: 0, nIt: st.nIt, why: 'noload' };
+  let lam = 0, step = 0.25, prev = null;
+  while (lam < 1) {
+    const l1 = Math.min(1, lam + step);
+    const save = { V: Float64Array.from(st.V), th: Float64Array.from(st.th), cl: Int8Array.from(st.cl) };
+    if (prev) { const k = (l1 - lam) / (lam - prev.lam); for (let i = 0; i < N; i++) { st.V[i] += k * (st.V[i] - prev.V[i]); st.th[i] += k * (st.th[i] - prev.th[i]); } }
+    if (cpfSolveAt(Y, buses, slack, l1, st)) { prev = { lam, V: save.V, th: save.th }; lam = l1; step = Math.min(0.25, step * 1.5); }
+    else { st.V.set(save.V); st.th.set(save.th); st.cl.set(save.cl); step /= 2; if (step < minStep) break; }
+  }
+  let lo = Infinity, hi = -Infinity; for (const x of st.V) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  return { ok: lam >= 1, lamMax: lam, V: st.V, th: st.th, clamped: st.cl, Q: st.Q, nIt: st.nIt, vMin: lo, vMax: hi };
+}
+// 高速分離法で解き、崩壊と出たら連続法で決め直す（AC_CPF）
+function fdSolveDecided(Y, buses, slack, warm = null) {
+  const r = fdSolve(Y, buses, slack, warm);
+  if (!r.collapse || !AC_CPF) return r;
+  const c = contSolve(Y, buses, slack);
+  // 負荷も分路の設備も 0 倍（λ=0）で解けない：線の充電電流だけで電圧が保てないので、高い側の崩壊とする（V は高速分離法の途中の値）
+  if (!c.V) return { ...r, collapse: true, why: 'high', cpf: true, lamMax: 0 };
+  const N = c.V.length;
+  let lowIdx = 0, highIdx = 0;
+  for (let i = 1; i < N; i++) { if (c.V[i] < c.V[lowIdx]) lowIdx = i; if (c.V[i] > c.V[highIdx]) highIdx = i; }
+  if (c.ok && c.vMin > AC_V_LO && c.vMax < AC_V_HI) {
+    const P = new Float64Array(N), Q = new Float64Array(N);
+    cpfCalc(Y, c.V, c.th, P, Q);
+    return { it: r.it, mis: 0, V: c.V, th: c.th, P, Q, qHit: r.qHit, collapse: false, why: null, lowIdx, highIdx, clamped: c.clamped, cpf: true, lamMax: 1 };
+  }
+  let nAbs = 0, nProd = 0;
+  if (c.clamped) for (let i = 0; i < N; i++) (c.clamped[i] < 0 && nAbs++), (c.clamped[i] > 0 && nProd++);
+  const high = c.ok ? c.vMax >= AC_V_HI && c.vMin > AC_V_LO : nAbs && !nProd ? true : nProd && !nAbs ? false : c.vMax > 1.1 && c.vMin >= 0.9;
+  return { it: r.it, mis: r.mis, V: c.V, th: c.th, P: r.P, Q: r.Q, qHit: r.qHit, collapse: true, why: high ? 'high' : 'low', lowIdx, highIdx, clamped: c.clamped, cpf: true, lamMax: c.lamMax };
+}
+
 // 汎用の入口（テスト・検算用）：buses：[{ id, p, q（消費が正。kW・kvar）, shunt?（kvar、正がコンデンサ）, gen: { v?（pu、既定 1.0）, qmax（kvar）, qmin?（kvar）} | null }]
 // lines：[{ id, a, b, r, x, bsh（pu）, ta?, tb? }]。slack：節点の id（省略で buses[0]）
 export function acSolveBuses(buses, lines, { slack = null } = {}) {
@@ -320,7 +512,7 @@ export function acSolveBuses(buses, lines, { slack = null } = {}) {
     }
   }
   const s = Y.ix.get(slack ?? buses[0].id);
-  const r = fdSolve(Y, bs, s);
+  const r = fdSolveDecided(Y, bs, s);
   const V = new Map(), th = new Map();
   for (const [v, i] of Y.ix) (V.set(v, r.V[i]), th.set(v, r.th[i]));
   const lineRes = new Map();
@@ -464,7 +656,7 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
   // 1.41.1 毎刻み解く（o.warm）ときは、前の 1 時間の解から始める（反復と B″ の分解のやり直しを減らす）
   const wg = o.warm && G && typeof G === 'object' ? WARM.get(G) || (WARM.set(G, new Map()), WARM.get(G)) : null;
   const wm = wg ? wg.get(keyY) || remember(wg, keyY, new Map(), WARM_MAX) : null;
-  const r = fdSolve(Y, bs, s, wm ? wm.get(s) : null);
+  const r = fdSolveDecided(Y, bs, s, wm ? wm.get(s) : null);
   if (wm) {
     if (r.collapse) wm.delete(s);
     else wm.set(s, { V: r.V, th: r.th, clamped: r.clamped });
@@ -485,7 +677,17 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
       for (const g of gs) qGen.set(g.id, sum > 0 ? (qg * g.kw) / sum : qg / gs.length);
     }
   }
-  return { ok: !r.collapse, collapse: r.collapse, why: r.why, none: false, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, qGen, slack: slackV, hz: f0, lowNode: Y.ids[r.lowIdx], highNode: Y.ids[r.highIdx] };
+  const out = { ok: !r.collapse, collapse: r.collapse, why: r.why, none: false, it: r.it, mis: r.mis * AC_SB, qHit: r.qHit, V, th, lines: lineRes, qGen, slack: slackV, hz: f0, lowNode: Y.ids[r.lowIdx], highNode: Y.ids[r.highIdx] };
+  if (!r.collapse) {
+    // 高い側の決まり（AC_HIGH_RULE）：解けた答えの電圧の値で決める
+    const rule = AC_HIGH_RULE, vMax = r.V[r.highIdx], hn = Y.ids[r.highIdx];
+    const lim = o.wasOver && rule.back != null ? rule.back : rule.net;
+    if (lim != null && vMax > lim) {
+      out.over = { v: vMax, node: hn, net: true };
+      Object.assign(out, { ok: false, collapse: true, why: 'high' });
+    }
+  }
+  return out;
 }
 
 // 1.41.1 網の無効電力の収支（測った事実。Mvar）：線の充電容量（1 pu で）・入っている分路リアクトル・電力用コンデンサ・同期調相機・発電機の無効電力の上限と下限
@@ -543,7 +745,7 @@ export function acTownView(G, lc, id) {
   const vnOk = r.net.vnodes.includes(vn) ? vn : id;
   const kv = Math.max(0, ...r.net.edges.filter((e) => e.a === id || e.b === id).map((e) => lineKv(e)));
   if (!(kv > 0)) return null;
-  return { collapse: ac.collapse, why: ac.why, v: ac.V.get(vnOk), kv, it: ac.it };
+  return { collapse: ac.collapse, why: ac.why, v: ac.V.get(vnOk), kv, it: ac.it, ...(ac.over ? { over: ac.over } : {}) };
 }
 // 線の電圧と無効電力：{ ac（acFlow の結果）, f（その線の結果）, va, vb, ta, tb, kv } | null
 export function acLineView(G, lc, id) {
@@ -551,7 +753,8 @@ export function acLineView(G, lc, id) {
   if (!l || LINES[l.kind].dc) return null;
   if (G?.acRules && G.acLast && G.acLast.t === G.t - 1) {
     const e = G.acLast.lines?.[id];
-    return e ? { ac: G.acLast.nets?.[e.netKey] || { collapse: e.collapse, why: e.why }, collapse: e.collapse, why: e.why, f: e.f, va: e.va, vb: e.vb, ta: e.ta, tb: e.tb, kv: e.kv } : null;
+    const netInf = e ? G.acLast.nets?.[e.netKey] || { collapse: e.collapse, why: e.why } : null;
+    return e ? { ac: netInf, collapse: e.collapse, why: e.why, f: e.f, va: e.va, vb: e.vb, ta: e.ta, tb: e.tb, kv: e.kv, ...(netInf?.over ? { over: netInf.over } : {}) } : null;
   }
   const S = viewOf(G, lc);
   const r = S.sol.results.find((x) => !x.net.dc && x.net.edges.includes(l));
@@ -559,7 +762,7 @@ export function acLineView(G, lc, id) {
   const ac = acOfResult(G, S, r);
   if (!ac || ac.none) return null;
   const a = lineVEnd(G, l, 'a'), b = lineVEnd(G, l, 'b');
-  return { ac, collapse: ac.collapse, f: ac.lines.get(id), va: ac.V.get(a), vb: ac.V.get(b), ta: ac.th.get(a), tb: ac.th.get(b), kv: lineKv(l) };
+  return { ac, collapse: ac.collapse, why: ac.why, f: ac.lines.get(id), va: ac.V.get(a), vb: ac.V.get(b), ta: ac.th.get(a), tb: ac.th.get(b), kv: lineKv(l), ...(ac.over ? { over: ac.over } : {}) };
 }
 // 1.43.0 短絡容量（MVA）：Y 行列から PV・Slack 節点を除いた部分行列の逆行列の対角成分 Z_th を求め、S_sc = (1 / |Z_th|) × 100 MVA を返す
 // 発電機や同期調相機が電圧を固定している町は Infinity、網にない／電源がないときは null
@@ -697,6 +900,313 @@ export function acTownScMva(G, lc, town) {
   if (mva == null) return null;
   const v = acTownView(G, lc, town)?.v ?? null;
   return { mva, pv: !Number.isFinite(mva), v };
+}
+
+// ---- 1.44.0 P-V 曲線（受け端の町の負荷だけを今の力率のまま増やし、ノーズ P_cr まで連続法でたどる）----
+function cpfSolveAtPv(Y, buses, slack, recvIdx, pBase, qBase, qLoadBase, tanPhi, pLoad, st, fast = false) {
+  const bR = buses[recvIdx];
+  const saveP = bR.p, saveQ = bR.q, saveQL = bR.gen ? bR.gen.qLoad : 0;
+  bR.p = pBase - pLoad;
+  bR.q = qBase - pLoad * tanPhi;
+  if (bR.gen) bR.gen.qLoad = qLoadBase + pLoad * tanPhi;
+  try {
+    if (fast) {
+      const r = fdSolve(Y, buses, slack, { V: st.V, th: st.th, clamped: st.cl });
+      if (!r.collapse && r.V[recvIdx] > 0.1) {
+        st.V.set(r.V); st.th.set(r.th); st.cl.set(r.clamped);
+        return 'fd';
+      }
+    }
+    return cpfSolveAt(Y, buses, slack, 1, st, { maxIt: 12, tol: 1e-5 }) ? 'nr' : false;
+  } finally {
+    bR.p = saveP; bR.q = saveQ;
+    if (bR.gen) bR.gen.qLoad = saveQL;
+  }
+}
+function tracePvCurve(Y, bs, slack, recvIdx, pNowPu, tanPhi, initV = null, initTh = null) {
+  const N = Y.N;
+  const bR = bs[recvIdx];
+  const pBase = bR.p + pNowPu;
+  const qBase = bR.q + pNowPu * tanPhi;
+  const qLoadBase = bR.gen ? bR.gen.qLoad - pNowPu * tanPhi : 0;
+  const makeSt = () => {
+    const st = { V: new Float64Array(N).fill(1), th: new Float64Array(N), cl: new Int8Array(N), nIt: 0 };
+    if (initV && initTh) { st.V.set(initV); st.th.set(initTh); }
+    else for (let i = 0; i < N; i++) { const b = bs[i]; if (b.gen || i === slack) st.V[i] = b.gen?.vSet ?? b.vSet ?? 1; }
+    return st;
+  };
+  let st = makeSt();
+  let p = 0;
+  let useFd = N > 6;
+  if (!cpfSolveAtPv(Y, bs, slack, recvIdx, pBase, qBase, qLoadBase, tanPhi, 0, st, useFd)) {
+    st = makeSt();
+    if (!cpfSolveAtPv(Y, bs, slack, recvIdx, pBase, qBase, qLoadBase, tanPhi, pNowPu, st, useFd)) return null;
+    p = pNowPu;
+  }
+  const mwOf = (x) => (x * AC_SB) / 1000;
+  const pts = [{ p: mwOf(p), v: st.V[recvIdx] }];
+  const qHits = [];
+  const seenQ = new Set();
+  for (let i = 0; i < N; i++) if (st.cl[i] > 0) seenQ.add(i);
+  let dp = Math.max(0.1, pNowPu > 0.05 ? pNowPu * 0.4 : 0.25);
+  let prev = null;
+  let hitFail = false;
+  for (let guard = 0; guard < 100; guard++) {
+    const p1 = p + dp;
+    if (p1 > 500) break;
+    const save = { V: Float64Array.from(st.V), th: Float64Array.from(st.th), cl: Int8Array.from(st.cl) };
+    if (prev && p - prev.p > 1e-9) {
+      const k = (p1 - p) / (p - prev.p);
+      for (let i = 0; i < N; i++) { st.V[i] += k * (st.V[i] - prev.V[i]); st.th[i] += k * (st.th[i] - prev.th[i]); }
+    }
+    const res = cpfSolveAtPv(Y, bs, slack, recvIdx, pBase, qBase, qLoadBase, tanPhi, p1, st, useFd);
+    if (res === 'nr') useFd = false;
+    const ok = !!res && st.V[recvIdx] > 0.1;
+    if (ok) {
+      prev = { p, V: save.V, th: save.th };
+      p = p1;
+      for (let i = 0; i < N; i++) {
+        if (st.cl[i] > 0 && !seenQ.has(i)) {
+          seenQ.add(i);
+          qHits.push({ p: mwOf(p), v: st.V[recvIdx], bus: Y.ids[i], nodeId: nodeIdOf(Y.ids[i]) });
+        }
+      }
+      if (pts.length < 59) pts.push({ p: mwOf(p), v: st.V[recvIdx] });
+      else pts[58] = { p: mwOf(p), v: st.V[recvIdx] };
+      if (!hitFail) dp = Math.min(dp * 1.6, Math.max(1.5, p * 0.4));
+    } else {
+      st.V.set(save.V); st.th.set(save.th); st.cl.set(save.cl);
+      hitFail = true;
+      useFd = false;
+      dp /= 2;
+      if (dp < Math.max(1e-3, p * 0.005)) break;
+    }
+  }
+  const last = pts[pts.length - 1];
+  const pCr = mwOf(p), vCr = st.V[recvIdx];
+  if (!last || Math.abs(last.p - pCr) > 1e-4) {
+    if (pts.length >= 60) pts[59] = { p: pCr, v: vCr };
+    else pts.push({ p: pCr, v: vCr });
+  }
+  return { pts, pCr, vCr, qHits };
+}
+// テスト・検算用：汎用母線データから P-V 曲線を求める（recvId の負荷 P・Q を力率一定で増やす）
+export function acPvSolveBuses(buses, lines, recvId, { slack = null } = {}) {
+  const shunts = new Map();
+  for (const b of buses) if (b.shunt) shunts.set(b.id, (shunts.get(b.id) || 0) + b.shunt / AC_SB);
+  const Y = buildY(buses.map((b) => b.id), lines, shunts.size ? shunts : null);
+  const bs = new Array(Y.N);
+  for (const [v, i] of Y.ix) bs[i] = { p: 0, q: 0, vSet: 1, gen: null };
+  let pNowPu = 0, qNowPu = 0;
+  for (const b of buses) {
+    const x = bs[Y.ix.get(b.id)];
+    x.p -= b.p / AC_SB;
+    x.q -= b.q / AC_SB;
+    if (b.id === recvId) (pNowPu = b.p / AC_SB), (qNowPu = b.q / AC_SB);
+    if (b.gen) {
+      const qmax = (b.gen.qmax ?? Infinity) / AC_SB;
+      const qmin = b.gen.qmin != null ? b.gen.qmin / AC_SB : -qmax;
+      x.gen = { qmax, qmin, qLoad: b.q / AC_SB, vSet: b.gen.v ?? 1 };
+      x.vSet = x.gen.vSet;
+    }
+  }
+  const s = Y.ix.get(slack ?? buses[0].id);
+  const ri = Y.ix.get(recvId);
+  if (s == null || ri == null || s === ri) return { ok: false, reason: 'invalid' };
+  const tanPhi = pNowPu > 1e-9 ? qNowPu / pNowPu : 0;
+  const tr = tracePvCurve(Y, bs, s, ri, pNowPu, tanPhi);
+  if (!tr) return { ok: false, reason: 'collapse' };
+  return { ok: true, recvId, pNow: (pNowPu * AC_SB) / 1000, pCr: tr.pCr, vCr: tr.vCr, margin: tr.pCr - (pNowPu * AC_SB) / 1000, pts: tr.pts, qHits: tr.qHits };
+}
+// 1.44.0 線の詳細の P-V 曲線（網全体を連続法で解く。6 時間ごとのキャッシュ。cut: true で 1 回線停止）
+export function acPvCurve(G, lc, lineId, { cut = false } = {}) {
+  const l = G.lines.find((x) => x.id === lineId);
+  if (!l || LINES[l.kind].dc) return { ok: false, reason: 'invalid' };
+  const t = G.t;
+  const key = `${G.islandNo ?? ''}|${Math.floor(t / 6)}|${lineId}|${cut ? 1 : 0}|${G.acRules ? 1 : 0}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${G.lines.map((x) => lineCircuits(x, t)).join('')}|${(G.subs || []).map((s) => `${s.tap ?? 1}:${s.varDev?.cap?.mvar || 0}${(s.varDev?.cap?.auto ?? s.varDev?.cap?.mode) || ''}:${s.varDev?.re?.mvar || 0}${(s.varDev?.re?.auto ?? s.varDev?.re?.mode) || ''}:${s.varDev?.sync?.mvar || 0}`).join(',')}`;
+  const cached = pvCache.get(key);
+  if (cached) return cached;
+  const saveCache = (res) => {
+    if (pvCache.size >= 32) pvCache.delete(pvCache.keys().next().value);
+    pvCache.set(key, res);
+    return res;
+  };
+  const S = viewOf(G, lc);
+  const r = S.sol.results.find((x) => !x.net.dc && x.net.edges.includes(l));
+  if (!r || !r.inj) return saveCache({ ok: false, reason: 'noNet' });
+  const ac0 = acOfResult(G, S, r);
+  if (!ac0 || ac0.none || ac0.collapse) return saveCache({ ok: false, reason: 'collapse' });
+  const fl0 = ac0.lines.get(lineId);
+  const aSend = fl0 ? fl0.pa >= 0 : true;
+  const sendId = aSend ? l.a : l.b;
+  const recvId = aSend ? l.b : l.a;
+  const recvV = lineVEnd(G, l, aSend ? 'b' : 'a');
+  if (recvV === ac0.slack) return saveCache({ ok: false, reason: 'slack', recvId, sendId });
+  const net = r.net;
+  const nCur = lineCircuits(l, t);
+  const edges = [];
+  const ns = [];
+  for (const e of net.edges) {
+    if (e.id === lineId && cut) {
+      if (nCur <= 1) continue;
+      edges.push(e); ns.push(nCur - 1);
+    } else {
+      edges.push(e); ns.push(lineCircuits(e, t));
+    }
+  }
+  const ends = edges.map((e) => [lineVEnd(G, e, 'a'), lineVEnd(G, e, 'b')]);
+  if (cut && nCur <= 1) {
+    // 線を外すと受け端が基準発電機から切れるか確認
+    const adj = new Map();
+    for (const [va, vb] of ends) {
+      (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+      (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
+    }
+    const seen = new Set([ac0.slack]);
+    const q = [ac0.slack];
+    while (q.length) {
+      const cur = q.shift();
+      for (const nxt of adj.get(cur) || []) if (!seen.has(nxt)) (seen.add(nxt), q.push(nxt));
+    }
+    if (!seen.has(recvV)) return saveCache({ ok: false, reason: 'island', recvId, sendId });
+  }
+  const rules = !!G?.acRules;
+  const f0 = net.plants.find((p) => p.hz)?.hz || G.hz || 50;
+  const vTap = new Map(), maxKvAt = new Map(), shunts = new Map();
+  let sv = null;
+  if (rules) {
+    const inNet = new Set(net.nodes || []);
+    const tapAgg = new Map();
+    for (const s of G.subs || []) {
+      if (!inNet.has(s.town) || s.readyAt > t || s.downUntil > t) continue;
+      const tap = s.tap ?? 1;
+      if (tap !== 1) {
+        const a = tapAgg.get(s.town) || { sum: 0, w: 0 };
+        a.sum += tap * s.mva; a.w += s.mva;
+        tapAgg.set(s.town, a);
+      }
+    }
+    for (const [town, a] of tapAgg) if (a.w > 0) vTap.set(townVNode(G, town), a.sum / a.w);
+    if (vTap.size) {
+      edges.forEach((e, k) => {
+        const kv = lineKv(e);
+        for (const v of ends[k]) if (vTap.has(v)) maxKvAt.set(v, Math.max(maxKvAt.get(v) || 0, kv));
+      });
+    }
+    sv = subVarActive(G, net, t);
+    for (const c of sv.caps) { const vn = townVNode(G, c.town); shunts.set(vn, (shunts.get(vn) || 0) + (c.mvar * 1000) / AC_SB); }
+    for (const re of sv.res) { const vn = townVNode(G, re.town); shunts.set(vn, (shunts.get(vn) || 0) - (re.mvar * 1000) / AC_SB); }
+  }
+  const tapOfEdge = (e, k) => {
+    if (!rules || !vTap.size) return { ta: 1, tb: 1 };
+    const kv = lineKv(e), [va, vb] = ends[k];
+    return {
+      ta: vTap.has(va) && kv < (maxKvAt.get(va) || 0) ? vTap.get(va) : 1,
+      tb: vTap.has(vb) && kv < (maxKvAt.get(vb) || 0) ? vTap.get(vb) : 1,
+    };
+  };
+  // 1 回線外した後に島になった孤立節点を除き、slack とつながる節点だけで Y を組む
+  let activeVnodes = net.vnodes || [];
+  let activeEdges = edges, activeEnds = ends, activeNs = ns;
+  if (cut && nCur <= 1) {
+    const adj = new Map();
+    for (const [va, vb] of ends) {
+      (adj.get(va) || adj.set(va, []).get(va)).push(vb);
+      (adj.get(vb) || adj.set(vb, []).get(vb)).push(va);
+    }
+    const reach = new Set([ac0.slack]);
+    const q = [ac0.slack];
+    while (q.length) {
+      const cur = q.shift();
+      for (const nxt of adj.get(cur) || []) if (!reach.has(nxt)) (reach.add(nxt), q.push(nxt));
+    }
+    activeVnodes = activeVnodes.filter((v) => reach.has(v));
+    activeEdges = []; activeEnds = []; activeNs = [];
+    for (let k = 0; k < edges.length; k++) {
+      if (reach.has(ends[k][0]) && reach.has(ends[k][1])) {
+        activeEdges.push(edges[k]); activeEnds.push(ends[k]); activeNs.push(ns[k]);
+      }
+    }
+  }
+  const lines = activeEdges.map((e, k) => ({ id: e.id, a: activeEnds[k][0], b: activeEnds[k][1], ...acLinePu(e, f0, activeNs[k], t), ...tapOfEdge(e, k) }));
+  const Y = buildY(activeVnodes, lines, shunts.size ? shunts : null);
+  const sIdx = Y.ix.get(ac0.slack), rIdx = Y.ix.get(recvV);
+  if (sIdx == null || rIdx == null) return saveCache({ ok: false, reason: 'island', recvId, sendId });
+  const bs = new Array(Y.N);
+  for (let i = 0; i < Y.N; i++) bs[i] = { p: 0, q: 0, vSet: 1, gen: null };
+  for (const [v, x] of r.inj || []) {
+    const i = Y.ix.get(v);
+    if (i == null) continue;
+    bs[i].p -= (x.p || 0) / AC_SB;
+    bs[i].q -= (x.q || 0) / AC_SB;
+  }
+  const live = (r.genInj || []).filter((g) => g.on !== false);
+  const plantById = rules ? new Map((net.plants || []).map((p) => [p.id, p])) : null;
+  const genAt = new Map(), pvLim = new Map(), liveIds = new Set();
+  for (const g of live) {
+    liveIds.add(g.id);
+    const i = Y.ix.get(g.v);
+    if (i == null) continue;
+    (genAt.get(i) || genAt.set(i, []).get(i)).push(g);
+    const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: 1, vKw: -1 };
+    lim.qmax += (g.kw * AC_QMAX_K) / AC_SB;
+    lim.qmin -= (g.kw * (rules ? AC_QMIN_K : AC_QMAX_K)) / AC_SB;
+    if (rules) {
+      const vs = g.vSet ?? plantById.get(g.id)?.vSet ?? 1;
+      if (g.kw > lim.vKw) (lim.vSet = vs), (lim.vKw = g.kw);
+    }
+    pvLim.set(i, lim);
+  }
+  if (rules) {
+    const pumpingIds = new Set([...(r.pump || [])].filter(([, v]) => v > 1e-6).map(([k]) => k));
+    for (const p of hydroCondPlants(G, net, t, liveIds, pumpingIds)) {
+      const i = Y.ix.get(plantVNode(G, p));
+      if (i == null) continue;
+      const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: p.vSet ?? 1, vKw: -1 };
+      const qk = (p.kw * HYDRO_COND_Q_K) / AC_SB;
+      lim.qmax += qk; lim.qmin -= qk;
+      if (lim.vKw < 0 && p.kw > lim.vKw) (lim.vSet = p.vSet ?? 1), (lim.vKw = p.kw);
+      pvLim.set(i, lim);
+    }
+    for (const sc of sv.syncs) {
+      const i = Y.ix.get(townVNode(G, sc.town));
+      if (i == null) continue;
+      const lim = pvLim.get(i) || { qmax: 0, qmin: 0, vSet: 1, vKw: 0 };
+      lim.qmax += (sc.mvar * 1000) / AC_SB;
+      lim.qmin -= (sc.mvar * 1000 * SYNC_COND_LEAD_K) / AC_SB;
+      pvLim.set(i, lim);
+    }
+  }
+  for (const [i, lim] of pvLim) {
+    const gs = genAt.get(i) || [];
+    const qGenInj = gs.reduce((a, g) => a + (g.q || 0), 0);
+    const qLoad = -bs[i].q - qGenInj / AC_SB;
+    bs[i].gen = { qmax: lim.qmax, qmin: lim.qmin, qLoad, vSet: lim.vSet };
+    bs[i].vSet = lim.vSet;
+    bs[i].q = -qLoad;
+  }
+  const dem = S.sol.dem?.get(recvId);
+  const sr = r.served?.get(recvId) ?? 1;
+  let pLoadKw = (dem?.a || 0) * sr, qLoadKvar = (dem?.q || 0) * sr;
+  if (!(pLoadKw > 1e-6)) {
+    const ri0 = r.inj.get(recvV);
+    if (ri0 && ri0.p > 1e-6) (pLoadKw = ri0.p), (qLoadKvar = Math.max(0, ri0.q || 0));
+  }
+  const pNowPu = pLoadKw / AC_SB;
+  const tanPhi = pLoadKw > 1e-6 ? qLoadKvar / pLoadKw : 0;
+  const initV = new Float64Array(Y.N), initTh = new Float64Array(Y.N);
+  for (let i = 0; i < Y.N; i++) {
+    initV[i] = ac0.V.get(Y.ids[i]) ?? 1;
+    initTh[i] = ac0.th.get(Y.ids[i]) ?? 0;
+  }
+  const tr = tracePvCurve(Y, bs, sIdx, rIdx, pNowPu, tanPhi, initV, initTh);
+  if (!tr) return saveCache({ ok: false, reason: 'collapse', recvId, sendId });
+  const pNow = pLoadKw / 1000;
+  return saveCache({
+    ok: true, recvId, sendId, pNow, vNow: ac0.V.get(recvV),
+    pCr: tr.pCr, vCr: tr.vCr, margin: tr.pCr - pNow,
+    pts: tr.pts, qHits: tr.qHits, cut: !!cut,
+  });
 }
 // テスト用：網を作って、今の時刻の注入で解く（dry）
 export function acNetsNow(G, lc, t = G.t) {

@@ -416,7 +416,7 @@ export function subVarDialog(id) {
     </div>`;
   };
   const capHtml = shuntBlock('cap', '戦後復興〜・電圧が下がりやすい昼に進み無効電力を補う（Q ∝ V²）。5〜100 Mvar から選ぶ。');
-  const reHtml = shuntBlock('re', '戦後復興（研究「275 kV 超高圧送電」）〜・軽負荷の夜に充電電流を打ち消して電圧の上昇を抑える（Q ∝ V²）。目安はつながる線の充電容量の半分〜7 割ほど（夜の軽い時間ほど多く要る）。');
+  const reHtml = shuntBlock('re', '275 kV の線を建てられるときから（線と同じ条件。試作の時代は 3 倍）・軽負荷の夜に充電電流を打ち消して電圧の上昇を抑える（Q ∝ V²）。目安はつながる線の充電容量の半分〜7 割ほど（夜の軽い時間ほど多く要る）。');
   const varUnits = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
 
   sheet(

@@ -316,10 +316,12 @@ export function shuntActiveAt(mode, t) {
   if (mode === 'night') return h < 6 || h >= 22;
   return mode === 'always';
 }
+export const OLTC_DAY_LIMIT = 12; // 1.44.0 負荷時タップの 1 日の切換上限（ゲームの値）
 export const SUB_VAR_OPTS = {
   sync: { name: '同期調相機', short: '同期調相機', era: 3, gates: ['var'], perf: 'var', sizes: SYNC_COND_SIZES, lossRate: SYNC_COND_LOSS_RATE, leadK: SYNC_COND_LEAD_K },
   cap: { name: '電力用コンデンサ', short: '電力用コンデンサ', era: 5, gates: ['var'], perf: 'var', sizes: SHUNT_SIZES },
-  re: { name: '分路リアクトル', short: '分路リアクトル', era: 5, tech: 'ac275', gates: ['var'], perf: 'var', sizes: SHUNT_SIZES },
+  // 1.44.0 分路リアクトルは 275 kV の線と同じ条件で開く（with275。時代・単元「送電線」の定着・研究「275 kV」・設計図）。学習ゲート var は要らない。値引きは調相（perf var）のまま
+  re: { name: '分路リアクトル', short: '分路リアクトル', era: 5, tech: 'ac275', with275: true, gates: [], perf: 'var', sizes: SHUNT_SIZES },
 };
 // 1.10.4 電鉄用の変換所（交流を直流 600 V に変える。町に 2 台まで。変圧器が必要。値はゲームの値）
 export const CONV_SIZES = [300, 1000, 3000]; // kW

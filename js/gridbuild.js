@@ -46,6 +46,19 @@ export function gateCheck(lc, gates, needMaster = false) {
   const names = `「${miss.map((k) => GATE_NAMES[k]).join('」「')}」`;
   return { ok: false, why: `${names}の単元の問題を 1 問、定着させると開く（定着：日をあけて続けて正解）${hasCorrect ? '。正解はある。あと少しで定着' : ''}`, gates: miss, needMaster: true };
 }
+// 1.44.0 275 kV の線を建てられるか（場所は問わない）。分路リアクトルを開く条件に使う
+export function line275Open(G, lc) {
+  const K = LINES.ac275;
+  const st = eraStatus(G, K.era, K.level, lc);
+  if (st === 'no') return { ok: false, why: '275 kV の線を建てられる時代から' };
+  const gc = gateCheck(lc, K.gates, !!K.masteredGate);
+  if (gc) return { ...gc, why: `275 kV の線と同じ条件：${gc.why}` };
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { line: 'ac275' }, proto);
+  if (tc) return tc;
+  if (K.blueprint && !lc?.blueprint?.[K.blueprint]) return { ok: false, why: `275 kV の線と同じ条件：設計図「${BLUEPRINTS[K.blueprint].name}」がない`, blueprint: K.blueprint };
+  return { ok: true, proto };
+}
 export const buildHours = (base, lc, perf, G = null) => Math.max(1, Math.round(base * (1 - 0.3 * perfNow(G, lc, perf))));
 // 建てられる場所か
 export function siteAllows(G, type, siteId) {
@@ -717,10 +730,17 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
   const s = G.subs.find((x) => x.id === subId);
   const O = SUB_VAR_OPTS[kind];
   if (!s || !O) return { ok: false, why: '変電所と調相設備を選ぶ' };
-  if (eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
-  const gc = gateCheck(lc, O.gates, false);
-  if (gc) return gc;
-  if (O.tech && !techDone(G, O.tech, lc)) {
+  let proto = false;
+  if (O.with275) {
+    const o275 = line275Open(G, lc);
+    if (!o275.ok) return o275;
+    proto = o275.proto;
+  } else {
+    if (eraStatus(G, O.era, 0, lc) !== 'ok') return { ok: false, why: `${O.name}はまだ先の時代の設備` };
+    const gc = gateCheck(lc, O.gates, false);
+    if (gc) return gc;
+  }
+  if (!O.with275 && O.tech && !techDone(G, O.tech, lc)) {
     const tDef = techOf(O.tech);
     return { ok: false, tech: O.tech, techName: tDef?.name || O.tech, why: `「${tDef?.name || O.tech}」を経営のパネルで研究すると建てられる` };
   }
@@ -744,9 +764,10 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
     if (curMvar >= mvar) return { ok: false, why: `${O.name}（${Math.round(curMvar * 10) / 10} Mvar）はもう付いている` };
     base = Math.max(50, Math.round((subCost(s.mva) / s.mva) * (mvar - curMvar)));
   }
+  if (proto) base *= 3; // 1.44.0 275 kV の試作の時代は線と同じく 3 倍
   const hours = buildHours(TR.build, lc, O.perf, G);
   const pr = buildPrice(base, O.era, lc, O.perf);
-  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, mode, readyAt: Math.max(s.readyAt, G.t + hours) };
+  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, mode, proto, readyAt: Math.max(s.readyAt, G.t + hours) };
 }
 export function addSubVar(G, lc, subId, kind, spec = {}) {
   const q = quoteSubVar(G, lc, subId, kind, spec);

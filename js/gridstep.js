@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, yearOf,
+  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -47,34 +47,62 @@ function freqUpReport(G, r, t, demOf) {
 }
 
 // 1.43.0 負荷時タップ切換器（OLTC）の毎時 1 段調整と、指令所 段 6（VQC）の毎時自動制御（交流潮流を解く直前に呼ぶ）
-function vqcOltcHour(G, lc, t, reach, stg6) {
+// 1.44.0 VQC：網のいちばん高い町が 1.05 超ならリアクトルを切らない・崩壊中の制御／OLTC：1 日 12 段上限
+function vqcOltcHour(G, lc, t, reach, stg6, sol) {
   const day = Math.floor(t / 24);
   const h = ((t % 24) + 24) % 24;
   const isDay = h >= 8 && h < 20;
   const prevTowns = G.acLast?.t === t - 1 ? G.acLast.towns : null;
+  const prevNets = G.acLast?.t === t - 1 ? G.acLast.nets : null;
+  // 1.44.0 今の網ごと：前の 1 時間のいちばん高い町（1.05 超ならリアクトルを切らない）と前の網の崩壊状態
+  const townNet = new Map();
+  if (prevTowns && sol?.results) {
+    for (const r of sol.results) {
+      if (r.net.dc || !r.net.edges.length) continue;
+      const nk = r.net.nodes.slice().sort()[0] || r.net.plants[0]?.id || 'net';
+      const prevNet = prevNets?.[nk] || null;
+      let netMax = null;
+      for (const n of r.net.nodes) {
+        if (!nodeOf(G, n)?.town) continue;
+        const pt = prevTowns[n];
+        if (pt && pt.v != null && (!pt.collapse || pt.why === 'high')) {
+          if (!netMax || pt.v > netMax.v) netMax = { town: n, v: pt.v };
+        }
+      }
+      const info = { netMax, prevNet };
+      for (const n of r.net.nodes) if (nodeOf(G, n)?.town) townNet.set(n, info);
+    }
+  }
   if (G.ctrl && G.ctrl.vqcDay !== day) {
     G.ctrl.vqcDay = day;
     G.ctrl.vqcMoves = 0;
   }
   const waitH = stg6 && perfNow(G, lc, 'vqc') >= 0.5 ? 1 : 2;
   for (const s of G.subs || []) {
+    if (s.vqcHold) delete s.vqcHold;
     const ready = !(s.readyAt > t) && !(s.downUntil > t);
     const vqcOn = stg6 && ready && ctrlLinked5(G, 'sub', s, reach);
     const vd = s.varDev;
     if (vqcOn) {
       const tv = prevTowns?.[s.town];
-      if (vd && tv && !tv.collapse && tv.v != null) {
-        const v = tv.v;
+      const ni = townNet.get(s.town);
+      const isLowCol = !!(tv?.collapse ? tv.why === 'low' : ni?.prevNet?.collapse && ni.prevNet.why === 'low');
+      const isHighCol = !!(tv?.collapse ? tv.why === 'high' : ni?.prevNet?.collapse && ni.prevNet.why === 'high');
+      const vHigh = isHighCol || (tv && !tv.collapse && tv.v != null && tv.v > 1.03);
+      const vLow = !vHigh && (isLowCol || (tv && !tv.collapse && tv.v != null && tv.v < 0.97));
+      if (vd && (vHigh || vLow)) {
         const cap = vd.cap && !(vd.cap.readyAt > t) && shuntMvar(s, vd.cap) > 0 ? vd.cap : null;
         const re = vd.re && !(vd.re.readyAt > t) && shuntMvar(s, vd.re) > 0 ? vd.re : null;
         const isOn = (it) => (it.auto != null ? it.auto : shuntActiveAt(it.mode || 'always', t));
         const canSw = (it) => !(it.autoUntil > t);
         let switched = false;
-        if (v > 1.03) {
+        if (vHigh) {
           if (cap && isOn(cap) && canSw(cap)) (cap.auto = false), (cap.autoUntil = t + waitH), (switched = true);
           else if (re && !isOn(re) && canSw(re)) (re.auto = true), (re.autoUntil = t + waitH), (switched = true);
-        } else if (v < 0.97) {
-          if (re && isOn(re) && canSw(re)) (re.auto = false), (re.autoUntil = t + waitH), (switched = true);
+        } else if (vLow) {
+          if (re && isOn(re) && !isLowCol && ni?.netMax && ni.netMax.v > 1.05) {
+            s.vqcHold = { t, town: ni.netMax.town, v: ni.netMax.v };
+          } else if (re && isOn(re) && canSw(re)) (re.auto = false), (re.autoUntil = t + waitH), (switched = true);
           else if (cap && !isOn(cap) && canSw(cap)) (cap.auto = true), (cap.autoUntil = t + waitH), (switched = true);
         }
         if (switched && G.ctrl) G.ctrl.vqcMoves = (G.ctrl.vqcMoves || 0) + 1;
@@ -93,9 +121,10 @@ function vqcOltcHour(G, lc, t, reach, stg6) {
     }
     if (ready && optOn(s, 'oltc', t)) {
       if (s.tapMoves?.day !== day) s.tapMoves = { day, up: 0, down: 0 };
+      const moved = (s.tapMoves.up || 0) + (s.tapMoves.down || 0);
       const w = tapWatchTown(G, s.town);
       const tv = prevTowns?.[w];
-      if (tv && !tv.collapse && tv.v != null) {
+      if (moved < OLTC_DAY_LIMIT && tv && !tv.collapse && tv.v != null) {
         const target = s.tapTarget ?? 1;
         const cur = s.tap ?? 1;
         let idx = SUB_TAPS.findIndex((x) => Math.abs(x - cur) < 1e-6);
@@ -231,11 +260,12 @@ export function step(G, lc) {
   const tAc = globalThis.__dc && G.acRules ? performance.now() : 0; // 1.41.1 決まりの重さを測る（測る_本州275.mjs）
   if (G.acRules) {
     const stg6 = ctrlStage(G, t) >= 6;
-    const hasOltc = (G.subs || []).some((s) => optOn(s, 'oltc', t) || s.tapTargetUser != null || s.varDev?.cap?.auto != null || s.varDev?.re?.auto != null);
-    if (stg6 || hasOltc) vqcOltcHour(G, lc, t, reach, stg6);
+    const hasOltc = (G.subs || []).some((s) => optOn(s, 'oltc', t) || s.tapTargetUser != null || s.varDev?.cap?.auto != null || s.varDev?.re?.auto != null || s.vqcHold);
+    if (stg6 || hasOltc) vqcOltcHour(G, lc, t, reach, stg6, sol);
     const nextVCut = {};
     for (const [n, vc] of Object.entries(G.vCut || {})) if (vc && vc.until > t + 1) nextVCut[n] = vc;
     const nextVOver = {};
+    const nextOverNet = {}; // 1.44.0 この 1 時間に「異常な過電圧」だった網（網の鍵）。次の 1 時間は戻る値（AC_HIGH_RULE.back）で決める
     const acLast = { t, nets: {}, towns: {}, lines: {} };
     const dayIdx = Math.floor(t / 24);
     const isDay = ((t % 24) + 24) % 24 >= 8 && ((t % 24) + 24) % 24 < 20;
@@ -319,10 +349,11 @@ export function step(G, lc) {
       }
       if (!r.inj) continue;
       const pumpingIds = new Set([...(r.pump || [])].filter(([, v]) => v > 1e-6).map(([k]) => k));
-      const ac = acFlow(G, r.net, t, r.inj, r.genInj, { waste: r.plantWaste, pumping: pumpingIds, warm: true });
-      if (ac.none) continue;
       const nk = r.net.nodes.slice().sort()[0] || r.net.plants[0]?.id || 'net';
-      acLast.nets[nk] = { ok: ac.ok, collapse: ac.collapse, why: ac.why, lowNode: ac.lowNode, highNode: ac.highNode, slack: ac.slack, hz: ac.hz, it: ac.it };
+      const ac = acFlow(G, r.net, t, r.inj, r.genInj, { waste: r.plantWaste, pumping: pumpingIds, warm: true, wasOver: !!G.acOverNet?.[nk] });
+      if (ac.none) continue;
+      if (ac.over?.net) nextOverNet[nk] = true;
+      acLast.nets[nk] = { ok: ac.ok, collapse: ac.collapse, why: ac.why, lowNode: ac.lowNode, highNode: ac.highNode, slack: ac.slack, hz: ac.hz, it: ac.it, ...(ac.over ? { over: ac.over } : {}) };
       let vWarn = 0, vRed = 0;
       const kvAt = new Map(); // 1.41.1 町 → つながるいちばん高い kV（町ごとに線を全部見ない）
       for (const e of r.net.edges) {
@@ -331,7 +362,8 @@ export function step(G, lc) {
       }
       const townKv = (n) => kvAt.get(n) || 0;
       const vnodeSet = new Set(r.net.vnodes);
-      if (ac.ok) {
+      // 1.44.0 高い側（AC_HIGH_RULE.net）で崩壊扱いにした時間も、解けた答えはあるので交流の損失を数える
+      if (ac.ok || ac.over?.net) {
         let oldEdgeLoss = 0, newEdgeLoss = 0;
         for (const e of r.net.edges) {
           const f = r.flows.get(e.id), al = ac.lines.get(e.id);
@@ -340,14 +372,16 @@ export function step(G, lc) {
             const el = Math.max(0, al.loss);
             newEdgeLoss += el;
             f.loss = el;
-            const S = Math.max(Math.hypot(al.pa, al.qa), Math.hypot(al.pb, al.qb));
-            const cap1 = lineCapAt(e, ac.hz || 50, t), nC = lineCircuits(e, t);
-            f.util = cap1 * nC > 1e-9 ? S / (cap1 * nC) : S > 1e-6 ? 99 : 0;
+            if (ac.ok) {
+              const S = Math.max(Math.hypot(al.pa, al.qa), Math.hypot(al.pb, al.qb));
+              const cap1 = lineCapAt(e, ac.hz || 50, t), nC = lineCircuits(e, t);
+              f.util = cap1 * nC > 1e-9 ? S / (cap1 * nC) : S > 1e-6 ? 99 : 0;
+            }
           }
           const vaId = lineVEndS(splitS, e, 'a'), vbId = lineVEndS(splitS, e, 'b');
           acLast.lines[e.id] = { netKey: nk, collapse: false, why: null, kv: lineKv(e), va: ac.V.get(vaId), vb: ac.V.get(vbId), ta: ac.th.get(vaId), tb: ac.th.get(vbId), f: al || null };
           // 1.41.2 受電端円線図の昼・夜の点（acDayV と同じ形。両端の有効・無効電力 kW・kvar）
-          if (al) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
+          if (al && ac.ok) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
         }
         let deltaLoss = newEdgeLoss - oldEdgeLoss;
         r.lineLoss = Math.max(0, (r.lineLoss ?? r.loss) + deltaLoss);
@@ -391,6 +425,8 @@ export function step(G, lc) {
             }
           } else r.out.set(sid, Math.max(0, nv));
         }
+      }
+      if (ac.ok) {
         for (const n of r.net.nodes) {
           if (!nodeOf(G, n)?.town) continue;
           const kv = townKv(n);
@@ -465,13 +501,17 @@ export function step(G, lc) {
               nextVOver[n] = true;
               if (!noDem) (quality.set(n, 0.95), (anyBad = true));
             }
-            acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}) };
+            acLast.towns[n] = { v: ac.V.get(townVNodeS(G, splitS, n)), kv, collapse: true, why: 'high', pen: 'collapseHigh', ...(noDem ? { noDem: true } : {}), ...(ac.over ? { over: ac.over } : {}) };
           }
-          if (grace) graceNote(nk, 4, '異常な過電圧（軽い負荷の長い線の充電電流で、網の電圧が保てなかった）で、網全体の品質の低下（料金 ×0.95）と変電所の故障が 3 倍起きやすくなる', ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05']);
+          const hiV = ac.over?.v ?? maxV;
+          const hiId = nodeIdOf(ac.over?.node || ac.highNode || '');
+          const hiNm = hiId ? tName(hiId) : '';
+          const overTxt = ac.over?.net || hiNm ? `網の電圧が ${hiV.toFixed(2)} pu${hiNm ? `（${hiNm}）` : ''}まで上がった。` : '';
+          if (grace) graceNote(nk, 4, `異常な過電圧（${overTxt}軽い負荷の長い線の充電電流で、網の電圧が保てなかった）で、網全体の品質の低下（料金 ×0.95）と変電所の故障が 3 倍起きやすくなる`, ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05']);
           else if (canAcReport(nk)) {
             addReport(G, {
               title: '異常な過電圧',
-              what: `異常な過電圧：軽い負荷の長い線の充電電流により、網の電圧が保てなくなった。${subVarActive(G, r.net, t).caps.length ? 'この網では電力用コンデンサも入っている。' : ''}網全体の品質が低下し、変電所の故障が起きやすくなっている。`,
+              what: `異常な過電圧：${overTxt}軽い負荷の長い線の充電電流により、網の電圧が保てなくなった。${subVarActive(G, r.net, t).caps.length ? 'この網では電力用コンデンサも入っている。' : ''}網全体の品質が低下し、変電所の故障が起きやすくなっている。`,
               why: '異常な過電圧',
               units: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05'],
             });
@@ -588,6 +628,8 @@ export function step(G, lc) {
     G.acLast = acLast;
     G.vCut = nextVCut;
     G.vOver = nextVOver;
+    if (Object.keys(nextOverNet).length) G.acOverNet = nextOverNet;
+    else delete G.acOverNet;
     if (G.acPendingRep?.length) {
       const restRep = [];
       for (const item of G.acPendingRep) {

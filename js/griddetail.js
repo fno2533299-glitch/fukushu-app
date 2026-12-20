@@ -399,11 +399,13 @@ export function nodePanel(g, lc, id) {
             const userTarget = x.tapTargetUser != null ? x.tapTargetUser : curTarget;
             const dayNow = Math.floor(t / 24);
             const mv = x.tapMoves?.day === dayNow ? x.tapMoves : { up: 0, down: 0 };
+            const mvSum = (mv.up || 0) + (mv.down || 0);
+            const limitNote = mvSum >= Gm.OLTC_DAY_LIMIT ? `。きょうは上限の ${Gm.OLTC_DAY_LIMIT} 段に達したので止めている（あすの 0 時から動く）` : '';
             const tgtBtns = Gm.SUB_TAPS.map((tv) => `<button class="btn small ${Math.abs(userTarget - tv) < 1e-6 ? 'on' : ''}" data-oltc="${x.id}:${tv}">${tv.toFixed(3)}</button>`).join('');
             const vqcTapNote = vqcOn
               ? `<p class="small"><b>VQC（指令所の段 6）が決めている</b>：いま目標 ${curTarget.toFixed(3)} pu。あなたの設定（${userTarget.toFixed(3)} pu）は段 6 が届かなくなったら戻る</p>`
               : '';
-            tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（負荷時タップ）：いま ${stepTxt} 段（${tap.toFixed(3)} pu）・目標 ${curTarget.toFixed(3)} pu</summary><div class="in">${vqcTapNote}<div class="gseg gsizes">${tgtBtns}</div><p class="small">負荷をかけたまま 1 段 2.5% ずつ切り換える（戦後復興〜）。見る町（${wName}）の電圧が目標から ±0.02 pu 外れると、1 時間に 1 段ずつ戻す（1 段で約 0.025 pu 動く見込み）。低い kV の線の送り出し電圧を変える。</p><p class="small">きょう動いた段数 <b>${mv.up + mv.down}</b>（上げ ${mv.up}・下げ ${mv.down}）</p>${unitButtons(['transmission-1-U07', 'power-system-U08'])}</div></details>`;
+            tapHtml = `<details class="gsubrel" data-dsec="${tapKey}"${detailOpen.has(tapKey) ? ' open' : ''}><summary>送り出し電圧（負荷時タップ）：いま ${stepTxt} 段（${tap.toFixed(3)} pu）・目標 ${curTarget.toFixed(3)} pu</summary><div class="in">${vqcTapNote}<div class="gseg gsizes">${tgtBtns}</div><p class="small">負荷をかけたまま 1 段 2.5% ずつ切り換える（戦後復興〜）。見る町（${wName}）の電圧が目標から ±0.02 pu 外れると、1 時間に 1 段ずつ戻す（1 段で約 0.025 pu 動く見込み）。低い kV の線の送り出し電圧を変える。</p><p class="small">きょう動いた段数 <b>${mvSum}</b>（上げ ${mv.up || 0}・下げ ${mv.down || 0}）${limitNote}</p>${unitButtons(['transmission-1-U07', 'power-system-U08'])}</div></details>`;
           } else {
             // 1.41.1 タップは「−・いまの値・＋」の 1 段。押す前に止まる需要（いまの需要を測った値）を出し、押したら確かめる
             const tapDn = ti > 0 ? Gm.SUB_TAPS[ti - 1] : null, tapUp = ti >= 0 && ti < Gm.SUB_TAPS.length - 1 ? Gm.SUB_TAPS[ti + 1] : null;
@@ -426,14 +428,17 @@ export function nodePanel(g, lc, id) {
             if (!it) continue;
             const O = Gm.SUB_VAR_OPTS[kind];
             const isOn = it.auto != null ? it.auto : Gm.shuntActiveAt(it.mode || 'always', t);
+            const vqcHoldNote = kind === 're' && vqcOn && x.vqcHold && x.vqcHold.t === t - 1
+              ? `<p class="small">網の ${A.esc(Gm.nodeOf(g, x.vqcHold.town)?.name || x.vqcHold.town)} が ${x.vqcHold.v.toFixed(2)} pu なので、リアクトルは切らない</p>`
+              : '';
             const vqcShuntNote = vqcOn && !(it.readyAt > t)
-              ? `<p class="small"><b>VQC（指令所の段 6）が決めている</b>：いま ${isOn ? '入' : '切'}。あなたの設定（${Gm.SHUNT_MODES[it.mode || 'always'] || '常に'}）は段 6 が届かなくなったら戻る</p>`
+              ? `<p class="small"><b>VQC（指令所の段 6）が決めている</b>：いま ${isOn ? '入' : '切'}。あなたの設定（${Gm.SHUNT_MODES[it.mode || 'always'] || '常に'}）は段 6 が届かなくなったら戻る</p>${vqcHoldNote}`
               : '';
             const mBtns = Object.entries(Gm.SHUNT_MODES).map(([mk, ml]) => `<button class="btn small ${(it.mode || 'always') === mk ? 'on' : ''}" data-varmode="${x.id}:${kind}:${mk}">${ml}</button>`).join('');
             varRows.push(`<div class="gsideitem"><p class="small"><b>${O.name}</b>：${mvarStr(Gm.shuntMvar(x, it))}（${it.readyAt > t ? `工事中 あと${Mn.hoursText(it.readyAt - t)}` : isOn ? '投入中' : '待機中'}）</p>${vqcShuntNote}<div class="gseg">${mBtns}</div></div>`);
           }
           const varKey = `subvar-${x.id}`;
-          const varBody = `${varRows.length ? varRows.join('') : '<p class="small">調相設備はまだ付いていません（大正から同期調相機、戦後復興からコンデンサ・分路リアクトル）。</p>'}${unitButtons(VAR_UNITS)}`;
+          const varBody = `${varRows.length ? varRows.join('') : '<p class="small">調相設備はまだ付いていません（大正から同期調相機、戦後復興からコンデンサ、275 kV の線と一緒に分路リアクトル）。</p>'}${unitButtons(VAR_UNITS)}`;
           const varHtml = `<div class="spread grow gsubrow"><details class="gsubrel" data-dsec="${varKey}"${detailOpen.has(varKey) ? ' open' : ''}><summary>調相設備：${vNames.length ? A.esc(vNames.join('・')) : 'なし'}</summary><div class="in">${varBody}</div></details><button class="btn small" data-subvar="${x.id}">調相を足す</button></div>`;
           acSubExtra = `${tapHtml}${varHtml}`;
         }
@@ -1011,7 +1016,7 @@ export function linePanel(g, lc, id) {
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
-    bind: ({ onAll }) => {
+    bind: ({ $, onAll }) => {
       onAll('[data-circ]', 'click', () => circuitDialog(id));
       onAll('[data-up500]', 'click', () => up500Dialog(id));
       onAll('[data-reclose]', 'click', async () => {
@@ -1026,6 +1031,19 @@ export function linePanel(g, lc, id) {
       onAll('[data-addopts]', 'click', () => optDialog(id));
       onAll('[data-sources]', 'click', sourcesSheet);
       onAll('[data-rm]', 'click', () => removeDialog('line', id));
+      const moreEl = $('[data-dsec="lacv-more"]');
+      if (moreEl) {
+        moreEl.addEventListener('toggle', () => {
+          if (!moreEl.open) return;
+          const box = $('[data-pvbox]');
+          if (!box || box.dataset.loaded) return;
+          const g2 = G(), l2 = g2.lines.find((x) => x.id === id);
+          if (!l2) return;
+          box.innerHTML = pvSecHtml(g2, learningNow(), l2);
+          box.dataset.loaded = '1';
+          box.querySelectorAll('[data-unitgo]').forEach((b) => b.addEventListener('click', () => goUnit(b.dataset.unitgo)));
+        });
+      }
       Cu.bindCtrlLinks(onAll);
     },
   };
@@ -1079,11 +1097,18 @@ const graceWrap = (g, html) => {
 };
 // 1.41.1 pu の一言（畳める説明）
 const puHelp = () => '<details class="gpuhelp"><summary>pu とは</summary><p class="small">pu：基準の電圧に対する比。1.000 がちょうど（0.95〜1.05 なら品質はそのまま）。</p></details>';
+const overNetLine = (g, over) => {
+  if (!over?.net) return '';
+  const nid = Gm.nodeIdOf(over.node || '');
+  const nm = A.esc(Gm.nodeOf(g, nid)?.name || nid || '—');
+  return `<p class="small gneg">網全体の過電圧：いちばん高い町 ${nm} ${over.v.toFixed(2)} pu（${Gm.AC_HIGH_RULE.net.toFixed(2)} pu を超えると網全体）</p>`;
+};
 function townVoltHtml(g, lc, id) {
   const tv = Gm.acTownView(g, lc, id);
   if (!tv) return '';
   const noDem = !!tv.noDem;
   if (tv.collapse) {
+    const overLine = tv.why === 'high' ? overNetLine(g, tv.over) : '';
     const penLine = g.acRules
       ? tv.why === 'high'
         ? `<p class="small gneg">電圧の影響：${noDem ? '需要がないので料金への影響はない' : '品質の低下（料金 ×0.95）'}・変電所の故障が起きやすい（×3）</p>`
@@ -1091,7 +1116,7 @@ function townVoltHtml(g, lc, id) {
           ? '<p class="small gneg">電圧の影響：3.3 kV の枝が 2 時間停電</p>'
           : `<p class="small gneg">電圧の影響：網の需要が ${Gm.AC_NET_CUT_H} 時間止まる（電圧崩壊。発電機は止めない）${g.vCut?.[id]?.net && g.vCut[id].until > g.t ? `・あと ${Mn.hoursText(g.vCut[id].until - g.t)}` : ''}</p>`
       : '';
-    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${graceWrap(g, penLine)}${g.acRules ? fixHint() : ''}`;
+    return `<p class="small gtownv">電圧：<b class="gneg">${acCollapseText(tv.why, !!g.acRules)}</b></p>${overLine}${graceWrap(g, penLine)}${g.acRules ? fixHint() : ''}`;
   }
   let penLine = '';
   if (g.acRules) {
@@ -1200,12 +1225,87 @@ export function recvCircleSvg({ pi, vs, pts }) {
   </svg>`;
   return `${main}<p class="small">円が大きいので、運転点のまわりを拡大した。全体：</p>${mini}`;
 }
+// 1.44.0 線の詳細の P-V 曲線（SVG。今の網＝実線、1 回線が切れたとき＝点線、0.95/0.90 pu の横線、運転点とノーズ）
+function pvCurveSvg(pv, pvCut) {
+  const W = 320, H = 180, L0 = 40, R0 = 306, T0 = 12, B0 = 148;
+  const allPts = [...(pv.pts || []), ...(pvCut?.ok ? pvCut.pts : [])];
+  const maxP = Math.max(1, pv.pCr, pv.pNow, pvCut?.ok ? pvCut.pCr : 0) * 1.08;
+  let minV = 0.85, maxV = 1.08;
+  for (const p of allPts) { if (p.v < minV) minV = p.v; if (p.v > maxV) maxV = p.v; }
+  if (pv.vNow != null) { if (pv.vNow < minV) minV = pv.vNow; if (pv.vNow > maxV) maxV = pv.vNow; }
+  minV = Math.max(0.4, Math.floor((minV - 0.04) * 20) / 20);
+  maxV = Math.min(1.6, Math.ceil((maxV + 0.04) * 20) / 20);
+  const X = (p) => L0 + (p / maxP) * (R0 - L0);
+  const Y = (v) => B0 - ((v - minV) / (maxV - minV)) * (B0 - T0);
+  const fmt = (v) => v.toFixed(1);
+  const pathOf = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${fmt(X(p.p))} ${fmt(Y(p.v))}`).join(' ');
+  const refLine = (v, cls) => (v >= minV && v <= maxV ? `<line x1="${L0}" y1="${fmt(Y(v))}" x2="${R0}" y2="${fmt(Y(v))}" class="${cls}"/><text x="${L0 - 2}" y="${fmt(Y(v) + 3)}" text-anchor="end">${v.toFixed(2)}</text>` : '');
+  const qDots = (pv.qHits || []).slice(0, 3).map((q) => `<circle cx="${fmt(X(q.p))}" cy="${fmt(Y(q.v))}" r="2.8" class="pqhit"/>`).join('');
+  const pTick = (p) => (p >= 100 ? `${Math.round(p)}` : p >= 10 ? p.toFixed(0) : p.toFixed(1));
+  return `<svg class="gcircle gpv" viewBox="0 0 ${W} ${H}" role="img" aria-label="P-V 曲線">
+    <defs><clipPath id="gpvcl"><rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}"/></clipPath></defs>
+    <rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" class="fr"/>
+    ${refLine(0.95, 'pvref')}${refLine(0.90, 'pvref pvred')}
+    <g clip-path="url(#gpvcl)">
+      ${pvCut?.ok && pvCut.pts.length > 1 ? `<path d="${pathOf(pvCut.pts)}" class="pvcut"/>` : ''}
+      ${pv.pts.length > 1 ? `<path d="${pathOf(pv.pts)}" class="pvnow"/>` : ''}
+      ${qDots}
+      <circle cx="${fmt(X(pv.pCr))}" cy="${fmt(Y(pv.vCr))}" r="3.2" class="pvnose"/>
+      ${pvCut?.ok ? `<circle cx="${fmt(X(pvCut.pCr))}" cy="${fmt(Y(pvCut.vCr))}" r="3" class="pvnose cut"/>` : ''}
+      <circle cx="${fmt(X(pv.pNow))}" cy="${fmt(Y(pv.vNow))}" r="3.8" class="pnow"/>
+    </g>
+    <text x="${R0}" y="${H - 16}" text-anchor="end">負荷 P（MW）→</text>
+    <text x="${L0 - 2}" y="${T0 + 7}" text-anchor="end">V↑</text>
+    <text x="${L0}" y="${H - 16}">0</text>
+    <text x="${fmt((L0 + R0) / 2)}" y="${H - 16}" text-anchor="middle">${pTick(maxP / 2)}</text>
+    <text x="${L0 - 2}" y="${B0}" text-anchor="end">${minV.toFixed(2)}</text>
+    <text x="${L0 - 2}" y="${T0 + 16}" text-anchor="end">${maxV.toFixed(2)}</text>
+    <g class="lg">
+      <line x1="40" y1="${H - 4}" x2="54" y2="${H - 4}" class="pvnow"/><text x="57" y="${H - 1}">いまの網</text>
+      <line x1="104" y1="${H - 4}" x2="118" y2="${H - 4}" class="pvcut"/><text x="121" y="${H - 1}">1回線切れ</text>
+      <circle cx="174" cy="${H - 4}" r="3.5" class="pnow"/><text x="180" y="${H - 1}">いま</text>
+      <circle cx="208" cy="${H - 4}" r="3" class="pvnose"/><text x="214" y="${H - 1}">ノーズ</text>
+    </g>
+  </svg>`;
+}
+function pvSecHtml(g, lc, l) {
+  const pvUnits = ['power-system-U09', 'power-system-U10', 'power-system-U11'];
+  const pv = Gm.acPvCurve(g, lc, l.id, { cut: false });
+  if (!pv.ok) {
+    const msg = pv.reason === 'collapse' ? 'いまこの網は電圧が保てないので、曲線は出せない' : pv.reason === 'slack' ? '受け端が基準の発電所の地点なので、曲線は出せない' : 'この線では P-V 曲線を出せない';
+    return `<p class="small"><b>P-V 曲線</b></p><p class="small gneg">${msg}</p>${unitButtons(pvUnits)}`;
+  }
+  const pvCut = Gm.acPvCurve(g, lc, l.id, { cut: true });
+  const recvName = A.esc(Gm.nodeOf(g, pv.recvId)?.name || pv.recvId);
+  const mwTxt = (x) => (Math.abs(x) >= 100 ? `${Math.round(x)} MW` : `${(Math.round(x * 10) / 10).toFixed(1)} MW`);
+  const pctM = pv.pCr > 1e-6 ? Math.round((pv.margin / pv.pCr) * 100) : 0;
+  let cutLine = '';
+  if (pvCut.ok) {
+    if (pv.pNow > pvCut.pCr) cutLine = `<p class="small gneg">1 回線が切れると今の需要に届かない（電圧崩壊）（臨界 ${mwTxt(pvCut.pCr)}）</p>`;
+    else cutLine = `<p class="small">1 回線が切れたら：あと <b>${mwTxt(pvCut.margin)}</b>（臨界 ${mwTxt(pvCut.pCr)}）</p>`;
+  } else if (pvCut.reason === 'island') {
+    cutLine = '<p class="small">この線しかないので、切れたら受け端は網から切れる（曲線なし）</p>';
+  }
+  const qHitNote = pv.qHits?.length
+    ? `<p class="small">${pv.qHits.slice(0, 3).map((q) => `${A.esc(Gm.nodeOf(g, q.nodeId)?.name || q.nodeId)} の発電機が無効電力の上限に達した（${mwTxt(q.p)}）`).join('／')}</p>`
+    : '';
+  return `<p class="small"><b>P-V 曲線（受け端 ${recvName}）</b></p>
+    ${pvCurveSvg(pv, pvCut)}
+    <p class="small">ノーズまでの余裕：あと <b>${mwTxt(pv.margin)}</b>（今 ${mwTxt(pv.pNow)} → 臨界 ${mwTxt(pv.pCr)}、${pctM}%）</p>
+    ${cutLine}
+    ${qHitNote}
+    <p class="small">受け端の町の負荷だけを増やしていくと、電圧はだんだん下がり、ある所（ノーズ）より先は解がなくなる。これが電圧崩壊（1987 年 7 月の首都圏と同じ現象）。1 回線が切れると線のリアクタンスが増え、ノーズは左下へ縮む。コンデンサを入れるとノーズは右上へ広がる。</p>
+    ${unitButtons(pvUnits)}`;
+}
 function acLineSecHtml(g, lc, l, f, hz, n) {
   const av = Gm.acLineView(g, lc, l.id);
   const units = ['transmission-1-U06', 'transmission-1-U07', 'power-system-U07', 'power-system-U09'];
   if (!av) return '';
   const modeTxt = g.acRules ? '電圧の決まり・線の損失の置き換えが効いている。' : 'この系統は見るだけ（遊びの決まりは変わらない）。';
-  if (av.collapse) return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
+  if (av.collapse) {
+    const overLine = av.why === 'high' ? overNetLine(g, av.over || av.ac?.over) : '';
+    return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p>${overLine}<p class="small">P-V 曲線：いまこの網は電圧が保てないので、曲線は出せない</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
+  }
   const x = av.f;
   if (!x) return '';
   const nmA = A.esc(Gm.nodeOf(g, l.a).name), nmB = A.esc(Gm.nodeOf(g, l.b).name);
@@ -1226,9 +1326,12 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const circleHtml = `<p class="small"><b>受電端円線図</b>（受け端 ${aSend ? nmB : nmA}。基準 100 MVA の pu）</p>
     ${recvCircleSvg({ pi, vs, pts })}
     <p class="small">π 形の線：A = 1 + ZY/2 = ${cplx(abcd.A)}、B = Z = ${cplx(abcd.B)}（${n} 回線）。送り端の電圧 Vs = ${vs.toFixed(3)} pu で固定し、受け端の電圧 Vr = 0.95・1.00・1.05 の円を描いた。受け端の電力 Pr + jQr は、中心 −(A*/B*)Vr²・半径 VsVr/|B| の円の上にある。</p>`;
+  const pvOpen = detailOpen.has('lacv-more');
+  const pvBoxHtml = `<div data-pvbox="${l.id}"${pvOpen ? ' data-loaded="1"' : ''}>${pvOpen ? pvSecHtml(g, lc, l) : '<p class="small muted">開くと P-V 曲線を計算する</p>'}</div>`;
   // 1.41.1 上には 両端の電圧・電圧降下率・有効電力と無効電力・充電容量 だけ。式・相差角・解き方は「くわしく」に畳む
-  const more = `<details class="gpuhelp"><summary>くわしく</summary>
+  const more = `<details class="gpuhelp" data-dsec="lacv-more"${pvOpen ? ' open' : ''}><summary>くわしく</summary>
     ${circleHtml}
+    ${pvBoxHtml}
     <p class="small">電圧降下率 ε =（送り端 − 受け端）÷ 受け端（送り端 ${aSend ? nmA : nmB}）。電圧の降下はおよそ (RP + XQ) ÷ V。無効電力を遠くへ送ると電圧が下がる。</p>
     <p class="small">線の損失：${kw(x.loss)}（交流で解いた値）・今の損失の表示 ${kw(f.loss || 0)}</p>
     <p class="small">相差角 δ：${dAc.toFixed(2)}°（交流で解いた値）・${dDc.toFixed(2)}°（直流法）</p>

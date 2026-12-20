@@ -119,7 +119,7 @@ export const TECHS = [
     name: '275 kV 超高圧送電',
     gates: ['line'], k: 25, days: 12,
     opens: [{ line: 'ac275' }],
-    opensText: '交流送電 275 kV',
+    opensText: '交流送電 275 kV・分路リアクトル',
     src: '未確認',
   },
   {
