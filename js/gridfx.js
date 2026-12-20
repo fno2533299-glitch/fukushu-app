@@ -15,6 +15,7 @@ import { enterBuild, goUnit, openSel, sheet, unitButtons } from './gridsel.js';
 import { AC_FIX_HINT, confOf, openConvBuild, whyActionBtnsHtml, whyActionsOf } from './griddetail.js';
 import { drainMissions, kwh } from './gridpanels.js';
 import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
+import { openResultView } from './gridresult.js';
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：暗くする → 絵が下から中央へ → 赤い太字「◯◯発生」→ ボタン ----
 // 開いている間に起きたものだけ（閉じていた間の分は前回からの結果と状態の札）。続けて起きたら順に、3つ目からはまとめる。
@@ -27,6 +28,7 @@ export function markSeen() {
 export function leaveGrid() {
   U.inGrid = false;
   U.townView = null;
+  U.resultView = null;
   AL.queue = [];
   document.querySelector('.gmach')?.dispatchEvent(new CustomEvent('gmach:close'));
   document.querySelector('.gfreqov')?.dispatchEvent(new CustomEvent('gfreqov:close'));
@@ -788,6 +790,7 @@ export function showYearSummary(g) {
       .join('')}</div>
     <p class="gyraim"><b>次の1年のねらい：</b>${A.esc(ys.goal || '')}</p>
     <p class="small gyrsnote" data-yskip>画面を押すと演出をとばします</p>
+    ${!DEV.on && g.years?.length ? '<button class="btn gwide" data-yresult>リザルトを見る</button>' : ''}
     <button class="btn primary gwide" data-yclose>閉じる</button>
   </div>`;
   document.body.append(ov);
@@ -819,16 +822,18 @@ export function showYearSummary(g) {
     };
     requestAnimationFrame(step);
   }
-  const close = () => {
+  const close = (openRes = false) => {
     done = true;
     ov.remove();
     delete g.yearSummary;
     save();
+    if (openRes) return openResultView(ys.yearNo - 1);
     drainAlerts();
     drainMissions();
   };
   ov.addEventListener('click', (e) => {
-    if (e.target.closest('[data-yclose]')) return close();
+    if (e.target.closest('[data-yresult]')) return close(true);
+    if (e.target.closest('[data-yclose]')) return close(false);
     if (!done) finish();
   });
 }

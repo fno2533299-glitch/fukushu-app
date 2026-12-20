@@ -19,6 +19,7 @@ import { openConsultListFromGrid, startTutorial } from './gridquiz.js';
 import { openTownView } from './gridmap.js';
 import { kwh, perfUnitsOf } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
+import { openResultView } from './gridresult.js';
 
 let townTab = 'invest'; // 町への投資・記念の建物セクションの切り替え：invest | decor
 
@@ -251,13 +252,14 @@ export function managePanel(g, lc) {
 
   // ---- 1. お金 ----
   const yr = g.yr;
-  const yrow = (y, label) => `<p class="spread grow"><span>${label}</span><small>利益 ${yen(y.profit)} ・ 停電 ${Math.round(y.unserved).toLocaleString('ja-JP')} kWh ・ 周波数が正常 ${y.hours ? pct(y.okH / y.hours) : '—'}${y.cut > 0.5 || y.moved > 0.5 ? ` ・ 使用制限 ${Math.round(Math.max(0, y.cut || 0)).toLocaleString('ja-JP')} kWh${y.moved > 0.5 ? `（夜へ ${Math.round(y.moved).toLocaleString('ja-JP')} kWh）` : ''}` : ''}</small></p>`;
+  const yrowInner = (y, label, clickable) => `<span>${label}</span><small>利益 ${yen(y.profit)} ・ 停電 ${Math.round(y.unserved).toLocaleString('ja-JP')} kWh ・ 周波数が正常 ${y.hours ? pct(y.okH / y.hours) : '—'}${y.cut > 0.5 || y.moved > 0.5 ? ` ・ 使用制限 ${Math.round(Math.max(0, y.cut || 0)).toLocaleString('ja-JP')} kWh${y.moved > 0.5 ? `（夜へ ${Math.round(y.moved).toLocaleString('ja-JP')} kWh）` : ''}` : ''}${clickable ? ' ›' : ''}</small>`;
+  const yrow = (y, label, clickable = false) => (clickable ? `<button type="button" class="spread grow gyresbtn" data-yres="${y.idx}">${yrowInner(y, label, true)}</button>` : `<p class="spread grow">${yrowInner(y, label, false)}</p>`);
   const exBorrow = 1000000;
   const exRepay = Math.round(exBorrow * Gm.DEBT_INTEREST);
   const exPerDay = Math.round(exRepay / Gm.YEAR_DAYS);
   const moneyBody = `${moneyChartSvg(days30, avg30 ?? 0)}
-    ${yrow(yr, `${yr.idx + 1}年目（途中）`)}
-    ${[...g.years].reverse().map((y) => yrow(y, `${y.idx + 1}年目`)).join('')}
+    ${yrow(yr, `${yr.idx + 1}年目（途中）`, false)}
+    ${[...g.years].reverse().map((y) => yrow(y, `${y.idx + 1}年目`, !DEV.on)).join('')}
     ${g.best ? `<p class="small muted">この系統の最高の年間利益：${yen(g.best.profit)}</p>` : ''}
     ${g.debt > 0.5 ? `<p class="small gneg">借入れの残り <b>${yen(g.debt)}</b>（収入の ${Math.round(Gm.DEBT_RATE * 100)}% を返済中）</p>` : ''}
     ${g.loanUntil > g.t ? `<p class="small gneg">借入れの返済中（あと ${Math.ceil((g.loanUntil - g.t) / 24)}日。収入の 20%）</p>` : ''}
@@ -513,6 +515,7 @@ export function managePanel(g, lc) {
           if (k.startsWith('mng-')) U.openSec[k] = d.open;
         }),
       );
+      onAll('[data-yres]', 'click', (e) => openResultView(Number(e.currentTarget.dataset.yres)));
       onAll('[data-rebuild2]', 'click', rebuildDialog);
       onAll('[data-newisland]', 'click', islandDialog);
       onAll('[data-gmode]', 'click', (e) => switchMode(e.currentTarget.dataset.gmode));
@@ -580,6 +583,7 @@ async function openMode() {
   U.sel = null;
   U.panel = null;
   U.townView = null;
+  U.resultView = null;
   await Dv.saveModes(A.db, A.S);
   await screen(null, true);
 }
@@ -629,6 +633,7 @@ function islandDialog() {
         U.B = null;
         U.sel = null;
         U.townView = null;
+        U.resultView = null;
         await save();
         close();
         screen(null);

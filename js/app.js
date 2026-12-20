@@ -830,14 +830,14 @@ const SHADE_LEGEND = `<p class="legend"><span><i class="u0"></i>未着手</span>
 
 function recordScreen(tab) {
   const tabs = [['map', 'マップ'], ...(L.examScores(S.data, S.logs).length ? [['exam', '試験']] : []), ['cal', 'カレンダー'], ['trivia', '豆知識'], ['ach', '実績'], ['title', '称号'], ['card', 'カード'], ...(S.grid ? [['grid', '系統']] : [])];
-  const body = { map: mapTab, exam: examTab, cal: calendarTab, trivia: triviaTab, ach: achievementsTab, title: titleTab, card: cardTab }[tab]();
+  const body = { map: mapTab, exam: examTab, cal: calendarTab, trivia: triviaTab, ach: achievementsTab, title: titleTab, card: cardTab, grid: () => GU.gridRecordTab(() => recordScreen('grid')) }[tab]();
   show(
     `<header class="top"><button class="back" data-back>‹ ホーム</button><h1>記録</h1></header>
     <nav class="tabs${tabs.length > 5 ? ' two' : ''}">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</nav>
     ${body.html}`,
     () => {
       on('[data-back]', 'click', home);
-      on('[data-tab]', 'click', (e) => (e.currentTarget.dataset.tab === 'grid' ? GU.screen('map', true) : recordScreen(e.currentTarget.dataset.tab)));
+      on('[data-tab]', 'click', (e) => recordScreen(e.currentTarget.dataset.tab));
       body.bind?.();
     },
   );

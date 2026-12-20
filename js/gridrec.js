@@ -107,10 +107,162 @@ export const MISSION_PIC = { M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05
 const LINE_ID = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac66: 'L03', ac110: 'L03', ac154: 'G11', ac275: 'G11', ac500: 'G11' };
 const INC_ID = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', outOfStep: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'G73', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', arcBack: 'G42', commFail: 'G42', kvMix: 'I05', freqUp: 'I04' };
 
-export const emptyRec = () => ({ v: 1, album: {}, firsts: {}, imported: false });
+export const emptyLife = () => ({
+  years: 0,
+  served: 0,
+  blackN: 0,
+  shedN: 0,
+  incOk: 0,
+  incTotal: 0,
+  litTowns: 0,
+  litIds: [],
+  best: { outage: null, freq: null, profit: null },
+  eraBest: {},
+});
+export function normalizeLife(l) {
+  if (!l || typeof l !== 'object') return emptyLife();
+  const litIds = Array.isArray(l.litIds) ? [...new Set(l.litIds)] : [];
+  return {
+    years: l.years || 0,
+    served: l.served || 0,
+    blackN: l.blackN || 0,
+    shedN: l.shedN || 0,
+    incOk: l.incOk || 0,
+    incTotal: l.incTotal || 0,
+    litTowns: Math.max(l.litTowns || 0, litIds.length),
+    litIds,
+    best: {
+      outage: l.best?.outage ? { ...l.best.outage } : null,
+      freq: l.best?.freq ? { ...l.best.freq } : null,
+      profit: l.best?.profit ? { ...l.best.profit } : null,
+    },
+    eraBest: l.eraBest && typeof l.eraBest === 'object' ? { ...l.eraBest } : {},
+  };
+}
+export function cloneYearSnapshot(y) {
+  if (!y || typeof y !== 'object') return null;
+  const townOut = {};
+  for (const [k, v] of Object.entries(y.townOut || {})) townOut[k] = { c: v?.c || 0, h: v?.h || 0 };
+  return {
+    idx: y.idx || 0,
+    era: y.era || y.era0 || 1,
+    era0: y.era0 ?? null,
+    sameEra: !!y.sameEra,
+    mode: y.mode === 'free' ? 'free' : 'history',
+    acRules: !!y.acRules,
+    v45From: y.v45From ?? null,
+    hours: y.hours || 0,
+    profit: y.profit || 0,
+    served: y.served || 0,
+    unserved: y.unserved || 0,
+    okH: y.okH || 0,
+    okRate: y.okRate ?? (y.hours ? (y.okH || 0) / y.hours : 1),
+    startAcc: y.startAcc || 0,
+    accepted: y.accepted ?? y.startAcc ?? 0,
+    maxD: y.maxD || 0,
+    capAtMax: y.capAtMax ?? 0,
+    seasonMaxD: Array.isArray(y.seasonMaxD) ? [...y.seasonMaxD] : [0, 0, 0, 0],
+    blackH: y.blackH || 0,
+    shedH: y.shedH || 0,
+    blackN: y.blackN || 0,
+    shedN: y.shedN || 0,
+    spsN: y.spsN || 0,
+    spsH: y.spsH || 0,
+    spsCut: y.spsCut || 0,
+    outKw: y.outKw || 0,
+    outKwH: y.outKwH || 0,
+    townOut,
+    fH: y.fH || 0,
+    f01: y.f01 || 0,
+    f02: y.f02 || 0,
+    fMin: y.fMin ?? null,
+    fMax: y.fMax ?? null,
+    fStepSum: y.fStepSum || 0,
+    fStepN: y.fStepN || 0,
+    fStepMax: y.fStepMax || 0,
+    vOverH: y.vOverH || 0,
+    vColH: y.vColH || 0,
+    genKwh: y.genKwh || 0,
+    lossKwh: y.lossKwh || 0,
+    wasteKwh: y.wasteKwh || 0,
+    fuel: y.fuel ?? 0,
+    dBase: y.dBase || 0,
+    dBins: Array.isArray(y.dBins) ? [...y.dBins] : null,
+    gen: y.gen ? { ...y.gen } : null,
+    built: y.built || 0,
+    incTotal: y.incTotal || 0,
+    incOk: y.incOk || 0,
+    litNew: y.litNew || 0,
+  };
+}
+// 1.45.0 決算済みの 1 年分を通算（rec.life）に積む。本番の系統だけ呼ぶ（チュートリアル・デモ・開発者モードは除く）
+export function recordLifeYear(rec, y, { date = '', mode = null, era = null, litIds = null, litTowns = null } = {}) {
+  if (!rec || !y) return false;
+  const life = (rec.life = normalizeLife(rec.life));
+  life.years += 1;
+  life.served += y.served || 0;
+  life.blackN += y.blackN || 0;
+  life.shedN += y.shedN || 0;
+  life.incOk += y.incOk || 0;
+  life.incTotal += y.incTotal || 0;
+  if (Array.isArray(litIds) && litIds.length) {
+    const s = new Set(life.litIds || []);
+    for (const id of litIds) s.add(id);
+    life.litIds = [...s];
+    life.litTowns = Math.max(life.litTowns || 0, life.litIds.length);
+  }
+  const litN = litTowns ?? y.litTotal ?? 0;
+  if (litN > (life.litTowns || 0)) life.litTowns = litN;
+  // 1.45.0 の途中の年（v45From あり）はベストと時代別ベストには入れない
+  if (y.v45From != null) return true;
+  const m = Gm.yearMetrics(y);
+  if (!m) return true;
+  const yMode = mode || (y.mode === 'free' ? 'free' : 'history');
+  const yEra = era || y.era || y.era0 || 1;
+  const yearNo = (y.idx || 0) + 1;
+  const snap = () => cloneYearSnapshot({ ...y, mode: yMode, era: yEra });
+  // 停電の少なさ（分が小さいほど上。同率なら回数が小さいほう）
+  if (m.saidiMin != null && m.saifi != null) {
+    const cur = life.best.outage;
+    const better = !cur || m.saidiMin < cur.saidiMin - 1e-9 || (Math.abs(m.saidiMin - cur.saidiMin) <= 1e-9 && m.saifi < cur.saifi - 1e-9);
+    if (better) life.best.outage = { yearNo, mode: yMode, era: yEra, saidiMin: m.saidiMin, saifi: m.saifi, date, y: snap() };
+  }
+  // 周波数の良さ（±0.1 Hz 以内の割合が大きいほど上）
+  if (m.f01Pct != null && m.fH > 0) {
+    const cur = life.best.freq;
+    if (!cur || m.f01Pct > cur.f01Pct + 1e-9) life.best.freq = { yearNo, mode: yMode, era: yEra, f01Pct: m.f01Pct, date, y: snap() };
+  }
+  // 利益の多さ
+  {
+    const cur = life.best.profit;
+    const prof = y.profit || 0;
+    if (!cur || prof > (cur.profit ?? -Infinity) + 1e-9) life.best.profit = { yearNo, mode: yMode, era: yEra, profit: prof, date, y: snap() };
+  }
+  // 時代ごとの停電ベスト（1 年丸ごとその時代だった年だけ）
+  const sameEra = y.sameEra === true || (y.era0 != null && y.era0 === yEra);
+  if (sameEra && m.saidiMin != null && m.saifi != null) {
+    const ek = String(yEra);
+    const cur = life.eraBest[ek];
+    const better = !cur || m.saidiMin < cur.saidiMin - 1e-9 || (Math.abs(m.saidiMin - cur.saidiMin) <= 1e-9 && m.saifi < cur.saifi - 1e-9);
+    if (better) life.eraBest[ek] = { era: yEra, yearNo, mode: yMode, saifi: m.saifi, saidiMin: m.saidiMin, date };
+  }
+  return true;
+}
+// 系統 G に溜まっている決算済み年（G._closedYears）を通算に反映して空にする（本番のみ）
+export function flushLifeYears(rec, G, date = '') {
+  if (!rec || !G || !Array.isArray(G._closedYears) || !G._closedYears.length) return 0;
+  const list = G._closedYears.splice(0);
+  if (G.tut || G.demo || G.dev) return 0;
+  const litIds = Object.keys(G.litTowns || {});
+  let n = 0;
+  for (const y of list) if (recordLifeYear(rec, y, { date, mode: Gm.modeOf(G), era: y.era || G.era, litIds, litTowns: litIds.length })) n++;
+  return n;
+}
+
+export const emptyRec = () => ({ v: 1, album: {}, firsts: {}, imported: false, life: emptyLife() });
 export function normalizeRec(r) {
   if (!r || typeof r !== 'object') return emptyRec();
-  return { v: 1, album: { ...(r.album || {}) }, firsts: { ...(r.firsts || {}) }, imported: !!r.imported };
+  return { v: 1, album: { ...(r.album || {}) }, firsts: { ...(r.firsts || {}) }, imported: !!r.imported, life: normalizeLife(r.life) };
 }
 // 絵に出会った（初めてなら日付を残す）。戻り値：新しく出会ったか
 export function seePic(rec, id, date) {

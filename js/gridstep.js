@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, yearOf,
+  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -1010,6 +1010,31 @@ export function step(G, lc) {
   if (anyBlack) a.blackH++;
   if (anyBad) a.badH++;
   const y = G.yr;
+  if (!Array.isArray(y.dBins)) {
+    if ((y.hours || 0) > 0 && y.v45From == null) y.v45From = Math.floor((t % (24 * YEAR_DAYS)) / 24) + 1;
+    y.dBins = new Array(101).fill(0);
+    if (y.outKw == null) y.outKw = 0;
+    if (y.outKwH == null) y.outKwH = 0;
+    if (!y.townOut) y.townOut = {};
+    if (y.blackN == null) y.blackN = 0;
+    if (y.shedN == null) y.shedN = 0;
+    if (y.spsN == null) y.spsN = 0;
+    if (y.spsH == null) y.spsH = 0;
+    if (y.fH == null) y.fH = 0;
+    if (y.f01 == null) y.f01 = 0;
+    if (y.f02 == null) y.f02 = 0;
+    if (y.fStepSum == null) y.fStepSum = 0;
+    if (y.fStepN == null) y.fStepN = 0;
+    if (y.fStepMax == null) y.fStepMax = 0;
+    if (y.vOverH == null) y.vOverH = 0;
+    if (y.vColH == null) y.vColH = 0;
+    if (y.genKwh == null) y.genKwh = 0;
+    if (y.lossKwh == null) y.lossKwh = 0;
+    if (y.wasteKwh == null) y.wasteKwh = 0;
+    if (y.fuel == null) y.fuel = 0;
+    if (y.capAtMax == null) y.capAtMax = 0;
+  }
+  const prevYr = G._yrPrev && G._yrPrev.t === t - 1 ? G._yrPrev : null;
   y.hours++;
   y.profit += rev - loan - fuel;
   y.unserved += unserved;
@@ -1022,7 +1047,10 @@ export function step(G, lc) {
     last.spsCut = c;
   }
   y.served += served;
-  y.maxD = Math.max(y.maxD || 0, demand);
+  if (demand > (y.maxD || 0)) {
+    y.maxD = demand;
+    y.capAtMax = last.cap;
+  }
   const sn = seasonOf(t);
   y.seasonMaxD ||= [0, 0, 0, 0];
   y.seasonMaxD[sn] = Math.max(y.seasonMaxD[sn] || 0, demand);
@@ -1030,6 +1058,113 @@ export function step(G, lc) {
   if (anyBlack) y.blackH = (y.blackH || 0) + 1;
   if (anyShed) y.shedH = (y.shedH || 0) + 1;
   if (!anyBad && !anyShed && !anyBlack) y.okH++;
+  // 1.45.0 1年のリザルト用集計（系統の動きには一切触らない）
+  const curTownOut = {};
+  const spsCut = sol.spsCut?.size ? sol.spsCut : null;
+  for (const [n, d] of sol.dem) {
+    const drKw = sol.dr?.get(n) || 0;
+    const ratio = Math.min(1, sol.served.get(n) || 0);
+    const spsKw = spsCut ? spsCut.get(n) || 0 : 0;
+    const outAtN = (d.a - drKw > 1e-9 && ratio < 1 - 1e-9 ? (d.a - drKw) * (1 - ratio) : 0) + spsKw;
+    if (outAtN > 1e-6) {
+      curTownOut[n] = 1;
+      y.outKwH = (y.outKwH || 0) + outAtN;
+      const to = ((y.townOut ||= {})[n] ||= { c: 0, h: 0 });
+      to.h++;
+      if (!prevYr?.townOut?.[n]) {
+        y.outKw = (y.outKw || 0) + outAtN;
+        to.c++;
+      }
+    }
+  }
+  if (spsCut) {
+    for (const [n, spsKw] of spsCut) {
+      if (sol.dem.has(n) || !(spsKw > 1e-6)) continue;
+      curTownOut[n] = 1;
+      y.outKwH = (y.outKwH || 0) + spsKw;
+      const to = ((y.townOut ||= {})[n] ||= { c: 0, h: 0 });
+      to.h++;
+      if (!prevYr?.townOut?.[n]) {
+        y.outKw = (y.outKw || 0) + spsKw;
+        to.c++;
+      }
+    }
+  }
+  const curBlack = {}, curShed = {}, curSps = {};
+  const netKeyOf = (r) => {
+    let mn = null;
+    for (const id of r.net.nodes) if (mn === null || id < mn) mn = id;
+    return mn || r.net.plants[0]?.id || 'net';
+  };
+  if (anyBlack || anyShed) {
+    for (const r of sol.results) {
+      if (!r.black && !((r.shed || 0) > 0)) continue;
+      const nk = netKeyOf(r);
+      if (r.black) {
+        curBlack[nk] = 1;
+        if (!prevYr?.black?.[nk]) y.blackN = (y.blackN || 0) + 1;
+      }
+      if ((r.shed || 0) > 0) {
+        curShed[nk] = 1;
+        if (!prevYr?.shed?.[nk]) y.shedN = (y.shedN || 0) + 1;
+      }
+    }
+  }
+  if (spsCut) {
+    y.spsH = (y.spsH || 0) + 1;
+    const townNetKey = new Map();
+    for (const r of sol.results) {
+      if (r.net.dc) continue;
+      const nk = netKeyOf(r);
+      for (const n of r.net.nodes) townNetKey.set(n, nk);
+    }
+    for (const [n, kw] of spsCut) {
+      if (!(kw > 1e-6)) continue;
+      const nk = townNetKey.get(n) || n;
+      curSps[nk] = 1;
+    }
+    for (const nk of Object.keys(curSps)) if (!prevYr?.sps?.[nk]) y.spsN = (y.spsN || 0) + 1;
+  }
+  if (hzLoad >= 0) {
+    y.fH = (y.fH || 0) + 1;
+    const aw = Math.abs(worst);
+    if (aw <= 0.1 + 1e-9) y.f01 = (y.f01 || 0) + 1;
+    if (aw <= 0.2 + 1e-9) y.f02 = (y.f02 || 0) + 1;
+    const fActual = last.hz + worst;
+    y.fMin = y.fMin == null ? fActual : Math.min(y.fMin, fActual);
+    y.fMax = y.fMax == null ? fActual : Math.max(y.fMax, fActual);
+    if (prevYr && prevYr.hz === last.hz && prevYr.worst != null) {
+      const ds = Math.abs(worst - prevYr.worst);
+      y.fStepSum = (y.fStepSum || 0) + ds;
+      y.fStepN = (y.fStepN || 0) + 1;
+      y.fStepMax = Math.max(y.fStepMax || 0, ds);
+    }
+  }
+  if (G.acRules && G.acLast?.t === t) {
+    let anyVOver = false, anyVCol = false;
+    for (const an of Object.values(G.acLast.nets || {})) {
+      if (an?.over?.net || (an?.collapse && an.why === 'high')) anyVOver = true;
+      if (an?.collapse && an.why === 'low') anyVCol = true;
+    }
+    if (anyVOver) y.vOverH = (y.vOverH || 0) + 1;
+    if (anyVCol) y.vColH = (y.vColH || 0) + 1;
+  }
+  y.genKwh = (y.genKwh || 0) + gen.dc + gen.coal + gen.hydro;
+  y.lossKwh = (y.lossKwh || 0) + lineLossSum + subLossSum;
+  y.wasteKwh = (y.wasteKwh || 0) + wasteSum;
+  y.fuel = (y.fuel || 0) + fuel;
+  if (!(y.dBase > 0)) y.dBase = y.startAcc > 0 ? y.startAcc : demand > 0 ? demand : 0;
+  const bi = y.dBase > 0 ? Math.min(100, Math.max(0, Math.floor((demand / y.dBase) * 50))) : 0;
+  y.dBins[bi] = (y.dBins[bi] || 0) + 1;
+  G._yrPrev = {
+    t,
+    townOut: curTownOut,
+    black: curBlack,
+    shed: curShed,
+    sps: curSps,
+    hz: hzLoad >= 0 ? last.hz : null,
+    worst: hzLoad >= 0 ? worst : null,
+  };
   Object.assign(last, { x: worst, demand, served, loss, rev, fuel, shed: anyShed, black: anyBlack, ctrlReach: reach, ...(afcNet ? { afcNet, afcBad } : {}) }, explainStep(G, sol, t));
   if (G.acRules && netVStat.size) {
     for (const xn of last.nets || []) {

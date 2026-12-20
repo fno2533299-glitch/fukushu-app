@@ -842,13 +842,25 @@ export function buildYearSummary(G, y, prevY = null) {
 function closeYear(G) {
   const prevY = G.years[G.years.length - 1] || null;
   const accepted = G.loads.reduce((a, l) => a + l.kw, 0);
-  const y = { ...G.yr, okRate: G.yr.hours ? G.yr.okH / G.yr.hours : 1, accepted };
+  const era0 = G.yr.era0;
+  const y = {
+    ...G.yr,
+    okRate: G.yr.hours ? G.yr.okH / G.yr.hours : 1,
+    accepted,
+    era: G.era,
+    sameEra: era0 != null && era0 === G.era,
+    mode: modeOf(G),
+    acRules: !!G.acRules,
+    litTotal: Object.keys(G.litTowns || {}).length,
+  };
   G.yearSummary = buildYearSummary(G, y, prevY);
   G.years.push(y);
   if (G.years.length > 6) G.years.shift();
+  G._closedYears = [...(G._closedYears || []), y].slice(-6);
   if (!G.best || y.profit > G.best.profit) G.best = y;
   note(G, `${y.idx + 1}年目の決算：利益 ${Math.round(y.profit).toLocaleString('ja-JP')} 円`);
-  G.yr = newYear(y.idx + 1, accepted);
+  G.yr = newYear(y.idx + 1, accepted, G.era);
+  G._yrPrev = null;
   // 1.11.0 M15（火主水従）・1.12.0 M17（夏の山）・M20（石油危機を越える）：年の変わり目の決算で即判定
   if (missionsOn(G)) {
     G.missions ||= { done: {} };

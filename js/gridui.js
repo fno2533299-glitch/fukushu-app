@@ -25,6 +25,8 @@ import { managePanel, rebuildDialog } from './gridmanage.js';
 import { runPanel } from './gridrun.js';
 import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
+import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
+export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
 // チュートリアル（1.5.2）：練習の島（kv「gridTutorial」）で動かす。DEV と同じ仕組み（tut: true）
@@ -129,13 +131,14 @@ export async function recordNow() {
       const imp = Rc.importPast(r, [S.grid, S.gridOther], todayStr());
       const fresh = Rc.recordGrid(r, S.grid, todayStr());
       const freshOther = S.gridOther ? Rc.recordGrid(r, S.gridOther, todayStr()) : [];
+      const flushed = Rc.flushLifeYears(r, S.grid) + (S.gridOther ? Rc.flushLifeYears(r, S.gridOther) : 0);
       // 建てた設備の種類の絵（詳細の見出し・建設で出る）と、いまの時代までの時代の絵（時代の演出・上の帯）
       const t = S.grid.t;
       const ids = [...S.grid.plants.filter((p) => p.readyAt <= t).map((p) => PIC[p.type]), ...S.grid.lines.filter((l) => l.readyAt <= t).map((l) => Mn.LINE_PIC[l.kind]), ...(S.grid.subs.some((x) => x.readyAt <= t) ? ['G10'] : []), ...((S.grid.convs || []).some((x) => x.readyAt <= t) || (S.grid.fcs || []).some((x) => x.readyAt <= t) || (S.grid.hvdcs || []).some((x) => x.readyAt <= t) ? ['G42'] : []), ...Array.from({ length: Math.min(S.grid.era, Gm.MAX_ERA) }, (_, i) => PIC[`era${i + 1}`]), ...Rc.builtPics(S.grid)]; // 1.34.1 指令所・マイクロ波・研究所・海底ケーブル・記念の建物
       const pics = ids.filter((id) => Rc.seePic(r, id, todayStr())).length;
       const allFresh = [...fresh, ...freshOther];
       const newGridAch = [...new Set(allFresh.filter((k) => !hadKeys.has(k) && GRID_ACH_BY_KEY.has(k)).map((k) => GRID_ACH_BY_KEY.get(k)))];
-      if (imp || allFresh.length || pics) await recSaved(newGridAch, imp);
+      if (imp || allFresh.length || pics || flushed) await recSaved(newGridAch, imp);
     } while (recAgain);
   } finally {
     recBusy = false;
@@ -344,6 +347,7 @@ export async function screen(p, entering = false) {
         <section class="gbsheet" data-bsheet aria-hidden="true"><div class="gsgrab" data-grab role="button" tabindex="0" aria-label="シートの高さを変える"><i></i></div><div class="gsbody" data-sbody data-pin></div></section>
       </div>
       <div class="gtownview" data-townview hidden></div>
+      <div class="gresultview" data-resultview hidden></div>
       <nav class="gdock" data-dock>${dockHtml(g)}</nav>
     </div>`,
     () => {
@@ -359,6 +363,7 @@ export async function screen(p, entering = false) {
         sheetMode = null;
         sheetFull = false;
         U.townView = null;
+        U.resultView = null;
         A.home();
       });
       A.on('[data-hud]', 'click', (e) => (e.target.closest('[data-hstate]') ? nowSheet() : togglePanel('supply')));
@@ -376,6 +381,8 @@ export async function screen(p, entering = false) {
       syncSheet(false, true);
       if (U.townView && Gm.nodeOf(g, U.townView)?.town) showTownViewDom(true);
       else U.townView = null;
+      if (U.resultView && !DEV.on && g.years?.length) showResultViewDom();
+      else U.resultView = null;
       syncWaveBaseline(g);
       effects(g);
       drainFreshLit(g);
@@ -403,6 +410,12 @@ export function live() {
   revenueFx(g);
   checkWave(g);
   drainFreshLit(g);
+  if (U.resultView) {
+    // 1.45.0 リザルト画面を開いている間は地図・パネル・リザルト本体の毎時差分更新をしない（過ぎた年なので）
+    const bandEl = q('.gdevband [data-devops]');
+    if (bandEl) bandEl.textContent = devSpeedText();
+    return;
+  }
   if (U.townView) {
     // 1.10.3 町を見る画面が開いている間は地図を描き直さず、町の画面だけ差分更新する
     U.townNeedMapSync = true;
@@ -478,6 +491,7 @@ export function bindDock() {
 // 同じボタンを押すと閉じる。建設モードの途中で別のパネルを開くと、建設モードはやめる
 export function togglePanel(p) {
   if (U.townView) closeTownView();
+  if (U.resultView) closeResultView();
   if (U.panel === p) return setPanel(null);
   if (p !== 'build') U.buildFor = null;
   setPanel(p);
@@ -749,6 +763,7 @@ async function enterDev() {
   U.sel = null;
   U.panel = null;
   U.townView = null;
+  U.resultView = null;
   Gm.applyLearning(G(), learningNow());
   delete G().eraUp;
   delete G().eraUpFrom;
@@ -765,6 +780,7 @@ async function exitDev() {
   U.sel = null;
   U.panel = null;
   U.townView = null;
+  U.resultView = null;
   document.querySelector('.modal.gsheet')?.remove();
   await sync();
   A.toast('本番の系統に戻った');
@@ -786,6 +802,7 @@ export async function enterDemo() {
   U.sel = null;
   U.panel = null;
   U.townView = null;
+  U.resultView = null;
   Gm.applyLearning(G(), learningNow());
   delete G().eraUp;
   delete G().eraUpFrom;
@@ -802,6 +819,7 @@ async function exitDemo() {
   U.sel = null;
   U.panel = null;
   U.townView = null;
+  U.resultView = null;
   document.querySelector('.modal.gsheet')?.remove();
   A.home();
 }
@@ -1023,6 +1041,7 @@ function devSheet() {
         U.sel = null;
         U.panel = null;
         U.townView = null;
+        U.resultView = null;
         await save();
         close();
         A.toast(`${DEV.demo ? 'デモ' : '開発者'}の系統を最初から（${Gm.placeName(g2)}）`);

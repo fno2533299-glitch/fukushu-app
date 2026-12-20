@@ -957,7 +957,124 @@ export function maxPerf(a = {}, b = {}) {
   return out;
 }
 export const newAcc = () => ({ hours: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, unserved: 0, shedH: 0, blackH: 0, badH: 0, fails: 0, apps: 0, notes: [] });
-export const newYear = (idx, startAcc = 0) => ({ idx, profit: 0, unserved: 0, okH: 0, hours: 0, served: 0, maxD: 0, seasonMaxD: [0, 0, 0, 0], summerBadH: 0, built: 0, incTotal: 0, incOk: 0, litNew: 0, blackH: 0, shedH: 0, startAcc, gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, fcHelpCount: 0, fcHelpKwh: 0, hvdcHelpCount: 0, hvdcHelpKwh: 0, dualH: {}, machReplaced: 0, machByModel: {} });
+export const newYear = (idx, startAcc = 0, era = 1) => ({
+  idx,
+  era0: era,
+  profit: 0,
+  unserved: 0,
+  okH: 0,
+  hours: 0,
+  served: 0,
+  maxD: 0,
+  capAtMax: 0,
+  seasonMaxD: [0, 0, 0, 0],
+  summerBadH: 0,
+  built: 0,
+  incTotal: 0,
+  incOk: 0,
+  litNew: 0,
+  blackH: 0,
+  shedH: 0,
+  blackN: 0,
+  shedN: 0,
+  spsN: 0,
+  spsH: 0,
+  outKw: 0,
+  outKwH: 0,
+  townOut: {},
+  fH: 0,
+  f01: 0,
+  f02: 0,
+  fMin: null,
+  fMax: null,
+  fStepSum: 0,
+  fStepN: 0,
+  fStepMax: 0,
+  vOverH: 0,
+  vColH: 0,
+  genKwh: 0,
+  lossKwh: 0,
+  wasteKwh: 0,
+  fuel: 0,
+  dBase: startAcc > 0 ? startAcc : 0,
+  dBins: new Array(101).fill(0),
+  startAcc,
+  gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 },
+  fcHelpCount: 0,
+  fcHelpKwh: 0,
+  hvdcHelpCount: 0,
+  hvdcHelpKwh: 0,
+  dualH: {},
+  machReplaced: 0,
+  machByModel: {},
+});
+// 1.45.0 1年のリザルト画面・通算表で並べる日本の実績（出典で確かめた値だけ。明治〜戦後復興は全国統計なし）
+export const JP_RELIABILITY_REF = {
+  era6: {
+    label: '高度成長',
+    outageText: '1966年度 4.85 回・701 分（全国統計の始まり）／1972年度 1.57 回・221 分（9電力計）',
+    outageShort: '4.85 回・701 分（1966）→ 1.57 回・221 分（1972）',
+    outageSource: '電気事業連合会『FEPC INFOBASE 2025』b-12（出典：送配電網協議会）',
+    freqText: '1962年7月 北海道電力試験：AFC 平常時 50±0.1 c/s 以内、30 MW 急変時 ±0.3 c/s ほど',
+    freqSource: '小林富治ほか『日立評論』第45巻第3号（1963年3月）',
+  },
+  modern: {
+    label: '2024年度 全国',
+    outageText: '2024年度 全国：0.13 回・24 分（1需要家あたり・低圧電灯口数）',
+    outageShort: '0.13 回・24 分（2024年度）',
+    outageSource: '電力広域的運営推進機関『電気の質に関する報告書』2024年度版',
+    freqText: '±0.1 Hz 目標 95% 以上（中西エリア）。2024年度実績：東 99.35%・中西 97.99%',
+    freqSource: '電力広域的運営推進機関『電気の質に関する報告書』2024年度版',
+  },
+};
+// 1.45.0 1年の記録 y からリザルト表示用の指標を計算する（古い保存データで新項目が欠けていても壊れない）
+export function yearMetrics(y) {
+  if (!y) return null;
+  const startAcc = y.startAcc || 0;
+  const hasV45 = Array.isArray(y.dBins) || y.outKw != null;
+  const saifi = hasV45 && startAcc > 0 ? (y.outKw || 0) / startAcc : null;
+  const saidiMin = hasV45 && startAcc > 0 ? ((y.outKwH || 0) * 60) / startAcc : null;
+  const totDem = (y.served || 0) + (y.unserved || 0);
+  const eensPct = totDem > 1e-6 ? ((y.unserved || 0) / totDem) * 100 : 0;
+  const fH = y.fH || 0;
+  const f01Pct = fH > 0 ? ((y.f01 || 0) / fH) * 100 : null;
+  const f02Pct = fH > 0 ? ((y.f02 || 0) / fH) * 100 : null;
+  const fStepAvg = (y.fStepN || 0) > 0 ? (y.fStepSum || 0) / y.fStepN : null;
+  const genKwh = y.genKwh || 0;
+  const lossPct = genKwh > 1e-6 ? ((y.lossKwh || 0) / genKwh) * 100 : null;
+  const wastePct = genKwh > 1e-6 ? ((y.wasteKwh || 0) / genKwh) * 100 : null;
+  const fuelPerKwh = hasV45 && (y.served || 0) > 1e-6 && y.fuel != null ? y.fuel / y.served : null;
+  const maxD = y.maxD || 0;
+  const reserveAtMaxPct = maxD > 1e-6 && y.capAtMax != null && hasV45 ? ((y.capAtMax - maxD) / maxD) * 100 : null;
+  const loadFactorPct = maxD > 1e-6 && (y.hours || 0) > 0 ? ((y.served || 0) / (maxD * y.hours)) * 100 : null;
+  return {
+    hasV45,
+    isMidUpgrade: y.v45From != null,
+    saifi,
+    saidiMin,
+    eensPct,
+    fH,
+    f01Pct,
+    f02Pct,
+    fMin: y.fMin ?? null,
+    fMax: y.fMax ?? null,
+    fStepAvg,
+    fStepMax: (y.fStepN || 0) > 0 ? (y.fStepMax || 0) : null,
+    vOverH: y.vOverH || 0,
+    vColH: y.vColH || 0,
+    genKwh,
+    lossKwh: y.lossKwh || 0,
+    wasteKwh: y.wasteKwh || 0,
+    lossPct,
+    wastePct,
+    fuel: y.fuel ?? null,
+    fuelPerKwh,
+    maxD,
+    capAtMax: y.capAtMax ?? null,
+    reserveAtMaxPct,
+    loadFactorPct,
+  };
+}
 // 1.10.2 日ごとの電力・収支の記録（30日分）。5.1 の横棒・5.2 の発電所ごと・5.3 の赤字判定・5.4 の再建見込みに使う
 export const newEconDay = () => ({ h: 0, gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, thMax: 0, thMax0: 0, startCost: 0, starts: 0, ucSave: 0, ucKept: 0, unserved: 0, shedH: 0, lost: 0, plants: {} }); // 1.26.0 unserved・shedH・lost（届かなかった kWh・負荷遮断の時間・売れなかった料金）
 // 修理費の増減を系統の残高・まとめ・年・日次収支にまとめて反映する（delta が負なら返金）

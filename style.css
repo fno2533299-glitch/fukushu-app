@@ -2537,3 +2537,68 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gpuhelp { margin: 2px 0 4px; }
 .gpuhelp summary { min-height: 32px; line-height: 1.35; padding: 4px 0; font-size: 0.8rem; color: var(--primary); cursor: pointer; }
 .gvarsz .btn small { display: block; font-weight: 500; font-size: 0.7rem; color: var(--muted); }
+
+/* 1.45.0 系統の1年のリザルト画面・記録の「系統」タブ */
+.gresultview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg); }
+.gresultview[hidden] { display: none; }
+.gresbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+.gresbar > .btn { flex: none; margin: 0; min-height: 40px; }
+.greschips { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 2px 0; }
+.greschips::-webkit-scrollbar { display: none; }
+.greschips .btn { flex: none; margin: 0; min-height: 36px; white-space: nowrap; }
+.gresbody { padding: 10px 12px 24px; }
+.gresbody.gressnap { padding: 4px 0 24px; }
+.gresheadmeta { margin: 0 0 8px; }
+.gresheadmeta h2 { font-size: 1.15rem; margin: 0 0 2px; }
+.gresnote { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--idk-bg); color: var(--idk); font-weight: 600; }
+.grescard { margin: 10px 0; padding: 12px 14px; }
+.grescard h3 { margin: 0 0 8px; font-size: 0.92rem; color: var(--text); }
+.greskpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.greskpi { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 6px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.greskpi .k { font-size: 0.72rem; color: var(--muted); }
+.greskpi .v { font-size: 1.15rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.greskpi .v small { font-size: 0.72rem; font-weight: 600; margin-left: 1px; color: var(--muted); }
+.gresd { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.gresd.ok { background: var(--ok-bg); color: var(--ok); }
+.gresd.ng { background: var(--ng-bg); color: var(--ng); }
+.gresd.same { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.gresref { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.grestbl { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin: 4px 0; }
+.grestbl th, .grestbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: baseline; }
+.grestbl tr:last-child td { border-bottom: 0; }
+.grestbl th { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+.grestbl .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gresbig { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+.gresbig b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.gresmix { margin-top: 8px; }
+.gresmixbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin-bottom: 4px; }
+.gresmixbar i { display: block; height: 100%; }
+.grescurve { display: block; width: 100%; max-width: 420px; height: auto; margin: 4px auto 8px; }
+.grescarea { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
+.grescline { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; }
+.grescapline { stroke: var(--ng); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.grescaplbl { font-size: 8.5px; font-weight: 700; fill: var(--ng); }
+.gresax { font-size: 8.5px; fill: var(--muted); }
+.gresfrow { margin: 6px 0; }
+.gresfrow .num.ok { color: var(--ok); }
+.gresfrow .num.ng { color: var(--ng); }
+.gresfbar { position: relative; height: 12px; border-radius: 6px; background: var(--line); overflow: visible; margin-top: 3px; }
+.gresfbar i { display: block; height: 100%; border-radius: 6px; background: var(--primary); }
+.gresfbar i.ok { background: var(--ok); }
+.gresfbar i.ng { background: var(--ng); }
+.grestarget { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+.gresfboxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 4px; }
+.gresfbox { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.gresfbox .k { font-size: 0.72rem; color: var(--muted); }
+.gresfbox .v { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.grestowns { margin: 4px 0 8px; padding-left: 1.3em; font-size: 0.88rem; }
+.grestowns li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.grestowns li:last-child { border-bottom: 0; }
+.gresbest { padding: 8px 0; border-top: 1px solid var(--line); }
+.gresbest:first-of-type { border-top: 0; padding-top: 2px; }
+.gresbest.empty { display: flex; justify-content: space-between; align-items: baseline; }
+.gresbest .btn { margin: 6px 0 0; }
+button.gyresbtn { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); padding: 6px 2px; min-height: 44px; text-align: left; color: inherit; cursor: pointer; }
+button.gyresbtn:active { background: var(--bg); }
+button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700; }
+
