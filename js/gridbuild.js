@@ -22,6 +22,7 @@ import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOp
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { maybeAskDriveOnFactory } from './griddrive.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
+import { kvMixCheck } from './gridloop.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
 // 時代：今の時代までは 'ok'、次の時代のものは 'proto'（試作：建設費3倍・故障率3倍・効率は下限）、それより先は 'no'
@@ -373,11 +374,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
-  // 1.15.0 対策の費用は対策ごと（ふつうは線の費用の 20%、電力線搬送は 5%。optCostK）
-  const optK = Object.keys(opts).filter((o) => opts[o]).reduce((a, o) => a + optCostK(o), 0);
-  // 1.10.0 海峡・1.14.0 海底ケーブル：海の上の部分は 1 km あたり陸の 10 倍
-  const seaMul = strait?.cableKm != null ? (CABLE_K - 1) * strait.cableKm : strait?.seaKm != null ? (STRAIT_K - 1) * strait.seaKm : 0;
-  let cost = K.cost * (r.km * (1 + optK) + seaMul) * (proto ? 3 : 1);
+  let cost = lineUnitRaw(K, r.km, opts, { seaKm: strait?.seaKm, cableKm: strait?.cableKm, proto });
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
   const base = Math.max(50, Math.round(cost));
@@ -472,12 +469,19 @@ export function switchDualHz(G, plantId, side) {
   note(G, `${nodeOf(G, p.site).name}の両サイクル発電所を ${side} Hz 側に切り替えた（1時間停止）`);
   return { ok: true, plant: p, side, switchUntil: p.switchUntil };
 }
+// 1.15.0 対策の費用（optCostK）と 1.10.0 海峡・1.14.0 海底ケーブルの倍率をまとめた 1 回線あたりの建設費（quoteLine・quoteUpLine で共用）
+function lineUnitRaw(K, km, opts, { seaKm = null, cableKm = null, proto = false } = {}) {
+  const optK = Object.keys(opts || {}).filter((o) => opts[o]).reduce((a, o) => a + optCostK(o), 0);
+  const seaMul = cableKm != null ? (CABLE_K - 1) * cableKm : seaKm != null ? (STRAIT_K - 1) * seaKm : 0;
+  return K.cost * (km * (1 + optK) + seaMul) * (proto ? 3 : 1);
+}
 // 1.11.0 500 kV 設計（275 kV で使用中）の線を 500 kV に上げる工事：設計図 line500 が要る。費用は線の費用の 20%、工期は新設の 4 分の 1。工事の間は 275 kV のまま動く
 export const UP500_COST_K = 0.2;
 export const UP500_HOURS_DIV = 4;
 export function quoteUpgradeLine(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || l.kind !== 'ac500' || l.runKv !== 275) return { ok: false, why: '500 kV に上げられる線ではない' };
+  if (l.upAt > G.t) return { ok: false, why: '昇圧工事が終わってから' };
   if (l.up500At > G.t) return { ok: false, why: '500 kV に上げる工事の最中' };
   const tc = techCheck(G, lc, { line: 'ac500' }, false);
   if (tc) return tc;
@@ -498,19 +502,81 @@ export function startUpgradeLine(G, lc, id) {
   note(G, `${lineName(G, q.line)}を 500 kV に上げる工事を始めた`);
   return { ...q, readyAt };
 }
-export function finishUpgradeLines(G, t) {
+// 1.46.0 送電線の昇圧工事（11 kV 以上の交流の送電線を、撤去せずに 1 段上の電圧へ上げる。費用は新設の 60%、工期は半分。工事中は回線が 1 つ減る）
+export const UP_NEXT = { ac11: 'ac22', ac22: 'ac66', ac66: 'ac110', ac110: 'ac154', ac154: 'ac275', ac275: 'ac500' };
+export const UP_COST_K = 0.6;
+export const UP_HOURS_DIV = 2;
+export function quoteUpLine(G, lc, id) {
+  const l = G.lines.find((x) => x.id === id);
+  if (!l) return { ok: false, why: '線がない' };
+  if (l.kind === 'dc200') return { ok: false, why: '直流の配電線は電圧を上げられない' };
+  if (l.kind === 'ac3') return { ok: false, why: '配電線は電圧を上げられない（3.3 kV の配電は今のまま）' };
+  if (l.kind === 'ac500' && l.runKv === 275) return { ok: false, why: '500 kV 設計の線は 500 kV 昇圧工事から上げる' };
+  const nextKind = UP_NEXT[l.kind];
+  if (!nextKind) return { ok: false, why: 'これより上の電圧の線はない' };
+  if (l.cableKm > 0) return { ok: false, why: '海底ケーブルの部分がある線は上げられない（ケーブルは電圧ごとに作り替えになる）' };
+  if (l.readyAt > G.t) return { ok: false, why: '線の建設が終わってから' };
+  if (l.cAdd?.length) return { ok: false, why: '回線の増設が終わってから' };
+  if (Object.entries(l.optAt || {}).some(([o, at]) => l.opts?.[o] && at > G.t)) return { ok: false, why: '対策の工事が終わってから' };
+  if (l.upAt > G.t) return { ok: false, why: '昇圧工事の最中' };
+  const K = LINES[nextKind];
+  const st = eraStatus(G, K.era, K.level, lc);
+  if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
+  const gc = gateCheck(lc, K.gates, !!K.masteredGate);
+  if (gc) return gc;
+  const proto = st === 'proto';
+  const tc = techCheck(G, lc, { line: nextKind }, proto);
+  if (tc) return tc;
+  if (K.blueprint && !lc.blueprint[K.blueprint]) {
+    return { ok: false, why: `設計図「${BLUEPRINTS[K.blueprint].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: K.blueprint };
+  }
+  const rawUnit = lineUnitRaw(K, l.km, l.opts, { seaKm: l.seaKm ?? null, proto });
+  const base = Math.max(50, Math.round(rawUnit * l.n * UP_COST_K));
+  const upUnit = Math.max(50, Math.round(rawUnit));
+  const pr = buildPrice(base, K.era, lc, K.perf);
+  const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, K.perf, G) / UP_HOURS_DIV));
+  return { ok: true, ...pr, base, hours, proto, line: l, nextKind, nextKv: K.kv, upUnit };
+}
+export function startUpLine(G, lc, id) {
+  const q = quoteUpLine(G, lc, id);
+  if (!q.ok) return q;
+  const l = q.line;
+  const readyAt = G.t + q.hours;
+  l.upKind = q.nextKind;
+  l.upAt = readyAt;
+  l.upUnit = q.upUnit;
+  l.upProto = q.proto;
+  l.cost += q.base;
+  note(G, `${lineName(G, l)}を ${q.nextKv} kV に上げる工事を始めた`);
+  return { ...q, readyAt };
+}
+export function finishUpgradeLines(G, t, lc = null) {
   for (const l of G.lines) {
-    if (!l.up500At || l.up500At > t) continue;
-    delete l.up500At;
-    delete l.runKv;
-    l.upgraded500 = true;
-    note(G, `${lineName(G, l)}を 500 kV に上げた`);
+    if (l.up500At && l.up500At <= t) {
+      delete l.up500At;
+      delete l.runKv;
+      l.upgraded500 = true;
+      note(G, `${lineName(G, l)}を 500 kV に上げた`);
+    }
+    if (l.upAt && l.upAt <= t) {
+      const oldShort = LINES[l.kind].short;
+      l.kind = l.upKind;
+      l.unit = l.upUnit;
+      l.proto = !!l.upProto;
+      delete l.upKind;
+      delete l.upAt;
+      delete l.upUnit;
+      delete l.upProto;
+      note(G, `${nodeOf(G, l.a).name}〜${nodeOf(G, l.b).name}の${oldShort}を ${LINES[l.kind].kv} kV に上げた`);
+      if (lc) kvMixCheck(G, lc, l, t);
+    }
   }
 }
 // 回線を増やす（同じルートにもう1回線）。1.10.2：工期（新しく引くときの半分）を追加。工事中は回線の数に数えず、終わってから効く
 export function quoteCircuit(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l) return { ok: false, why: '線がない' };
+  if (l.upAt > G.t) return { ok: false, why: '昇圧工事が終わってから' };
   const pending = l.cAdd?.length || 0;
   if (l.n + pending >= MAX_CIRCUITS) return { ok: false, why: `回線は ${MAX_CIRCUITS} つまで` };
   // 1.10.1：すでに建てた線はそのまま、回線の追加から開放条件が効く
@@ -552,6 +618,7 @@ export function quoteLineOpt(G, lc, id, o) {
   const l = G.lines.find((x) => x.id === id);
   const O = LINE_OPTS[o];
   if (!l || !O) return { ok: false, why: '線と対策を選ぶ' };
+  if (l.upAt > G.t) return { ok: false, why: '昇圧工事が終わってから' };
   const K = LINES[l.kind];
   if (K.dc) return { ok: false, why: '直流の配電線には付けられない' };
   if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある交流の線だけ` };

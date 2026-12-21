@@ -545,7 +545,7 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
   // 網の形（dcModel と同じ鍵に、周波数・分路リアクトル・1.41.0 のタップと節点シャントを足す）
   const ends = net.edges.map((e) => [lineVEnd(G, e, 'a'), lineVEnd(G, e, 'b')]);
   const ns = net.edges.map((e) => lineCircuits(e, t));
-  const keyB1 = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.runKv || 0}`).join('|')}`;
+  const keyB1 = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.kind}:${e.runKv || 0}`).join('|')}`;
   // 1.41.0 変電所のタップ・調相設備
   const vTap = new Map();
   const maxKvAt = new Map();
@@ -719,7 +719,7 @@ export function acVarBalance(G, net, t, gens = [], o = {}) {
 const viewCache = new Map();
 function viewOf(G, lc) {
   const t = G.t;
-  const key = `${G.islandNo ?? ''}|${t}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${(G.priority || []).join(',')}|${G.lines.map((x) => lineCircuits(x, t)).join('')}`;
+  const key = `${G.islandNo ?? ''}|${t}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${(G.priority || []).join(',')}|${G.lines.map((x) => `${x.kind}:${lineCircuits(x, t)}`).join(',')}`;
   let S = viewCache.get(key);
   if (!S) {
     const sol = solve(G, lc, t, { dry: true, noNoise: true });
@@ -1023,7 +1023,7 @@ export function acPvCurve(G, lc, lineId, { cut = false } = {}) {
   const l = G.lines.find((x) => x.id === lineId);
   if (!l || LINES[l.kind].dc) return { ok: false, reason: 'invalid' };
   const t = G.t;
-  const key = `${G.islandNo ?? ''}|${Math.floor(t / 6)}|${lineId}|${cut ? 1 : 0}|${G.acRules ? 1 : 0}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${G.lines.map((x) => lineCircuits(x, t)).join('')}|${(G.subs || []).map((s) => `${s.tap ?? 1}:${s.varDev?.cap?.mvar || 0}${(s.varDev?.cap?.auto ?? s.varDev?.cap?.mode) || ''}:${s.varDev?.re?.mvar || 0}${(s.varDev?.re?.auto ?? s.varDev?.re?.mode) || ''}:${s.varDev?.sync?.mvar || 0}`).join(',')}`;
+  const key = `${G.islandNo ?? ''}|${Math.floor(t / 6)}|${lineId}|${cut ? 1 : 0}|${G.acRules ? 1 : 0}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${G.lines.map((x) => `${x.kind}:${lineCircuits(x, t)}`).join(',')}|${(G.subs || []).map((s) => `${s.tap ?? 1}:${s.varDev?.cap?.mvar || 0}${(s.varDev?.cap?.auto ?? s.varDev?.cap?.mode) || ''}:${s.varDev?.re?.mvar || 0}${(s.varDev?.re?.auto ?? s.varDev?.re?.mode) || ''}:${s.varDev?.sync?.mvar || 0}`).join(',')}`;
   const cached = pvCache.get(key);
   if (cached) return cached;
   const saveCache = (res) => {

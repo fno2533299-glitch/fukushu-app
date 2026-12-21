@@ -14,7 +14,7 @@ import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
-  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, whyHtml, yenPayHtml,
+  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
 import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
@@ -950,8 +950,12 @@ export function linePanel(g, lc, id) {
   const dir = f?.p > 0 && f.to ? ` ・ 向き：${A.esc(Gm.nodeOf(g, f.to === l.a ? l.b : l.a).name)} → ${A.esc(Gm.nodeOf(g, f.to).name)}` : '';
   const cAdd = l.cAdd?.length ? `（+${l.cAdd.length}回線 増設工事中 あと${Mn.hoursText(Math.max(1, Math.min(...l.cAdd.map((c) => c.readyAt)) - t))}）` : '';
   const up500Work = l.up500At > t ? `（500 kV に上げる工事中 あと${Mn.hoursText(l.up500At - t)}・工事中は 275 kV のまま動く）` : '';
+  const upNextK = l.upAt > t && l.upKind ? Gm.LINES[l.upKind] : null;
+  const upWork = upNextK ? `（${upNextK.kv} kV に上げる工事中 あと${Mn.hoursText(l.upAt - t)}・${l.n > 1 ? '1 回線止めている' : '止めている'}）` : '';
   const canUp500 = l.kind === 'ac500' && l.runKv === 275 && !(l.up500At > t);
   const qu = canUp500 ? Gm.quoteUpgradeLine(g, lc, id) : null;
+  const nextKind = Gm.UP_NEXT[l.kind];
+  const qUp = nextKind ? Gm.quoteUpLine(g, lc, id) : null;
   const hzNet = Gm.netHz(g, l.a) || Gm.netHz(g, l.b) || g.hz || 50;
   const cap1 = l.cableKm > 0 ? Gm.lineCapAt(l, hzNet, t) : Gm.lineCap(l);
   const rated = Gm.lineCap(l);
@@ -993,6 +997,7 @@ export function linePanel(g, lc, id) {
   }
   const actBtns = [
     canUp500 ? `<button class="btn" data-up500>500 kV に上げる<small>${qu.ok ? `${A.num(qu.cost)} コイン${qu.yen > 0 ? `＋${yenShort(qu.yen)}` : ''}・${qu.hours}時間` : A.esc(qu.why)}</small></button>` : '',
+    nextKind ? `<button class="btn" data-upline>${Gm.LINES[nextKind].kv} kV に上げる<small>${qUp.ok ? `${A.num(qUp.cost)} コイン${qUp.yen > 0 ? `＋${yenShort(qUp.yen)}` : ''}・${qUp.hours}時間` : A.esc(qUp.why)}</small></button>` : '',
     `<button class="btn" data-circ>回線の増設<small>${qc.ok ? `${A.num(qc.cost)} コイン${qc.yen > 0 ? `＋${yenShort(qc.yen)}` : ''}・${qc.hours}時間` : A.esc(qc.why)}</small></button>`,
     canOpt ? '<button class="btn" data-addopts>対策を足す<small>後から（費用は割増）</small></button>' : '',
   ].filter(Boolean);
@@ -1005,7 +1010,7 @@ export function linePanel(g, lc, id) {
   const loopBody = !K.dc && f && !l.hzTrip && liveC > 0 ? loopSecHtml(g, lc, l, f, hzNet, liveC, cap1) : '';
   return {
     title: A.esc(Gm.lineName(g, l)),
-    html: `<div class="gssub glinehead">${linePic(l.kind)}<span>${Gm.lineShort(l)} ・ ${l.km.toFixed(1)} km（${l.route === 'detour' ? '回り道' : 'まっすぐ'}）・ ${l.n}回線${cAdd}${up500Work}${l.proto ? ' ・ 試作' : ''}</span></div>
+    html: `<div class="gssub glinehead">${linePic(l.kind)}<span>${Gm.lineShort(l)} ・ ${l.km.toFixed(1)} km（${l.route === 'detour' ? '回り道' : 'まっすぐ'}）・ ${l.n}回線${cAdd}${up500Work}${upWork}${l.proto ? ' ・ 試作' : ''}</span></div>
       ${hop ? '<p class="small gstrait">島づたいの長い径間で四国へ渡る（最長径間 2,357 m。鉄塔の高さで船の通り道を空けた。1962年10月）</p>' : l.seaKm != null ? `<p class="small gstrait">海峡を渡る線（海の上 ${l.seaKm.toFixed(1)} km。高い鉄塔）</p>` : ''}
       <div class="gchips-d">${chips.join('')}</div>
       ${alertHtml}
@@ -1019,6 +1024,7 @@ export function linePanel(g, lc, id) {
     bind: ({ $, onAll }) => {
       onAll('[data-circ]', 'click', () => circuitDialog(id));
       onAll('[data-up500]', 'click', () => up500Dialog(id));
+      onAll('[data-upline]', 'click', () => upDialog(id));
       onAll('[data-reclose]', 'click', async () => {
         const g2 = G();
         const r = Gm.recloseLine(g2, learningNow(), id);

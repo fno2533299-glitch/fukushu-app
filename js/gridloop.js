@@ -155,7 +155,7 @@ export function lineCutCheck(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return null;
   const t = G.t;
-  const key = `${G.islandNo ?? ''}|${id}|${Math.floor(t / 6)}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${G.lines.map((x) => lineCircuits(x, t)).join('')}`;
+  const key = `${G.islandNo ?? ''}|${id}|${Math.floor(t / 6)}|${G.nextId}|${G.lines.length}|${G.plants.length}|${G.subs.length}|${G.loads.length}|${G.lines.map((x) => `${x.kind}:${lineCircuits(x, t)}`).join(',')}`;
   if (cutCache.has(key)) return cutCache.get(key);
   const o = { dry: true, noNoise: true };
   const utilOf = (sol) => {

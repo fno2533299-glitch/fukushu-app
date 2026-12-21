@@ -1033,14 +1033,15 @@ export function failures(G, lc, prev) {
     const dur = Math.round((12 + 36 * rnd(G)) * prot * (optOn(l, 'petersen', t) && cause === 'other' ? LINE_OPTS.petersen.k : 1) * ctrlDurK(G, 'line', l));
     const cost = repairCost(l);
     const circuit = lineCircuits(l, t) >= 2; // 2回線以上あれば、止まるのは1回線
-    if (circuit) l.c1Until = t + dur;
+    const useC1 = circuit || (l.upAt > t && l.n >= 2 && !(l.c1Until > t));
+    if (useC1) l.c1Until = t + dur;
     else l.downUntil = t + dur;
     l.downCause = cause; // 1.8.2 詳細の見出しの絵（雷・塩害・雪・そのほか）
     recordRepair(G, cost);
     G.acc.fails++;
     const name = lineName(G, l);
     const why = { other: '設備の故障', thunder: '雷', coast: '塩害（がいしの汚れ）', snow: '着雪・ギャロッピング' }[cause];
-    const info = { line: l.id, dur, cost, circuit, what: `${name}が${why}で止まった（${circuit ? '1回線' : '全回線'}）。` };
+    const info = { line: l.id, dur, cost, circuit: useC1, what: `${name}が${why}で止まった（${circuit ? '1回線' : '全回線'}）。` };
     const key = cause === 'thunder' ? (optOn(l, 'gw', t) ? 'backFlash' : 'lightning') : cause === 'coast' ? 'salt' : cause === 'snow' ? 'gallop' : G.era >= 4 && l.km >= 50 && !optOn(l, 'petersen', t) ? 'arc' : null;
     // 1.15.0 搬送の途絶：今の事故（key）がないときだけ。電力線搬送の付いた線が全回線止まり、指令所から届かなくなった発電所があるとき
     const lost = key ? [] : carrierLost(G, l, t);

@@ -184,13 +184,14 @@ export function downCircuits(l, t) {
 }
 export function lineCircuits(l, t) {
   if (l.downUntil > t) return 0;
-  return Math.max(0, l.n - downCircuits(l, t).length);
+  return Math.max(0, l.n - (l.upAt > t ? 1 : 0) - downCircuits(l, t).length);
 }
 export function lineDownUntil(l, t) {
   if (l.downUntil > t) return l.downUntil;
   if (lineCircuits(l, t) > 0) return 0;
-  const ds = downCircuits(l, t);
-  return ds.length ? ds[0].until : 0;
+  const times = downCircuits(l, t).map((d) => d.until);
+  if (l.upAt > t) times.push(l.upAt);
+  return times.length ? Math.min(...times) : 0;
 }
 const subsAt0 = (G, town, t) => G.subs.filter((s) => s.town === town && s.readyAt <= t && s.downUntil <= t);
 // explainStep の間だけ：町ごとの変電所（同じ t）と、地点ごとの線（G.lines の順）を1回だけ作って使い回す
@@ -236,7 +237,8 @@ export function lineHazard(G, l, t, lc, maint = G.maint) {
   }
   if (evOn(G, 'typhoon', t) && l.hazards.includes('coast')) m.coast *= 3;
   if (evOn(G, 'snowstorm', t) && l.hazards.includes('snow')) m.snow *= 3;
-  let base = (0.01 * l.km) / 100 * l.n * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (maint === 'defer' ? 2.5 : 1);
+  const liveN = l.upAt > t ? Math.max(0, l.n - 1) : l.n;
+  let base = (0.01 * l.km) / 100 * liveN * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (maint === 'defer' ? 2.5 : 1);
   if (evOn(G, 'typhoon', t)) base *= 5;
   if (l.overH > 0) base *= 3;
   return { perDay: base * m.thunder * m.coast * m.snow, m };
@@ -564,7 +566,7 @@ export function dcModel(G, net, t) {
     };
   }
   const ends = net.edges.map((e) => [vEnd(e, 'a'), vEnd(e, 'b')]);
-  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.runKv || 0}`).join('|');
+  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.kind}:${e.runKv || 0}`).join('|');
   let M = DC_CACHE.get(key);
   if (globalThis.__dc) (globalThis.__dc.calls++, M || globalThis.__dc.miss++);
   if (M) return M;

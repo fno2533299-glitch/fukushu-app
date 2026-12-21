@@ -233,6 +233,29 @@ export function up500Dialog(id) {
     },
   );
 }
+// 1.46.0 送電線の昇圧工事（11 kV 以上の交流送電線を 1 つ上の電圧へ上げる）
+export function upDialog(id) {
+  const g = G(), lc = learningNow();
+  const l = g.lines.find((x) => x.id === id);
+  if (!l) return;
+  const nextKind = Gm.UP_NEXT[l.kind];
+  if (!nextKind) return;
+  const toK = Gm.LINES[nextKind];
+  const qu = Gm.quoteUpLine(g, lc, id);
+  const curCap1 = Gm.lineCap(l);
+  const workDesc = l.n > 1
+    ? `工事は 1 回線ずつで、工事の間は動く回線が 1 つ減り、送れる量が ${kw(curCap1 * l.n)} → ${kw(curCap1 * (l.n - 1))} になる。`
+    : `工事の間${qu.ok ? `（${qu.hours}時間）` : ''}は線が止まる。`;
+  sheet(
+    `<h2>${toK.kv} kV に上げる</h2>
+    <p class="small">${A.esc(Gm.lineName(g, l))}を ${toK.kv} kV に上げる。撤去しないので、網はつながったまま。${workDesc}終わると 1 回線 ${kw(toK.cap)} になり、損失も小さくなる。変電所はそのまま。</p>
+    ${qu.ok ? `${costRowHtml(qu, g, lc)}<p class="small">残高 ${coinText(balance())}${qu.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}${qu.proto ? ' ・ 試作：次の時代の工事を先取り。費用3倍' : ''}（新しく引く費用の 60%・工期は新設の半分）</p>${yenPayHtml(qu, g, lc, '工事を始める')}` : whyHtml(qu)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-bgo]', 'click', (e) => pay(qu, `${Gm.lineName(g, l)}の ${toK.kv} kV 昇圧`, () => Gm.startUpLine(G(), learningNow(), id), null, 'up', e.currentTarget.dataset.bgo));
+    },
+  );
+}
 const optDesc = (key, O) =>
   key === 'reactor'
     ? '充電電流を打ち消し、海底ケーブルで送れる量を増やす（L を半分に）'
@@ -1113,6 +1136,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'subOpt') act('subOpt', r), mark(r.sub.town, 'work');
   else if (kind === 'hvdcOpt') act('hvdcOpt', r), mark(r.hvdc.id, 'work');
   else if (kind === 'up500') act('up500', r), mark(r.line.id, 'work');
+  else if (kind === 'up') act('up', r), mark(r.line.id, 'work');
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0
   else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
   if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);
@@ -1151,6 +1175,15 @@ export function lineCircuitStatus(l, t) {
   if (l.hzTrip) return '切れている（周波数違い）';
   if (l.downUntil > t) return `修理中（あと ${Mn.hoursText(l.downUntil - t)}）`;
   const ds = Gm.downCircuits(l, t);
+  if (l.upAt > t && l.upKind) {
+    const toKv = Gm.LINES[l.upKind]?.kv || '';
+    const upLeft = Mn.hoursText(l.upAt - t);
+    if (l.n <= 1) return `昇圧工事で止めている（${toKv} kV へ・あと ${upLeft}）`;
+    const base = `昇圧工事で 1 回線止めている（${toKv} kV へ・あと ${upLeft}）`;
+    if (!ds.length) return base;
+    const live = Gm.lineCircuits(l, t);
+    return `${base}・${ds.length}回線が修理中${live <= 0 ? '（すべて停止）' : ''}（あと ${Mn.hoursText(ds[0].until - t)}）`;
+  }
   if (!ds.length) return '送電中';
   if (l.n <= 1) return `修理中（あと ${Mn.hoursText(ds[0].until - t)}）`;
   const live = Gm.lineCircuits(l, t);

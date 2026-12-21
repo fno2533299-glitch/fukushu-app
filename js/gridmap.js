@@ -464,12 +464,13 @@ function topInner(g) {
     const cableDbl = l.cableKm > 0 && !building && !hzT && !down;
     const cAdd = !building && l.cAdd?.length ? l.cAdd : null; // 1.10.2 回線の増設工事中（今の回線は動く）
     const cAddLeft = cAdd ? Math.max(1, Math.min(...cAdd.map((c) => c.readyAt)) - t) : 0;
+    const upWork = !building && l.upAt > t;
     // 1.7.4：拡大して線の名前が出るときは、いま送っている量も
     const shortL = Gm.lineShort(l);
-    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
+    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : upWork ? `${shortL} 昇圧工事 あと${hoursText(l.upAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
     const mk = markOf(l.id);
     // 1.8.1：名前を出すか・どこに置くかは、地点の名前を決めたあと（placeLineLabels）。ここでは候補に入れるだけ
-    if (L2.len > 70 || selLine === l.id || cAdd) lineLabs.push({ l, K, L2, a, b, label, building, cAdd: !!cAdd, hzT, flowing, mk, sel: selLine === l.id });
+    if (L2.len > 70 || selLine === l.id || cAdd || upWork) lineLabs.push({ l, K, L2, a, b, label, building, cAdd: !!cAdd, upWork, hzT, flowing, mk, sel: selLine === l.id });
     else if (!building) lineDots += optMarks(l, L2.lx, L2.ly, t, true);
     const hz = !K.dc && !hzT && hzN.line(l);
     const lineFx = mk === 'doneline' ? `<path d="${L2.d}" class="gdoneline" pathLength="100" fill="none" stroke-width="${wdt + 5}" stroke-linecap="round"/>` : mk === 'firstline' ? `<path d="${L2.d}" class="gfirstline" pathLength="100" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : mk === 'glow' ? `<path d="${L2.d}" class="gglow" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : '';
@@ -635,8 +636,8 @@ function placeLineLabels(labs, labels, placed, iconBoxes, inView, t) {
   const hit = (r) => labels.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0) || icon.some((q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0);
   let s = '';
   for (const o of labs) {
-    const { l, L2, label, building, cAdd } = o;
-    const work = building || cAdd;
+    const { l, L2, label, building, cAdd, upWork } = o;
+    const work = building || cAdd || upWork;
     const nOpt = building ? 0 : Object.keys(Gm.LINE_OPTS).filter((k) => Gm.optOn(l, k, t)).length;
     const tw = textW7(label);
     const left = work ? 16 : 0, right = nOpt ? nOpt * 12 + 3 : 0;
@@ -655,7 +656,7 @@ function placeLineLabels(labs, labels, placed, iconBoxes, inView, t) {
     }
     const { x, y } = pick;
     labels.push(boxOf(x, y));
-    const cls = building ? ' gwork' : o.hzT ? ' gtrip' : '';
+    const cls = building || upWork ? ' gwork' : o.hzT ? ' gtrip' : '';
     s += `<g class="gline glab${o.sel ? ' sel' : ''}" data-line="${l.id}"><text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="glabel${cls}">${label}</text>${work ? cone(x - tw / 2 - 8, y - 3, o.mk === 'work') : ''}${building ? '' : optMarks(l, x + tw / 2 + 9, y - 2.5, t, false, true)}</g>`;
   }
   return s;

@@ -207,7 +207,7 @@ export function step(G, lc) {
     kvMixCheck(G, lc, l, t); // 1.37.0 変電所のない町で電圧の違う線が出会った
   }
   finishCircuits(G, t);
-  finishUpgradeLines(G, t);
+  finishUpgradeLines(G, t, lc);
   finishDualHz(G, t);
   finishPlantMods(G, lc, t); // 1.36.0 火力の改造の完成
 
@@ -1191,7 +1191,7 @@ export function step(G, lc) {
     runChgStep(G, lc, t, sol, { opFuel, orderNowDry, orderPrevDry, fuel, wasteSum, anyShed, anyBlack, dFails, dRepair, anyDown, unserved, avgTariff, fuelEntries });
   }
   finishCircuits(G, G.t);
-  finishUpgradeLines(G, G.t);
+  finishUpgradeLines(G, G.t, lc);
   finishDualHz(G, G.t);
   finishPlantMods(G, lc, G.t);
 }
