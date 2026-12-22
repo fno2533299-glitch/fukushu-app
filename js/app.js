@@ -5,6 +5,7 @@ import * as GU from './gridui.js';
 import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
 import { openGuide } from './help.js';
+import { FIG_QUESTIONS } from './figq.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -1623,6 +1624,14 @@ function isMotorQuestion(q) {
   const units = [q?.unitId, ...(q?.subUnitIds || [])];
   return units.some((u) => MOTOR_EXPLAIN_UNITS.includes(u));
 }
+// 1.49.1 解説の動く図：対象の問題だけ置き場所を出し、画面を出したあとに図の部品を読み込む
+const figPlaceHtml = (q) => (FIG_QUESTIONS[q?.questionId] ? `<div data-fig="${esc(q.questionId)}"></div>` : '');
+async function mountFig() {
+  const el = app.querySelector('[data-fig]');
+  if (!el) return;
+  const F = await import('./figlive.js');
+  if (el.isConnected) F.mount(el, el.dataset.fig);
+}
 function motorExplainBtnHtml(q) {
   return isMotorQuestion(q)
     ? '<button class="btn sumbtn wide" data-openmotor>電動機を動かして見る<small>誘導電動機の拡大図・試験台</small></button>'
@@ -1742,6 +1751,7 @@ function answerScreen() {
     </div>
     ${cur.assist ? `<section class="card"><h2>今回の小問</h2>${stackHtml(cur)}</section>` : ''}
     <section class="card expl"><h2>解説</h2><p>${rich(q.explanation, { order })}</p></section>
+    ${figPlaceHtml(q)}
     ${sum ? `<button class="btn sumbtn wide" data-sum>まとめを見る<small>${esc(shortName(unitName(sum.unitId)))}</small></button>` : ''}
     ${motorExplainBtnHtml(q)}
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
@@ -1775,6 +1785,7 @@ function answerScreen() {
       on('[data-report]', 'click', () => reportDialog(q));
       on('[data-sum]', 'click', () => summaryScreen(sum.unitId, { via: 'link', q }));
       bindMotorExplain();
+      mountFig();
     },
   );
 }
@@ -2114,6 +2125,7 @@ function readScreen() {
     </div>
     ${modelHtml(q)}
     <section class="card expl"><h2>解説</h2><p>${rich(q.explanation, { order })}</p></section>
+    ${figPlaceHtml(q)}
     ${motorExplainBtnHtml(q)}
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
     <section class="info">
@@ -2133,6 +2145,7 @@ function readScreen() {
       on('[data-end]', 'click', home);
       on('[data-report]', 'click', () => reportDialog(q));
       bindMotorExplain();
+      mountFig();
     },
   );
 }
