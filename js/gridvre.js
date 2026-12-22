@@ -124,10 +124,16 @@ export function vrePlan(G, net, t, units, ready, capOf) {
   // 太陽光・風力より先には下げない分：火力などの最低出力と、流れ込み式・原子力の出せる分
   const floor = units.reduce((a, u) => a + (isKeep(u.p.type) ? u.cap : Math.min(u.min, u.cap)), 0);
   const pumpers = ready.filter((p) => p.type === 'pumped' && (p.store || 0) < p.kw * PUMPED_HOURS - 1e-6);
-  const S = { list, V, floor, use: V, cut: 0, X: 0, pump: new Map(), over: false };
+  const S = { list, V, floor, use: V, cut: 0, X: 0, pump: new Map(), over: false, bat: null };
   // 余り e kW を揚水（空きの分）に回し、残りは抑える。受けきれない分を返す
   S.absorb = (e, out = null) => {
     let left = e;
+    if (S.bat && !(S.bat.use > 1e-6)) { // 1.56.0 蓄電池は揚水より先に（効率がよい）
+      for (const x of S.bat.list) {
+        const g = Math.min(left, S.bat.room(x));
+        if (g > 1e-9) S.bat.chg.set(x.p.id, (S.bat.chg.get(x.p.id) || 0) + g), (S.bat.chgSur += g), (S.X += g), (left -= g);
+      }
+    }
     for (const p of pumpers) {
       if (left <= 1e-9) break;
       if (out && (out.get(p.id) || 0) > 1e-6) continue; // 発電している揚水はくみ上げない
@@ -153,6 +159,7 @@ export function vrePlan(G, net, t, units, ready, capOf) {
     S.cut = 0;
     S.X = 0;
     S.pump.clear();
+    if (S.bat) S.bat.off();
     const e = Math.max(0, V + floor - need);
     S.over = e > 1e-6;
     if (S.over) S.absorb(e);
@@ -180,15 +187,16 @@ export function curtailHour(G, r, t) {
   if (!(sum > 1)) return;
   const d = Math.floor(t / 24);
   let c = G.curDay;
-  if (c?.d !== d) c = G.curDay = { d, h: t, at: 0, pv: 0, wind: 0, sum: 0, kwh: 0, pump: 0, n: 0 };
+  if (c?.d !== d) c = G.curDay = { d, h: t, at: 0, pv: 0, wind: 0, sum: 0, kwh: 0, pump: 0, n: 0, bat: 0 };
   if (c.h !== t) c.n++;
   else if (!c.n) c.n = 1;
   c.h = t;
   c.kwh += sum;
   c.pump = Math.max(c.pump, r.pumpTotal || 0);
+  c.bat = Math.max(c.bat || 0, r.batIn || 0); // 1.56.0
   if (sum > c.sum) (c.sum = sum), (c.pv = cut.pv), (c.wind = cut.wind), (c.at = t % 24);
   const who = [c.pv > 1 ? `太陽光を ${fmtKw(c.pv)}` : '', c.wind > 1 ? `風力を ${fmtKw(c.wind)}` : ''].filter(Boolean).join('、');
-  const what = `${c.at} 時に、${who} 抑えた（きょうの合計 ${Math.round(c.kwh / 1000).toLocaleString('ja-JP')} MWh）。火力を最低まで下げ${c.pump > 1 ? '、揚水もくみ上げた' : 'た'}が、まだ余ったため。`;
+  const what = `${c.at} 時に、${who} 抑えた（きょうの合計 ${Math.round(c.kwh / 1000).toLocaleString('ja-JP')} MWh）。火力を最低まで下げ${c.bat > 1 ? '、蓄電池にもため' : ''}${c.pump > 1 ? '、揚水もくみ上げた' : 'た'}が、まだ余ったため。`;
   const old = (G.reports || []).find((x) => x.curDay != null);
   if (old && old.curDay === d) return void Object.assign(old, { what: old.fact ? `${what}${CURTAIL_FACT}` : what, t });
   if (old && !old.fact) G.reports = G.reports.filter((x) => x !== old);

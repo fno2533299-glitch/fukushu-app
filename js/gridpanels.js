@@ -248,7 +248,7 @@ export function listPanel(g, lc) {
     : '';
 
   // 3. 発電所
-  const order = [...g.plants.filter((p) => Gm.isVre(p.type)), ...g.priority.map((id) => g.plants.find((p) => p.id === id)).filter(Boolean)]; // 1.54.0 太陽光・風力は優先順位の一覧にない
+  const order = [...g.plants.filter((p) => Gm.isInv(p.type)), ...g.priority.map((id) => g.plants.find((p) => p.id === id)).filter(Boolean)]; // 1.54.0 太陽光・風力は優先順位の一覧にない
   let fullCount = 0;
   const plantRows = order.map((p) => {
     const b = plantStatusBadge(g, lc, p);

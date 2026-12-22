@@ -185,6 +185,7 @@ export function cloneYearSnapshot(y) {
     genKwh: y.genKwh || 0,
     lossKwh: y.lossKwh || 0,
     wasteKwh: y.wasteKwh || 0,
+    ...(y.bess?.o > 0 ? { bess: y.bess } : {}), // 1.56.0
     ...(y.surplusKwh > 0 ? { surplusKwh: y.surplusKwh, surplusYen: y.surplusYen || 0, surplusH2: y.surplusH2 || 0 } : {}),
     fuel: y.fuel ?? 0,
     dBase: y.dBase || 0,

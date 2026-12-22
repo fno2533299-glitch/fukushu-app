@@ -26,6 +26,7 @@ import { applyHot, hotRate, maybeAskHotOnFactory } from './gridhot.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
+import { bessFirm, isInv } from './gridbess.js';
 import { isVre } from './gridvre.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -201,10 +202,10 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
-  const vre = isVre(type);
+  const vre = isInv(type);
   const st = eraStatus(G, Math.max(D.era, size[2]?.era || 0), 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
-  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'wind' ? '風が強い、海沿いの町だけ' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
+  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'wind' ? '風が強い、海沿いの町だけ' : type === 'bess' ? '蓄電池は町に建てる' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
@@ -254,14 +255,14 @@ export function buildPlant(G, lc, spec) {
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
   const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
-  if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && !isVre(spec.type) && lc?.gate?.freq && spec.gov) {
+  if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };
   }
   if (q.newHz) addReport(G, { title: `周波数を ${q.freq} Hz に決めた`, what: `${nodeOf(G, spec.site).name}の交流の網は、これから ${q.freq} Hz で動く。周波数の違う網と交流の線でつなぐと、脱調して切れる（網が分かれたり、つながったりしても、発電機の周波数は変わらない）。`, units: [] });
   G.plants.push(p);
   G.yr.built = (G.yr.built || 0) + 1;
   // 1.12.0 原子力は最先頭、揚水は末尾（夜にくみ上げ昼の山で発電）、水力は先頭、火力は末尾に入れる（あとで並べ替えられる）
-  if (isVre(spec.type)) return { ...q, plant: p }; // 1.54.0 いつも先に使うので、優先順位の一覧に入れない
+  if (isInv(spec.type)) return { ...q, plant: p }; // 1.54.0 いつも先に使うので、優先順位の一覧に入れない
   if (spec.type === 'nuclear') G.priority.unshift(p.id);
   else if (spec.type === 'pumped' || PLANTS[spec.type].coal) G.priority.push(p.id);
   else G.priority.unshift(p.id);
@@ -274,6 +275,7 @@ export function setPlantGov(G, lc, plantId, gov) {
   if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所には調速機の設定がない' };
   if (p.type === 'nuclear') return { ok: false, why: GOV_NUC_WHY };
   if (isVre(p.type)) return { ok: false, why: '太陽光・風力には調速機がない' };
+  if (p.type === 'bess') return { ok: false, why: '蓄電池は、いつも調定率 2% で周波数を支える' };
   const gc = gateCheck(lc, ['freq'], false);
   if (gc) return gc;
   const mode = gov?.mode === 'limit' ? 'limit' : 'free';
@@ -288,7 +290,7 @@ export function setPlantVSet(G, lc, plantId, vSet) {
   const p = G.plants.find((x) => x.id === plantId);
   if (!p) return { ok: false, why: '発電所がない' };
   if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所には送り出し電圧の設定がない' };
-  if (isVre(p.type)) return { ok: false, why: '太陽光・風力は送り出し電圧を決めない（力率 1 で送る）' };
+  if (isInv(p.type)) return { ok: false, why: `${p.type === 'bess' ? '蓄電池' : '太陽光・風力'}は送り出し電圧を決めない（力率 1 で送る）` };
   const hit = GEN_VSETS.find((v) => Math.abs(v - Number(vSet)) < 1e-6);
   if (hit == null) return { ok: false, why: '送り出し電圧の値を選ぶ' };
   p.vSet = hit;
@@ -1854,7 +1856,7 @@ export function bustleAll(G) {
 export const bustleRateK = (b) => 1 + (b?.rateUp || 0);
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
-const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave', 'dssOff', 'dssCost', 'surplus', 'surplusKwh', 'surplusSpill'];
+const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'batIn', 'batOut', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave', 'dssOff', 'dssCost', 'surplus', 'surplusKwh', 'surplusSpill'];
 // 直近 7 日の1日あたり（mode '7d'）または昨日（'1d'）。記録がまだない古い保存データでも安全に返す
 export function econSummary(G, mode = '7d') {
   const days = G?.econDays || [];
@@ -1862,7 +1864,7 @@ export function econSummary(G, mode = '7d') {
   let partial = false;
   if (!list.length && G?.econCur?.h > 0) (list = [G.econCur]), (partial = true);
   const n = list.length;
-  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, dssOff: 0, dssCost: 0, surplus: 0, surplusKwh: 0, surplusSpill: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
+  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, batIn: 0, batOut: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, dssOff: 0, dssCost: 0, surplus: 0, surplusKwh: 0, surplusSpill: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
   if (!n) return out;
   for (const d of list) {
     for (const k of ECON_SUM_KEYS) out[k] += d[k] || 0;
@@ -1877,7 +1879,7 @@ export function econSummary(G, mode = '7d') {
   }
   const div = partial ? 1 : n;
   for (const k of ECON_SUM_KEYS) out[k] /= div;
-  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.subLoss - out.waste - out.pump - out.surplusKwh);
+  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.subLoss - out.waste - out.pump - out.batIn - out.surplusKwh);
   out.expense = out.fuel + out.maint + out.repair + out.loan;
   out.net = out.rev + out.surplus - out.expense; // ご褒美を除く。1.53.0 余った電気の売り上げは入れる
   out.revPerKwh = out.served > 1e-6 ? out.rev / out.served : 0;
@@ -2064,9 +2066,10 @@ export function placeName(G) {
 export function overview(G, lc) {
   const t = G.t;
   const ready = G.plants.filter((p) => plantReady(p, t));
-  const firm = ready.filter((p) => !isVre(p.type)); // 1.54.0 供給力に太陽光・風力は数えない（ピークに出せるとは限らない）
-  const cap = firm.reduce((a, p) => a + capNow(G, p, t), 0);
-  const peak = Math.max(...Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0)), 0);
+  const firm = ready.filter((p) => !isInv(p.type)); // 1.54.0 供給力に太陽光・風力は数えない（ピークに出せるとは限らない）
+  const day = Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0));
+  const cap = firm.reduce((a, p) => a + capNow(G, p, t), 0) + bessFirm(ready.filter((p) => p.type === 'bess'), day); // 1.56.0 蓄電池は、山を削れる分だけ
+  const peak = Math.max(...day, 0);
   const biggest = Math.max(0, ...firm.map((p) => p.kw));
   const accepted = G.loads.reduce((a, l) => a + l.kw, 0);
   return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: gridDmax(G, lc), reserveKw: G.reserve * peak };

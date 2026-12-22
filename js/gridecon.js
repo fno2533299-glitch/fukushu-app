@@ -13,7 +13,8 @@ import {
   addReport, arcBackRate, convFailBase, fcFailBase, hvdcFailRate, HZCONV, plantFailRate, subFailRate,
 } from './gridevents.js';
 import { econSummary, perfNow } from './gridbuild.js';
-import { isVre, vreNetKw } from './gridvre.js';
+import { bessAt, bessFirm, bessPlan, isInv } from './gridbess.js';
+import { isKeep, isVre, vreNetKw } from './gridvre.js';
 import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 
 // 部分負荷の燃料費（ゲームの値）：F(x) = 定格の燃料費 × (a + b x + c x^2)、x = 出力 / 定格、出力 0 で 0
@@ -716,7 +717,7 @@ function ucForecastCtx(G, lc, day) {
     return dcShareCache.get(key);
   };
   const netIdx = new Map(acNets.map((n, i) => [n, i]));
-  const fcDemand = (net, tt) => {
+  const fcDemand0 = (net, tt) => {
     const sp = splitAt(tt);
     let x = 0;
     for (const nid of net.nodes) {
@@ -730,6 +731,17 @@ function ucForecastCtx(G, lc, day) {
     }
     if (net.vre?.length) x -= vreNetKw(G, net, tt) / (1 + G.lossRatio); // 1.54.0 太陽光・風力を引いた残りの需要（負もある）
     return x;
+  };
+  // 1.56.0 蓄電池の放電の見通しを引く（solve と同じ）
+  const bps = new Map();
+  const fcDemand = (net, tt) => {
+    if (!net.bess?.length || !net.plants.length) return fcDemand0(net, tt);
+    if (!bps.has(net)) {
+      const lk = 1 + G.lossRatio;
+      const floor = net.plants.reduce((a, p) => a + (!plantReady(p, G.t) || p.hold > G.t ? 0 : isKeep(p.type) ? (p.type === 'nuclear' && !p.on ? 0 : capNow(G, p, G.t, false, lc)) : p.on ? Math.min(plantMin(p) * p.kw, capNow(G, p, G.t, false, lc)) : 0), 0);
+      bps.set(net, bessPlan(net, G.t, (k) => fcDemand0(net, G.t + k) * lk, floor));
+    }
+    return fcDemand0(net, tt) - bessAt(bps.get(net), tt - G.t) / (1 + G.lossRatio);
   };
   // 1.54.0 予備力は、太陽光・風力を引く前の需要に対して持つ（commitNet と同じ）
   const needRes = (net, tt, R) => {
@@ -1012,7 +1024,8 @@ export function reserveSummary(G, lc, t = G.t) {
       if (sum > peak) peak = sum;
     }
     const readyPlants = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
-    const cap = readyPlants.reduce((a, p) => a + capNow(G, p, t, false, lc), 0);
+    const cap = readyPlants.reduce((a, p) => a + capNow(G, p, t, false, lc), 0)
+      + (net.bess?.length ? bessFirm(net.bess.filter((p) => plantReady(p, t) && !(p.hold > t)), Array.from({ length: 24 }, (_, k) => netLoads.reduce((a, ld) => a + loadKw(G, ld, t + k), 0))) : 0); // 1.56.0 蓄電池は、山を削れる分だけ
     const biggest = Math.max(0, ...readyPlants.map((p) => capNow(G, p, t, false, lc)));
     const hz = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
     const townTotals = new Map();
@@ -1032,7 +1045,7 @@ export function reserveSummary(G, lc, t = G.t) {
   const short = need - cap;
   const n1Cap = Math.max(0, cap - biggest);
   const n1Diff = n1Cap - peak;
-  const otherPlants = (G.plants || []).filter((p) => !isVre(p.type) && plantReady(p, t) && p.hold <= t && (!mainStat || !mainStat.net.plants.includes(p)));
+  const otherPlants = (G.plants || []).filter((p) => !isInv(p.type) && plantReady(p, t) && p.hold <= t && (!mainStat || !mainStat.net.plants.includes(p)));
   return {
     mainNet: mainStat,
     peak,

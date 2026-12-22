@@ -21,6 +21,7 @@ import { replaceExpiredTrains } from './gridtrain.js';
 import { replaceExpiredLights } from './gridlight.js';
 import { replaceExpiredDrives } from './griddrive.js';
 import { kvMixResolve } from './gridloop.js';
+import { isInv } from './gridbess.js';
 import { isVre } from './gridvre.js';
 
 // ---- 報告書・事故 ----
@@ -658,7 +659,7 @@ export function daily(G, lc) {
   }
   // ときどき起きる相談ごと（故障ではない）
   const month = 24 * MONTH_DAYS;
-  const acOn = G.plants.filter((p) => P(p).ac && !isVre(p.type) && p.readyAt <= t);
+  const acOn = G.plants.filter((p) => P(p).ac && !isInv(p.type) && p.readyAt <= t);
   if (acOn.length >= 2 && roll(0.03)) {
     const biggest = Math.max(...acOn.map((p) => p.kw));
     const peak = Math.max(...Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0)));
@@ -840,6 +841,7 @@ export function buildYearSummary(G, y, prevY = null) {
     hvdcHelpKwh: Math.round(y.hvdcHelpKwh || 0),
     ...(y.surplusKwh > 0 ? { surplusKwh: y.surplusKwh, surplusYen: y.surplusYen || 0, surplusH2: y.surplusH2 || 0 } : {}), // 1.53.0
     ...(y.vreAble > 0 ? { curtail: Math.round(y.curtail || 0), vreAble: Math.round(y.vreAble) } : {}), // 1.54.0
+    ...(y.bess ? { bess: Object.fromEntries(Object.entries(y.bess).map(([k, v]) => [k, Math.round(v)])) } : {}), // 1.56.0
     machReplaced: y.machReplaced || 0,
     machByModel: y.machByModel ? { ...y.machByModel } : {},
     goal,
@@ -944,7 +946,7 @@ export function fmtKw(kw) {
 
 // ---- 故障（設計 8章）。確率はゲームの1日あたり → 1時間あたりに直して判定 ----
 export function plantFailRate(G, p, t, lc, maint = G.maint) {
-  if (isVre(p.type)) return 0; // 1.54.0 1 台ずつは小さく台数が多いので、発電機の事故は入れない
+  if (isInv(p.type)) return 0; // 1.54.0 1 台ずつは小さく台数が多いので、発電機の事故は入れない
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
   return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p) * hydroCavK(G, p);
@@ -1323,7 +1325,7 @@ function tripHz(G, lc, t, { l, va, vb, ha, hb, side }) {
   l.oosAt = t;
   const what = `${name}に電気が入り、${ha} Hz の網と ${hb} Hz の網がつながった。脱調して、保護装置が線を切った。`;
   // 標準の被害（答えずに1日）：つながっていた両側で、いちばん大きい交流の発電機の修理 1 日
-  const big = G.plants.filter((p) => PLANTS[p.type].ac && !isVre(p.type) && plantReady(p, t) && (side.has(plantVNode(G, p)) || side.has(p.site))).sort((a, b) => b.kw - a.kw)[0];
+  const big = G.plants.filter((p) => PLANTS[p.type].ac && !isInv(p.type) && plantReady(p, t) && (side.has(plantVNode(G, p)) || side.has(p.site))).sort((a, b) => b.kw - a.kw)[0];
   const inc = raise(G, lc, 'outOfStep', { line: l.id, what, cool: 1 });
   if (inc && big) {
     const cost = repairCost(big);
@@ -1606,7 +1608,7 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
     if (ra === rb) loop = true;
     else par.set(ra, rb);
   }
-  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && !isVre(p.type) && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
+  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && !isInv(p.type) && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
   const best = { km: 0, ok: false, plant: null, town: null };
   const lineOk = (l) => dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
   const visit = (p, w, q) => {

@@ -46,7 +46,7 @@ export function typeStatus(lc, kind, key, g = null) {
 
 // ---- 地点のメニューの項目 ----
 // メニューに出す短い名前（丸いボタンの横の文字）
-export const SHORT = { pv: '太陽光', wind: '風力', dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
+export const SHORT = { pv: '太陽光', wind: '風力', bess: '蓄電池', dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
 // その地点で建てられる種類（時代が先すぎるものは出さない。学習の条件を満たさないものは灰色 ok: false）
 export function buildChoices(g, lc, id) {
   const n = Gm.nodeOf(g, id);

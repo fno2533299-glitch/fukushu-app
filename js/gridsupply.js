@@ -12,6 +12,7 @@ import { goUnit, plantState, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf, plantFuelText, tariffLineHtml } from './gridpanels.js';
 import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
 import { info } from './help.js';
+import { bessSupply } from './gridbessui.js';
 import { hTop, vreBands, vreLegend, vreSupply } from './gridvreui.js';
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
@@ -137,6 +138,9 @@ export function supplyPanel(g, lc) {
   // 1.54.0 太陽光・風力（あるときだけ）：天気・風と、抑えた量
   const vs = vreSupply(g);
   const vreSec = vs ? sec('sup-vre', '太陽光・風力', vs.sum, vs.html) : '';
+  // 1.56.0 蓄電池（あるときだけ）
+  const bat = bessSupply(g);
+  const batSec = bat ? sec('sup-bess', '蓄電池', bat.sum, bat.html) : '';
 
   // 6. 今年の発電の割合
   const curMix = Mn.genMixOf(g.yr);
@@ -167,6 +171,7 @@ export function supplyPanel(g, lc) {
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}
       ${riverSec}
       ${vreSec}
+      ${batSec}
       ${mixSec}
       ${devSec}`,
     bind: ({ onAll, root }) => {
@@ -388,7 +393,7 @@ export function econSummaryHtml(g, lc) {
     return `<div class="gecon">${tabs}<p class="note">まだ記録がありません</p></div>`;
   }
   const hasPump = g.plants.some((p) => p.type === 'pumped') || (s.pump || 0) > 0.5 || (s.pumpedGen || 0) > 0.5;
-  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + s.surplusKwh + s.other, 1e-6);
+  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + (s.batIn || 0) + s.surplusKwh + s.other, 1e-6);
   const pw = (v) => `${Math.max(0, (v / gTot) * 100).toFixed(1)}%`;
   const pPct = (v) => `${Math.round((v / gTot) * 100)}%`;
   const pItems = [
@@ -397,6 +402,7 @@ export function econSummaryHtml(g, lc) {
     ['gs-subloss', '変圧器の損失', s.subLoss],
     ['gs-waste', '捨てた分', s.waste],
     ...(hasPump ? [['gs-pump', '揚水のくみ上げ', s.pump]] : []),
+    ...(s.batIn > 0.5 ? [['gs-bat', '蓄電池へ', s.batIn]] : []),
     ...(s.surplusKwh > 0.5 ? [['gs-sur', '電解槽', s.surplusKwh]] : []),
     ['gs-oth', 'そのほか', s.other],
   ];
@@ -404,7 +410,8 @@ export function econSummaryHtml(g, lc) {
   const pBar = `<div class="gebar" role="img" aria-label="${pAria}">${pItems.map(([cls, , v]) => `<i class="${cls}" style="width:${pw(v)}"></i>`).join('')}</div>
     <p class="small gekey">${pItems.map(([cls, lb, v]) => `<span><i class="${cls}"></i>${lb} ${kwh(v)}（${pPct(v)}）</span>`).join('')}</p>
     ${s.waste > 0.5 ? '<p class="small">捨てた分：最低出力より下げられない分（燃料は燃やしている）。交流の網では周波数を上げる</p>' : ''}
-    ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}`;
+    ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}
+    ${s.batOut > 0.5 ? `<p class="small">蓄電池から ${kwh(s.batOut)}（発電の量に足している）</p>` : ''}`;
 
   const mMax = Math.max(s.rev + s.surplus, s.expense, 1);
   const mw = (v) => `${Math.max(0, (v / mMax) * 100).toFixed(1)}%`;

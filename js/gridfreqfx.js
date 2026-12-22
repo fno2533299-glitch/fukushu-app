@@ -149,6 +149,11 @@ export function buildWhatIfRec(g, lc) {
     min: Gm.plantMin(p) * p.kw,
     out: l.plants[p.id] || 0,
   }));
+  // 1.56.0 残りが 1 時間分以上ある蓄電池は、調定率 2% で支える（入れている途中なら、その分も戻せる）
+  for (const p of Gm.bessList(acNet, g.t)) if (Gm.bessUsable(p) >= p.kw - 1e-6) {
+    const out = l.plants[p.id] || 0;
+    units.push({ p, kw: p.kw, head: Math.max(0, p.kw - out + (l.batIn?.[p.id] || 0)), min: 0, out });
+  }
   const fo = Gm.freqOutcome(units, dP, load, f0);
   let xEnd = fo.x;
   let afc = false;

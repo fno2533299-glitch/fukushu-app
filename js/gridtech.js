@@ -311,6 +311,7 @@ export const TECHS = [
   // 1.54.0 現代
   { id: 'windGen', era: 7, year: 1991, conf: true, name: '風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'wind' }], opensText: '風力発電所', src: 'ATOMICA 01-05-01-05（竜飛ウィンドパーク 1991）' },
   { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
+  { id: 'bess', era: 7, year: 2015, conf: true, name: '大型の蓄電池', gates: ['bess'], k: 25, days: 12, opens: [{ plant: 'bess' }], opensText: '蓄電池', src: '南早来変電所の蓄電池 15 MW・60 MWh（2015 年 12 月。住友電工の資料）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;

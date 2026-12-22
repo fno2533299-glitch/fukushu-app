@@ -9,6 +9,7 @@ import { A, bindDock, DEV, dockHtml, eraName, G, kw, onGrid, pct, rec, screen, s
 import { focusOn } from './gridfx.js';
 import { closeTownView, drawMap } from './gridmap.js';
 import { drawMenu, goUnit, unitButtons } from './gridsel.js';
+import { bessYearHtml } from './gridbessui.js';
 import { kwh } from './gridpanels.js';
 
 const esc = (s) => (A ? A.esc(s) : String(s ?? ''));
@@ -163,6 +164,7 @@ export function yearResultBodyHtml(y, { prev = null, grid = null, unitBtnFn = un
     </table>` : ''}
     ${genMixHtml(y.genMix)}
     ${y.vreAble > 0 ? `<p class="small muted">太陽光・風力を抑えた量：${(y.curtail || 0) > 1 ? `${(y.curtail / 1e6).toFixed(1)} GWh（出せた分の ${((y.curtail / y.vreAble) * 100).toFixed(1)}%）` : 'なし'}</p>` : ''}
+    ${bessYearHtml(y.bess)}
   </section>`;
 
   // 2.5 1年の需要の形（負荷持続曲線）

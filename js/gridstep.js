@@ -25,6 +25,7 @@ import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
+import { bessHour, bessSum, isInv } from './gridbess.js';
 import { curtailHour, isVre, roofK } from './gridvre.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
@@ -157,7 +158,7 @@ export function step(G, lc) {
     if (p.done || p.readyAt > t) continue;
     p.done = true;
     note(G, `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）が運転を始めた`);
-    if (P(p).ac) raise(G, lc, 'parallelIn', { plant: p.id, what: `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）を、系統に並列投入する。`, cool: 1 });
+    if (P(p).ac && !isInv(p.type)) raise(G, lc, 'parallelIn', { plant: p.id, what: `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）を、系統に並列投入する。`, cool: 1 });
   }
   // 1.12.0 原子力の定期検査：選んだ季節の最初の 84 日間停止（修理費なし）
   for (const p of G.plants) {
@@ -227,7 +228,7 @@ export function step(G, lc) {
   const tS = globalThis.__dc ? performance.now() : 0;
   spsHour(G, lc, t, { trip, ctrlReach: reach }, tripped);
   if (globalThis.__dc) (globalThis.__dc.sps = (globalThis.__dc.sps || 0) + performance.now() - tS), tripped.length && (globalThis.__dc.trips = (globalThis.__dc.trips || 0) + 1);
-  const sol = solve(G, lc, t, { trip, ctrlReach: reach });
+  const sol = solve(G, lc, t, { trip, ctrlReach: reach, count: true });
   let orderNowDry = 0, orderPrevDry = 0;
   if (G.runChg?.order?.status === 'pending') {
     orderNowDry = evalOrderHourFuel(G, lc, t, sol, G.priority, reach);
@@ -277,6 +278,7 @@ export function step(G, lc) {
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
   const gen = { dc: 0, coal: 0, hydro: 0, vre: 0 };
   let vreAbleSum = 0, curtailSum = 0; // 1.54.0
+  let batIn = 0, batOut = 0; // 1.56.0
   const ec = (G.econCur ||= newEconDay());
   const netVStat = new Map();
   const tAc = globalThis.__dc && G.acRules ? performance.now() : 0; // 1.41.1 決まりの重さを測る（測る_本州275.mjs）
@@ -787,6 +789,13 @@ export function step(G, lc) {
       vreAbleSum += r.vreAble;
       curtailHour(G, r, t);
     }
+    // 1.56.0 蓄電池：入れた分・出した分・残り
+    if (r.bat) {
+      const b = bessHour(G, r, t, last);
+      batIn += b.inn;
+      batOut += b.out;
+      for (const [id, v] of r.bat) if (v > 0) (ec.plants[id] ||= { gen: 0, fuel: 0, waste: 0 }).gen += v;
+    }
     loss += r.loss;
     lineLossSum += r.lineLoss ?? r.loss;
     subLossSum += r.subLoss ?? 0;
@@ -1046,7 +1055,9 @@ export function step(G, lc) {
   }
   // 1.10.2 日ごとの電力・収支に積む
   ec.h++;
-  ec.gen += gen.dc + gen.coal + gen.hydro + gen.vre;
+  ec.gen += gen.dc + gen.coal + gen.hydro + gen.vre + batOut;
+  if (batIn > 0) ec.batIn = (ec.batIn || 0) + batIn;
+  if (batOut > 0) ec.batOut = (ec.batOut || 0) + batOut;
   if (vreAbleSum > 0) {
     ec.vre = (ec.vre || 0) + gen.vre;
     ec.vreAble = (ec.vreAble || 0) + vreAbleSum;
@@ -1257,8 +1268,9 @@ export function step(G, lc) {
   if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * ((loss - surLoss) / Math.max(served, 1e-9)));
   const roofSum = last.roof ? Object.values(last.roof).reduce((a, b) => a + b, 0) : 0; // 1.54.1 屋根は太陽光に足す
   const hasVre = (roofK(G, t) > 0 && G.loads.some((l) => l.type === 'home')) || G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
+  const bat = bessSum(G, t); // 1.56.0 11 番目＝蓄電池（正＝放電、負＝充電）、12 番目＝残りの割合
   const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), k === 'pv' ? roofSum : 0) * 10) / 10;
-  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : [])]);
+  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : bat ? [null, null, null] : []), ...(bat ? [Math.round((batOut - batIn) * 10) / 10, Math.round(bat.k * 1000) / 1000] : [])]);
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
   G.t = t + 1;

@@ -22,6 +22,7 @@ import { openPlantFromGrid, T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
 import { info } from './help.js';
+import { bessDetailHtml } from './gridbessui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
 const govDraft = new Map();
@@ -294,8 +295,8 @@ export function nodePanel(g, lc, id) {
     const ps = ecNode.plants?.[p.id];
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
-    if (Gm.isVre(p.type)) { // 1.54.0 調速機・電圧・改造はない
-      return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${vreDetailHtml(g, p, ps)}</div>`;
+    if (Gm.isInv(p.type)) { // 1.54.0 調速機・電圧・改造はない
+      return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${p.type === 'bess' ? bessDetailHtml(g, p) : vreDetailHtml(g, p, ps)}</div>`;
     }
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.nucInspDays(p)}日停止${Mn.realText(Gm.nucInspDays(p) * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`

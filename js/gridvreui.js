@@ -1,5 +1,6 @@
 // 1.54.0 太陽光・風力の画面：建てる画面の 1 日の出力、発電所の詳細、需給パネルの天気、運転パネルの「先に使う」の行、グラフの帯
 import * as Gm from './grid.js';
+import { batBands, batLegend, hBat } from './gridbessui.js';
 import { info } from './help.js';
 
 const kw = (v) => Gm.fmtKw(v);
@@ -12,18 +13,19 @@ export const hasVre = (g) => (g.plants || []).some((p) => Gm.isVre(p.type));
 // ---- グラフの帯：記録 h の 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分 ----
 export const hVre = (h) => (h[7] || 0) + (h[8] || 0);
 const base = (h) => h[3] + h[4] + h[5];
-export const hTop = (h) => base(h) + hVre(h) + (h[9] || 0);
+export const hTop = (h) => base(h) + hVre(h) + Math.max(h[9] || 0, hBat(h)); // 1.56.0 蓄電池の放電も上に積む
 export const vreHatch = (id) => `<defs><pattern id="${id}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--gpv)" opacity=".18"/><rect width="2" height="5" fill="var(--gpv)" opacity=".75"/></pattern></defs>`;
 // area(下, 上)・line(値) は、それぞれのグラフのものを渡す
 export function vreBands(hs, area, line, id, net = true) {
-  if (!hs.some((h) => h[7] != null)) return '';
+  const bat = batBands(hs, area, `${id}b`);
+  if (!hs.some((h) => h[7] != null)) return bat;
   const w = (h) => base(h) + (h[8] || 0), v = (h) => base(h) + hVre(h);
-  return `${vreHatch(id)}<path d="${area(base, w)}" fill="var(--gwind)" opacity=".85"/><path d="${area(w, v)}" fill="var(--gpv)" opacity=".85"/><path d="${area(v, (h) => v(h) + (h[9] || 0))}" fill="url(#${id})"/>${net ? `<path d="${line((h) => Math.max(0, h[1] - hVre(h)))}" fill="none" stroke="var(--gnet)" stroke-width="1.6" stroke-dasharray="5 2"/>` : ''}`;
+  return `${vreHatch(id)}<path d="${area(base, w)}" fill="var(--gwind)" opacity=".85"/><path d="${area(w, v)}" fill="var(--gpv)" opacity=".85"/><path d="${area(v, (h) => v(h) + (h[9] || 0))}" fill="url(#${id})"/>${net ? `<path d="${line((h) => Math.max(0, h[1] - hVre(h)))}" fill="none" stroke="var(--gnet)" stroke-width="1.6" stroke-dasharray="5 2"/>` : ''}${bat}`;
 }
 export const vreLegend = (hs) => {
-  if (!hs.some((h) => h[7] != null)) return '';
+  if (!hs.some((h) => h[7] != null)) return batLegend(hs);
   const on = (i) => hs.some((h) => (h[i] || 0) > 0);
-  return `${on(8) ? '<span><i class="gl-wind"></i>風力</span>' : ''}${on(7) ? '<span><i class="gl-pv"></i>太陽光</span>' : ''}${on(9) ? '<span><i class="gl-cut"></i>抑えた分</span>' : ''}<span><i class="gl-net"></i>残りの需要（太陽光・風力を引いた分）</span>`;
+  return `${on(8) ? '<span><i class="gl-wind"></i>風力</span>' : ''}${on(7) ? '<span><i class="gl-pv"></i>太陽光</span>' : ''}${on(9) ? '<span><i class="gl-cut"></i>抑えた分</span>' : ''}<span><i class="gl-net"></i>残りの需要（太陽光・風力を引いた分）</span>${batLegend(hs)}`;
 };
 
 // ---- 1 日の出力の小さな線（定格に対する割合） ----

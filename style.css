@@ -569,7 +569,7 @@ button.tile:active { border-color: var(--primary); }
 /* ---- 動く系統（1.5.0） ---- */
 :root {
   --gline: #2f6fdf; --gdc: #a8743a; --gcoal: #5a5f68; --ghydro: #2f9bd6;
-  --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8; --gpv: #d79a00; --groof: #ecd07a; --gwind: #5d9c4a; --gnet: #c2378a;
+  --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8; --gpv: #d79a00; --groof: #ecd07a; --gwind: #5d9c4a; --gbat: #86a800; --gnet: #c2378a;
   --glit: #ffe9a3; --gdark: #4a4e57; --gidle: #f1efe9; --gidleplant: #b9bcc2;
   --gsnow: #e7eef6; --gmount: #cfc9bb; --griver: #9cc7e8;
   --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26); --gfnight: rgba(30, 44, 110, .14); --gfmoon: #5b6aa8; --gfsun: #e0a21a;
@@ -577,7 +577,7 @@ button.tile:active { border-color: var(--primary); }
 @media (prefers-color-scheme: dark) {
   :root {
     --gline: #7aa6f5; --gdc: #d2a063; --gcoal: #a9aeb7; --ghydro: #63bdec;
-    --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0; --gpv: #f0bd3a; --groof: #b89a4a; --gwind: #8ac873; --gnet: #f07fc0;
+    --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0; --gpv: #f0bd3a; --groof: #b89a4a; --gwind: #8ac873; --gbat: #c2dc3f; --gnet: #f07fc0;
     --glit: #c9a43c; --gdark: #15171b; --gidle: #33373e; --gidleplant: #5c616a;
     --gsnow: #39414d; --gmount: #4b4a45; --griver: #3f6c8f;
     --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32); --gfnight: rgba(120, 140, 230, .16); --gfmoon: #aab6ec; --gfsun: #f2c14e;
@@ -1019,6 +1019,10 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmap .gasset.k-wheel, .gmap .gasset.k-dam { --gi: var(--ghydro); }
 .gmap .gasset.k-pv { --gi: var(--gpv); }
 .gmap .gasset.k-wind { --gi: var(--gwind); }
+.gmap .gasset.k-bess { --gi: var(--gbat); }
+.gmap .gi-led { fill: var(--muted); stroke: var(--card); stroke-width: .8; }
+.gmap .s-run .gi-led { fill: #ff9d2e; }
+.gmap .s-chg .gi-led { fill: #27c4f5; }
 .gmap .gasset.k-sub { --gi: var(--gline); }
 .gmap .gasset.k-conv { --gi: #2f7a5f; }
 .gmap .gasset.k-fc { --gi: #7c52b8; }
@@ -1444,6 +1448,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gs-subloss { background: var(--idk); }
 .gs-waste, .gs-rep { background: var(--ng); }
 .gs-pump { background: var(--ghydro); }
+.gs-bat { background: var(--gbat); }
 .gs-sur { background: #3fb6a8; } /* 1.53.0 余った電気の契約 */
 .gs-oth { background: var(--muted); opacity: .7; }
 .gs-fuel { background: var(--gcoal); }
@@ -1457,6 +1462,10 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gm-pv { background: var(--gpv); }
 .gm-roof { background: var(--groof); }
 .gm-wind { background: var(--gwind); }
+/* 1.56.0 蓄電池 */
+.legend i.gl-bat, .gmkey i.gk-bat { background: var(--gbat); }
+.legend i.gl-batin { background: repeating-linear-gradient(45deg, var(--gbat) 0 2px, transparent 2px 5px); }
+.gbatbar { height: 9px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 6px 0 4px; } .gbatbar i { display: block; height: 100%; background: var(--gbat); }
 .gmix { margin: 10px 0 6px; padding-top: 4px; border-top: 1px solid var(--line); }
 .gmixprev { margin-top: 6px; color: var(--muted); }
 .ggaterow { margin: 4px 0; }
