@@ -91,12 +91,61 @@ export const HYDRO_VIEW = {
 export const HYDRO_LOSS_RATE = 0.05; // 損失落差＝有効落差の 5%（総落差＝有効落差 ÷ 0.95。ゲームの値）
 export const HYDRO_GEN_EFF = 0.97; // 発電機・電動機の効率（ゲームの値・見せるだけ）
 export const TURBINES = {
-  pelton: { name: 'ペルトン水車', short: 'ペルトン', types: ['ror', 'pond', 'dam'], eff: 0.88, nsMax: (H) => 4300 / (H + 200) + 14, nsMin: 12, impulse: true },
-  francis: { name: 'フランシス水車', short: 'フランシス', types: ['ror', 'pond', 'dam'], eff: 0.91, nsMax: (H) => 23000 / (H + 30) + 40 },
-  diag: { name: '斜流水車', short: '斜流', types: ['ror', 'pond', 'dam'], eff: 0.90, nsMax: (H) => 16000 / (H + 20) + 50 },
-  prop: { name: 'プロペラ水車（カプラン）', short: 'プロペラ', types: ['ror', 'pond', 'dam'], eff: 0.89, nsMax: (H) => 21000 / (H + 60) + 50 },
-  pumpt: { name: 'ポンプ水車（フランシス形）', short: 'ポンプ水車', types: ['pumped'], eff: 0.90, nsMax: (H) => 23000 / (H + 30) + 40 },
+  pelton: { name: 'ペルトン水車', short: 'ペルトン', types: ['ror', 'pond', 'dam'], eff: 0.88, lo: 200, hi: 1800, nsMax: (H) => 4300 / (H + 200) + 14, nsMin: 12, impulse: true, reaction: false },
+  francis: { name: 'フランシス水車', short: 'フランシス', types: ['ror', 'pond', 'dam'], eff: 0.91, lo: 50, hi: 500, nsMax: (H) => 23000 / (H + 30) + 40, reaction: true },
+  diag: { name: '斜流水車', short: '斜流', types: ['ror', 'pond', 'dam'], eff: 0.90, lo: 40, hi: 180, gameRange: true, nsMax: (H) => 16000 / (H + 20) + 50, reaction: true },
+  prop: { name: 'プロペラ水車（カプラン）', short: 'プロペラ', types: ['ror', 'pond', 'dam'], eff: 0.89, lo: 3, hi: 90, nsMax: (H) => 21000 / (H + 60) + 50, reaction: true },
+  pumpt: { name: 'ポンプ水車（フランシス形）', short: 'ポンプ水車', types: ['pumped'], eff: 0.90, lo: null, hi: null, nsMax: (H) => 23000 / (H + 30) + 40, reaction: false },
 };
+// ---- 1.48.0 水車の効き目（合う落差の範囲・効率・出力の係数・キャビテーション） ----
+export function hydroHeadOf(G, p) {
+  if (!p) return 0;
+  if (p.H > 0) return p.H;
+  const node = G && p.site ? nodeOf(G, p.site) : null;
+  return node?.hH > 0 ? node.hH : HYDRO_VIEW[p.type]?.H || 0;
+}
+export function turbOff(turbKey, H) {
+  const T = TURBINES[turbKey];
+  if (!T || !(T.lo > 0) || !(T.hi > 0) || !(H > 0)) return 0;
+  if (H < T.lo) return -Math.log2(T.lo / H);
+  if (H > T.hi) return Math.log2(H / T.hi);
+  return 0;
+}
+export function hydroTurbEtaOf(turbKey, H) {
+  const T = TURBINES[turbKey];
+  if (!T) return 0;
+  return Math.max(0.5, T.eff - 0.1 * Math.abs(turbOff(turbKey, H)));
+}
+export function hydroTurbEta(G, p) {
+  if (p === undefined && G?.type) (p = G), (G = null);
+  if (!p || !HYDRO_VIEW[p.type] || p.type === 'pumped') return TURBINES[p?.turb]?.eff ?? 0;
+  const node = G && p.site ? nodeOf(G, p.site) : null;
+  const H = hydroHeadOf(G, p);
+  const turb = p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, node, H);
+  return hydroTurbEtaOf(turb, H);
+}
+export function hydroTurbK(G, p) {
+  if (p === undefined && G?.type) (p = G), (G = null);
+  if (!p || !HYDRO_VIEW[p.type] || p.type === 'pumped') return 1;
+  const node = G && p.site ? nodeOf(G, p.site) : null;
+  const H = hydroHeadOf(G, p);
+  const turb = p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, node, H);
+  const T = TURBINES[turb];
+  if (!T || !(T.eff > 0)) return 1;
+  return hydroTurbEtaOf(turb, H) / T.eff;
+}
+export function hydroCavK(G, p) {
+  if (p === undefined && G?.type) (p = G), (G = null);
+  if (!p || !HYDRO_VIEW[p.type] || p.type === 'pumped') return 1;
+  const node = G && p.site ? nodeOf(G, p.site) : null;
+  const H = hydroHeadOf(G, p);
+  const turb = p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, node, H);
+  const T = TURBINES[turb];
+  if (!T?.reaction || !(T.hi > 0) || !(H > 0)) return 1;
+  if (H > 2 * T.hi) return 6;
+  if (H > 1.5 * T.hi) return 3;
+  return 1;
+}
 export const turbineChoices = (type) => Object.keys(TURBINES).filter((k) => TURBINES[k].types.includes(type));
 export const turbineAllowed = (type, turb) => !!TURBINES[turb]?.types?.includes(type);
 export function hydroRecTurbine(type, H) {
@@ -159,7 +208,11 @@ export function hydroSpec(G, p, opts = {}) {
   const pUnit = (p.kw || 0) / units;
   const hz = p.hz || opts.hz || G?.hz || 50;
   const rpmInfo = turbineRpm(turb, H, pUnit, hz);
-  const etaT = T.eff;
+  const etaTRated = T.eff;
+  const etaT = type === 'pumped' ? T.eff : hydroTurbEtaOf(turb, H);
+  const turbK = type === 'pumped' ? 1 : etaT / etaTRated;
+  const off = type === 'pumped' ? 0 : turbOff(turb, H);
+  const cavK = type === 'pumped' ? 1 : hydroCavK(G, { ...p, turb, H });
   const etaG = HYDRO_GEN_EFF;
   const eta = etaT * etaG;
   const qOf = (outKw) => (outKw > 0 && H > 0 ? outKw / (9.8 * H * eta) : 0);
@@ -182,7 +235,7 @@ export function hydroSpec(G, p, opts = {}) {
   }
   return {
     type, H, hGross, hLoss, hLabel, hTag, hasFactH, hConf, turb, T, units, pUnit, hz,
-    ...rpmInfo, etaT, etaG, eta, qRated, qOf,
+    ...rpmInfo, etaT, etaTRated, turbK, turbOff: off, cavK, etaG, eta, qRated, qOf,
     histTurb: node?.hTurb || null, histQ: node?.hQ || null, histUnits: node?.hUnits || null,
     histRpm, histRpmText, recTurb: hydroRecTurbine(type, H), pump,
   };
@@ -627,6 +680,7 @@ export const GATES = {
   var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（電力用コンデンサ・分路リアクトル・同期調相機）
   tap: ['transmission-1-U07'], // 1.41.0 タップ（変電所の送り出し電圧）
   vqc: ['power-system-U08'], // 1.43.0 指令所 段 6（VQC：電圧・無効電力制御）
+  turbine: ['generation-U03', 'generation-U04'], // 1.48.0 水車の研究
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -653,7 +707,7 @@ export const PERF = {
   var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（同期調相機の損失・コンデンサとリアクトルの値段）
   vqc: ['power-system-U08'], // 1.43.0 VQC の待ち時間（2時間 → 1時間）
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）' };
+export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

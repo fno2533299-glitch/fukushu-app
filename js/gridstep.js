@@ -3,8 +3,8 @@
 
 import * as J from './gridjapan.js';
 import {
-  AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, YEAR_DAYS, yearOf,
+  AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, hydroTurbK, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -20,7 +20,7 @@ import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
-import { finishPlantMods } from './gridmod.js';
+import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
 
@@ -210,6 +210,7 @@ export function step(G, lc) {
   finishUpgradeLines(G, t, lc);
   finishDualHz(G, t);
   finishPlantMods(G, lc, t); // 1.36.0 火力の改造の完成
+  finishTurbSwaps(G, lc, t); // 1.48.0 水車の取り替え工事の完成
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
   const failsBefore = G.acc.fails || 0, repairBefore = G.acc.repair || 0;
@@ -238,13 +239,27 @@ export function step(G, lc) {
     p.offAt = null;
     p.downUntil = t + p._fail.dur;
     delete p.downWhy;
+    const nm = nodeOf(G, p.site).name;
+    if (p._fail.cav) {
+      const T = TURBINES[p.turb] || TURBINES.francis;
+      const H = hydroHeadOf(G, p);
+      addReport(G, {
+        title: `${nm}の水力でキャビテーション`,
+        what: `${nm}（${T.name}・有効落差 ${Math.round(H * 10) / 10} m）のランナが削れて止まった。修理に ${p._fail.dur} 時間。この落差は${T.name}に合う範囲（${T.lo}〜${T.hi} m）より高く、ランナの出口の圧力が下がりすぎて水が沸き、泡がつぶれて金属を削った（壊食）`,
+        why: '比速度の大きい水車ほど、落差が高いほどキャビテーションが起きやすい。合う水車に取り替えるか、ランナを低く据えて（吸出し高さを小さくして）防ぐ',
+        units: ['generation-U04', 'denken3-denryoku-U01'],
+      });
+      note(G, `${nm}の水力がキャビテーションで止まった`);
+      delete p._fail;
+      continue;
+    }
     // 発電機の故障の事故（予備力が足りたかどうかで問題が変わる）
     const r = tripNet.get(p.id);
     const short = !!r && (r.shed > 0 || r.black);
-    const what = `${nodeOf(G, p.site).name}の${P(p).short}（${fmtKw(p.kw)}）が故障で止まった。${short ? '予備力が足りず、周波数が大きく下がった。' : ''}`;
+    const what = `${nm}の${P(p).short}（${fmtKw(p.kw)}）が故障で止まった。${short ? '予備力が足りず、周波数が大きく下がった。' : ''}`;
     const inc = P(p).ac && raise(G, lc, short ? 'genShort' : 'genTrip', { plant: p.id, dur: p._fail.dur, cost: p._fail.cost, what, cool: 6 });
     if (!inc) addReport(G, { title: `${P(p).short}の故障`, what: `${what}修理に ${p._fail.dur}時間。`, why: '設備の故障', units: P(p).ac ? INCIDENTS.genTrip.units : INCIDENTS.dcDrop.units });
-    note(G, `${nodeOf(G, p.site).name}の${P(p).short}が故障`);
+    note(G, `${nm}の${P(p).short}が故障`);
     delete p._fail;
   }
 
@@ -713,13 +728,13 @@ export function step(G, lc) {
       }
       if (p.type === 'pond') {
         const maxS = p.kw * POND_HOURS;
-        const raw = p.store + p.kw * flowFactor(G, t, p) * (POND_HOURS / 24) - o;
+        const raw = p.store + p.kw * hydroTurbK(G, p) * flowFactor(G, t, p) * (POND_HOURS / 24) - o;
         const sp = Math.max(0, raw - maxS);
         if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
         p.store = Math.max(0, Math.min(maxS, raw));
       } else if (p.type === 'dam') {
         const maxS = p.kw * DAM_HOURS;
-        const raw = p.store + p.kw * flowFactor(G, t, p) * 0.4 - o;
+        const raw = p.store + p.kw * hydroTurbK(G, p) * flowFactor(G, t, p) * 0.4 - o;
         const sp = Math.max(0, raw - maxS);
         if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
         p.store = Math.max(0, Math.min(maxS, raw));
@@ -1194,6 +1209,7 @@ export function step(G, lc) {
   finishUpgradeLines(G, G.t, lc);
   finishDualHz(G, G.t);
   finishPlantMods(G, lc, G.t);
+  finishTurbSwaps(G, lc, G.t);
 }
 // 1.10.2 回線の増設の完成（工事の間は l.n に数えず、終わってから増やす）
 function finishCircuits(G, t) {

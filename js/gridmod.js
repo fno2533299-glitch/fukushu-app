@@ -2,7 +2,9 @@
 // 効率の上限は griddata.js の plantChain（方式・発電機・燃料で変わる）、燃料・最低出力は plantFuel・plantMin
 // 画面は gridplant.js の「改造」の欄。払い方（コイン・円・社債・肩代わり）は建設と同じ（gridsel.js の pay）
 
-import { buildPrice, ERAS, nodeOf, PLANT_VIEW, plantChain, plantCyc, plantEra, plantFuel, plantMin, PLANTS } from './griddata.js';
+import {
+  buildPrice, defaultTurbine, ERAS, HYDRO_VIEW, hydroCavK, hydroHeadOf, hydroTurbEtaOf, hydroUnits, nodeOf, PLANT_VIEW, plantChain, plantCyc, plantEra, plantFuel, plantMin, PLANTS, TURBINES, turbineAllowed, turbOff,
+} from './griddata.js';
 import { addReport, fmtKw, note } from './gridevents.js';
 import { buildHours, eraStatus } from './gridbuild.js';
 import { fuelPrice, plantEff } from './gridnet.js';
@@ -152,3 +154,151 @@ export function finishPlantMods(G, lc, t) {
 
 // 地点の発電所のうち、いま改造できる数（発電所を見るの見出し「改造できる ◯」）
 export const plantModCan = (G, lc, p) => PLANT_MOD_KEYS.filter((k) => plantModState(G, lc, p, k).st === 'can').length;
+
+// ---- 1.48.0 水車の取り替え工事（流れ込み・調整池・貯水池：1 台ずつ取り替え。工事中は残りの台で発電）----
+export const TURB_SWAP_TYPES = ['ror', 'pond', 'dam'];
+export const TURB_ORDER = ['pelton', 'francis', 'diag', 'prop'];
+export const TURB_ERA = { pelton: 2, francis: 2, prop: 5, diag: 6 };
+export const TURB_TECH = { pelton: null, francis: 'turbFrancis', prop: 'turbKaplan', diag: 'turbDiag' };
+export const TURB_SWAP_COST_K = 0.2;
+export const TURB_SWAP_BUILD_K = 0.1;
+
+export const turbSwapping = (p, t) => !!(p?.turbWork && p.turbWork.until > t);
+
+// 水車が開いているか（建設・取り替え共用）。forSwap：取り替えの文言にする
+export function turbOpenState(G, lc, k, forSwap = false) {
+  const T = TURBINES[k];
+  if (!T) return { ok: false, why: '水車が見つからない' };
+  const era = TURB_ERA[k] || 2;
+  if (era > 2 && (G?.era || 1) < era) {
+    return { ok: false, era: true, why: `${ERAS[era - 1].name}から` };
+  }
+  const tid = TURB_TECH[k];
+  if (tid && !techDone(G, tid, lc)) {
+    return { ok: false, tech: tid, why: `研究「${techOf(tid)?.name || T.name}」が済むと${forSwap ? '取り替えられる' : '選べる'}` };
+  }
+  return { ok: true };
+}
+
+// 建設時の初期水車：既定の水車が開いていればそれ、なければ開いている水車のうち落差の外れがいちばん小さいもの（同値は pelton → francis → diag → prop）
+export function defaultOpenTurbine(G, lc, type, node = null, H = null) {
+  if (type === 'pumped') return 'pumpt';
+  const h = H ?? node?.hH ?? HYDRO_VIEW[type]?.H ?? 100;
+  const def = defaultTurbine(type, node, h);
+  if (turbOpenState(G, lc, def).ok) return def;
+  const opens = TURB_ORDER.filter((k) => turbineAllowed(type, k) && turbOpenState(G, lc, k).ok);
+  if (!opens.length) return def;
+  return opens.reduce((best, k) => (Math.abs(turbOff(k, h)) < Math.abs(turbOff(best, h)) - 1e-9 ? k : best), opens[0]);
+}
+
+// 取り替えの状態：{ st: 'now' | 'can' | 'lock' | 'hide', why }
+export function turbSwapState(G, lc, p, k) {
+  if (!p || !TURB_SWAP_TYPES.includes(p.type) || !turbineAllowed(p.type, k)) return { st: 'hide' };
+  const cur = p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, nodeOf(G, p.site));
+  if (k === cur) return { st: 'now' };
+  const open = turbOpenState(G, lc, k, true);
+  if (!open.ok) return { st: 'lock', ...open };
+  if (p.readyAt > G.t) return { st: 'lock', why: MOD_WHY.build };
+  if (turbSwapping(p, G.t)) return { st: 'lock', why: MOD_WHY.work };
+  if (p.convUntil > G.t) return { st: 'lock', why: '周波数をそろえる工事中' };
+  return { st: 'can' };
+}
+
+// 見積もり：費用＝p.cost × 0.2（試作の発電所 p.proto なら ×3）を buildPrice で。工期＝1 台あたり建設の時間の 1 割 × 台数
+export function quoteTurbSwap(G, lc, plantId, k) {
+  const p = (G.plants || []).find((x) => x.id === plantId);
+  if (!p) return { ok: false, why: '発電所がない' };
+  const T = TURBINES[k];
+  if (!T || !TURB_SWAP_TYPES.includes(p.type) || !turbineAllowed(p.type, k)) {
+    return { ok: false, why: 'この発電所では取り替えられない水車' };
+  }
+  const s = turbSwapState(G, lc, p, k);
+  if (s.st === 'now') return { ok: false, now: true, why: 'いまの水車' };
+  if (s.st !== 'can') return { ok: false, ...s };
+  const D = PLANTS[p.type];
+  const node = nodeOf(G, p.site);
+  const cur = p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, node);
+  const units = hydroUnits(p.kw, node);
+  const base = Math.max(50, Math.round((p.cost || 0) * TURB_SWAP_COST_K * (p.proto ? 3 : 1)));
+  const per = Math.max(1, Math.round(buildHours(D.build, lc, D.perf, G) * TURB_SWAP_BUILD_K));
+  const hours = per * units;
+  const pr = buildPrice(base, plantEra(p.type, p.kw), lc, D.perf);
+  return { ok: true, ...pr, base, per, units, hours, plant: p, from: cur, to: k, turb: T };
+}
+
+// 前後の表の材料（川の水 100% として比べる）
+export function turbSwapSnap(G, p, turbKey = null) {
+  const node = nodeOf(G, p.site);
+  const k = turbKey || (p.turb && turbineAllowed(p.type, p.turb) ? p.turb : defaultTurbine(p.type, node));
+  const H = hydroHeadOf(G, p);
+  const etaT = hydroTurbEtaOf(k, H);
+  const etaTRated = TURBINES[k]?.eff || 1;
+  const turbK = etaT / etaTRated;
+  const capMax = (p.kw || 0) * turbK;
+  const dayMwh = (capMax * 24) / 1000;
+  const cavK = hydroCavK(G, { ...p, turb: k, H });
+  return { turb: k, H, etaT, turbK, capMax, dayMwh, cavK };
+}
+
+export function startTurbSwap(G, lc, plantId, k) {
+  const q = quoteTurbSwap(G, lc, plantId, k);
+  if (!q.ok) return q;
+  const p = q.plant;
+  const before = turbSwapSnap(G, p, q.from);
+  p.turbWork = {
+    to: k,
+    from: q.from,
+    n: 0,
+    units: q.units,
+    per: q.per,
+    nextAt: G.t + q.per,
+    until: G.t + q.hours,
+    yen: q.yen,
+    cost: q.cost,
+    before,
+  };
+  if (q.units <= 1) {
+    p.on = false;
+    p.onAt = null;
+    p.offAt = null;
+  }
+  note(G, `${nodeOf(G, p.site).name}の水力で${TURBINES[k].name}への取り替え工事を始めた（${q.units}台・1台ずつ）`);
+  return { ...q, readyAt: p.turbWork.until };
+}
+
+// 工事の進行・完成（毎時）。1 台ずつ進め、全部の台が終わったときに p.turb を替えて報告する
+export function finishTurbSwaps(G, lc, t) {
+  for (const p of G.plants || []) {
+    if (!p.turbWork) continue;
+    const nm = nodeOf(G, p.site)?.name || p.site;
+    while (p.turbWork && p.turbWork.nextAt <= t) {
+      p.turbWork.n++;
+      if (p.turbWork.n < p.turbWork.units) {
+        p.turbWork.nextAt += p.turbWork.per;
+        note(G, `${nm}の水力：${p.turbWork.n} 号機の水車の取り替えが終わった（残り ${p.turbWork.units - p.turbWork.n} 台）`);
+      } else {
+        const w = p.turbWork;
+        delete p.turbWork;
+        const from = w.from || p.turb || defaultTurbine(p.type, nodeOf(G, p.site));
+        p.turb = w.to;
+        const before = w.before || turbSwapSnap(G, p, from);
+        const after = turbSwapSnap(G, p, w.to);
+        p.turbLast = { from, to: w.to, t, units: w.units, yen: w.yen || 0, before, after };
+        const H = after.H;
+        const bad = turbOff(w.to, H) !== 0 && after.turbK < before.turbK - 1e-9;
+        const hTxt = Math.round(H * 10) / 10;
+        const pc = (x) => `${(x * 100).toFixed(1)}%`;
+        const kwFmt = (x) => Math.round(x).toLocaleString('ja-JP');
+        note(G, `${nm}の水力：${TURBINES[w.to].name}への取り替えが終わった（全 ${w.units} 台）`);
+        addReport(G, {
+          title: `水車の取り替え：${TURBINES[w.to].name}`,
+          what: `${nm}の水力（${kwFmt(p.kw)} kW・有効落差 ${hTxt} m）で${TURBINES[from].name} ${w.units} 台を${TURBINES[w.to].name}に取り替えた。水車の効率 ${pc(before.etaT)} → ${pc(after.etaT)}・出せる上限 ${kwFmt(before.capMax)} → ${kwFmt(after.capMax)} kW・キャビテーションの故障 ×${before.cavK} → ×${after.cavK}。くわしくは「発電所を見る」の水車の取り替えの欄。${bad ? 'この落差には合わない水車なので、同じ水で出せる電気が減った。' : ''}`,
+          units: ['generation-U03', 'generation-U04', 'denken3-denryoku-U01'],
+          ok: after.turbK >= before.turbK - 1e-9 && after.cavK <= before.cavK,
+        });
+      }
+    }
+  }
+}
+
+export const turbSwapCan = (G, lc, p) => TURB_ORDER.filter((k) => turbSwapState(G, lc, p, k).st === 'can').length;

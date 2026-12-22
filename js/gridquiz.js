@@ -52,6 +52,15 @@ export async function openPlantFromGrid(plantId) {
       const what = `${Gm.nodeOf(g, q.plant.site).name}の${Gm.PLANTS[q.plant.type].short}の改造（${q.mod.name}）`;
       return pay(q, what, () => Gm.startPlantMod(G(), learningNow(), id, key), null, 'plantMod', mode);
     },
+    // 1.48.0 水車の取り替え：費用の行と払うボタン
+    paySwapHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '取り替え工事を始める')}`,
+    onPayTurbSwap: (id, to, mode) => {
+      const g = G(), lc = learningNow();
+      const q = Gm.quoteTurbSwap(g, lc, id, to);
+      if (!q.ok) return A.toast(q.why);
+      const what = `${Gm.nodeOf(g, q.plant.site).name}の水車の取り替え（${q.turb.name}）`;
+      return pay(q, what, () => Gm.startTurbSwap(G(), learningNow(), id, to), null, 'turbSwap', mode);
+    },
   });
 }
 

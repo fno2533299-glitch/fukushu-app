@@ -1,6 +1,7 @@
 // 1.47.0 発電所を見る（水力・揚水）：山の断面（外観／中を見る）・出力の式・水の量・水車の選び方・部品の説明
 // 見本：試作/水力の発電所を見る_試作_v2.html。入口（gridplant.js）から動的 import('./gridhydro.js') で開く。計算は変えない（見せるだけ）
 import * as Gm from './grid.js';
+import { turbBandSvg, turbCutawayHtml, turbIconSvg } from './gridturbart.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -193,8 +194,13 @@ function powerhouseSvg(vs, sel, { cavern = false } = {}) {
   n += hit('gov', `${R(788, 188, 18, 20, '#e3d5b3', 'rx="2" stroke="#7a6842"')}<g class="${spinCls}" style="transform-origin:797px 198px"><circle cx="797" cy="193" r="2.2" fill="#7a6842"/><circle cx="797" cy="203" r="2.2" fill="#7a6842"/></g>`, [785, 185, 24, 26], sel) + lb(797, 183, '調速機');
   // 電気の線（発電機 → 主変圧器。揚水くみ上げ時は逆流）
   n += `<path class="gp-pipe" stroke="#d9a000" stroke-width="2.6" d="M${cx + 24} 194 H824 V194 H940 V222"/><path class="gp-flow${rev ? ' gp-rev' : ''}" stroke="#fff1a8" stroke-width="1.6" d="M${cx + 24} 194 H940 V222"/>`;
-  // 揚水くみ上げ時の逆回転・受電ラベル
-  if (pumping) {
+  // 1.48.0 水車の取り替え工事中：水車まわりに足場と帯
+  const swapping = !!(vs.p.turbWork && vs.p.turbWork.until > vs.t);
+  if (swapping) {
+    n += `<g class="gp-scaf" pointer-events="none"><path d="M${cx - 24} 212 V254 M${cx + 24} 212 V254 M${cx - 24} 222 H${cx + 24} M${cx - 24} 244 H${cx + 24} M${cx - 24} 222 L${cx + 24} 244 M${cx + 24} 222 L${cx - 24} 244"/></g>`;
+    n += '<rect x="698" y="138" width="108" height="16" rx="4" fill="#d97706"/><text x="752" y="149" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">取り替え工事中</text>';
+  } else if (pumping) {
+    // 揚水くみ上げ時の逆回転・受電ラベル
     n += '<rect x="692" y="138" width="120" height="16" rx="4" fill="#d9741f"/><text x="752" y="149" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">ポンプとして逆回転</text>';
     n += '<rect x="866" y="176" width="118" height="15" rx="4" fill="#d9741f"/><text x="925" y="186.5" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">← 余った電気を受け取る</text>';
   } else if (vs.condActive) {
@@ -390,18 +396,22 @@ function nsSvg(spec) {
   return g;
 }
 
-export function hydroNsTabHtml(vs) {
+export function hydroNsTabHtml(vs, ui = {}) {
   const { spec, type } = vs;
-  const mismatch = type !== 'pumped' && spec.turb !== spec.recTurb;
+  const mismatch = type !== 'pumped' && spec.turbOff !== 0;
   const nozNote = spec.turb === 'pelton' && spec.nozzles > 1 ? `（${spec.nozzles} ノズルなので 1 ノズルあたり ${num(spec.pCalc)} kW）` : '';
   const unitNote = spec.units > 1 ? `（${spec.units} 台なので 1 台あたり ${Gm.fmtKw(spec.pUnit)}）` : '';
   return `${nsSvg(spec)}
     <p class="gp-big"><i>n</i><sub>s</sub> ＝ <i>N</i> √<i>P</i> ÷ <i>H</i><sup>5/4</sup> ＝ ${Math.round(spec.rpm)} × √${num(spec.pCalc)} ÷ ${fmtH(spec.H)}<sup>5/4</sup> ＝ <b>${Math.round(spec.ns)}</b></p>
     <p class="gp-note">同期回転数 <i>N</i> ＝ 120 × ${spec.hz} Hz ÷ ${spec.poles} 極 ＝ <b>${Math.round(spec.rpm)} rpm</b>（比速度の上限 ${Math.round(spec.nsLim)} 以内で最も速い回転数・ゲームの計算）${unitNote}${nozNote}。${spec.histRpm ? `史実の回転数は ${esc(spec.histRpmText)} rpm。` : ''}</p>
+    <p class="gp-note">2018 年の規格では、技術の進歩で上限が少し緩くなった（例：フランシス 33000 ÷ (H ＋ 55) ＋ 30）。</p>
     <p class="gp-note"><b>${esc(spec.T.name)}</b>：${esc(TURB_DESC[spec.turb])}</p>
     ${spec.histTurb ? `<p class="gp-note">この地点の史実の水車：${esc(Gm.TURBINES[spec.histTurb]?.name || spec.histTurb)}。</p>` : ''}
-    ${mismatch ? `<p class="gp-hwarn">この落差ではふつうは ${esc(Gm.TURBINES[spec.recTurb]?.name || '')}（効き目は次の版で入れる）。</p>` : ''}
-    ${spec.warn ? `<p class="gp-hwarn">注意：${esc(spec.warn)}。</p>` : ''}`;
+    ${mismatch ? `<p class="gp-hwarn">この落差ではふつうは ${esc(Gm.TURBINES[spec.recTurb]?.name || '')}（いまの効率 ${pct(spec.etaT)}）。</p>` : ''}
+    ${spec.warn ? `<p class="gp-hwarn">注意：${esc(spec.warn)}。</p>` : ''}
+    ${turbBandSvg(spec, vs.siteName)}
+    <p class="gp-note">*斜流の範囲はゲームの値。赤い帯は反動水車でキャビテーションが起きやすい範囲（上限の 1.5 倍以上）。</p>
+    ${turbCutawayHtml({ turb: ui.cutTurb || spec.turb, plan: !!ui.cutPlan, only: !!ui.cutOnly, part: ui.cutPart || null, isPumped: type === 'pumped', unitButtons: ui.unitButtons || (() => '') })}`;
 }
 
 // ============================ 部品の説明 ============================
@@ -426,7 +436,18 @@ export function hydroPartInfo(vs, k) {
     lower: { t: '下池', d: '揚水発電所の下の池。発電で使った水をためておき、夜に上池へくみ上げ直す。', v: [['水位', `${Math.round((1 - storeRatio) * 100)}%`]], u: [UN.g4] },
     house: { t: type === 'pumped' ? '地下発電所' : '発電所建屋', d: type === 'pumped' ? '揚水はポンプの吸い込み水圧（キャビテーション防止）を稼ぐため、下池より低い岩盤の地下空洞に発電所を掘る。' : '水車と発電機を縦一軸（または横軸）に収めた建物。水車の下から放水路へ水を返す。', u: [UN.g2, UN.g3], go: true },
     valve: { t: '入口弁', d: '水車のすぐ手前で水を止める弁。点検時や緊急停止時に閉じる。急に閉じると水撃作用が起きるのでゆっくり操作する。', u: [UN.g2, UN.g3] },
-    turb: { t: spec.T.name, d: TURB_DESC[spec.turb], v: [['水車効率', pct(spec.etaT)], ['比速度 n_s', String(Math.round(spec.ns))], ['回転数', `${Math.round(spec.rpm)} rpm（${spec.poles} 極）`]], u: [UN.g3, UN.g4] },
+    turb: {
+      t: spec.T.name,
+      d: TURB_DESC[spec.turb],
+      v: [
+        ['合う落差', `${spec.T.lo}〜${spec.T.hi} m${spec.turb === 'diag' ? '（ゲームの値）' : ''}`],
+        ['いまの効率', pct(spec.etaT)],
+        ['キャビテーション', spec.cavK > 1 ? `故障率 ×${spec.cavK}` : '起きにくい'],
+        ['比速度 n_s', String(Math.round(spec.ns))],
+        ['回転数', `${Math.round(spec.rpm)} rpm（${spec.poles} 極）`],
+      ],
+      u: [UN.g3, UN.g4],
+    },
     nozzle: { t: 'ノズルとデフレクタ', d: 'ペルトン水車のノズルはニードル弁で水量を調整する。急停止のときはデフレクタで噴流をそらし、水圧鉄管の水撃作用を防ぐ。', v: [['ノズル数', `${spec.nozzles} 本（ゲームの値）`]], u: [UN.g3] },
     casing: { t: '渦巻ケーシング', d: '水車のまわりにカタツムリ状に巻いた管。案内羽根（ガイドベーン）を通して羽根車の全周から均等に水を流し込む。', u: [UN.g3] },
     draft: { t: '吸出し管（ドラフトチューブ）', d: '反動水車の出口から放水路へつながる広がった管。水車から放水面までの落差も有効に使い、出口の運動エネルギーを圧力に戻す。', u: [UN.g3] },
@@ -467,12 +488,27 @@ export function closeHydroView() {
 }
 const plantsAt = (g, site) => (g.plants || []).filter((x) => x.site === site && Gm.plantViewable(x)).sort((a, b) => b.kw - a.kw);
 
-export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, onSwitchPlant = null } = {}) {
+function turbSwapResultHtml(p) {
+  const r = p?.turbLast;
+  if (!r || !r.before || !r.after) return '';
+  const b = r.before, a = r.after;
+  const fromNm = Gm.TURBINES[r.from]?.short || r.from;
+  const toNm = Gm.TURBINES[r.to]?.short || r.to;
+  return `<div class="gp-modres"><h4>直近の取り替え結果（${esc(fromNm)} → ${esc(toNm)}・全 ${r.units} 台）</h4>
+    <table class="gp-mt"><thead><tr><th>項目</th><th>前</th><th>後</th></tr></thead><tbody>
+      <tr><td>水車の効率</td><td>${pct(b.etaT)}</td><td>${pct(a.etaT)}</td></tr>
+      <tr><td>出せる上限</td><td>${Gm.fmtKw(b.capMax)}</td><td>${Gm.fmtKw(a.capMax)}</td></tr>
+      <tr><td>1日の最大発電量</td><td>${b.dayMwh.toFixed(1)} MWh</td><td>${a.dayMwh.toFixed(1)} MWh</td></tr>
+      <tr><td>キャビテーション故障</td><td>×${b.cavK}</td><td>×${a.cavK}</td></tr>
+    </tbody></table></div>`;
+}
+
+export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, onSwitchPlant = null, paySwapHtml = null, onPayTurbSwap = null } = {}) {
   closeHydroView();
   const g0 = getGrid();
   const p0 = (g0.plants || []).find((x) => x.id === plantId);
   if (!p0 || !Gm.HYDRO_VIEW[p0.type]) return false;
-  const S = { id: plantId, tab: 'eq', view: 'in', sel: null, key: '' };
+  const S = { id: plantId, tab: 'eq', view: 'in', sel: null, key: '', cutTurb: p0.turb || 'francis', cutPlan: false, cutOnly: false, cutPart: null, swPick: null, swapKey: '' };
   const ov = document.createElement('div');
   ov.className = 'goverlay gmach gplant ghydro';
   ov.setAttribute('role', 'dialog');
@@ -488,6 +524,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       <div class="gp-vtog" data-gp="vtog"><button type="button" data-v="out">外観</button><button type="button" data-v="in">中を見る</button></div>
       <div class="gp-scene" data-gp="scene"><svg class="gp-sc" data-gp="svg" viewBox="0 0 1100 300" role="img" aria-label="水力発電所の景色"></svg></div>
       <p class="gp-hint" data-gp="hint"></p>
+      <details class="gp-sec" data-gp="swapsec" hidden><summary>水車の取り替え <small data-gp="swapsum"></small></summary><div data-gp="swap"></div></details>
       <details class="gp-sec" data-gp="runsec"><summary>数字で見る運転 <small>起動・燃料費・水撃作用・調相運転</small></summary><div data-gp="run"></div></details>
       <div class="gm-units" data-gp="units"></div>
     </div>
@@ -515,7 +552,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
         : chip('出力', `${Gm.fmtKw(vs.out)}／${Gm.fmtKw(vs.p.kw)}`),
       `<span class="gp-chip">有効落差 <b>${fmtH(sp.H)} m</b> <small class="gp-htag">${esc(sp.hTag)}</small></span>`,
       chip('水量', `${fmtQ(vs.running || vs.pumping ? vs.qNow : sp.qRated)} m³/s${vs.running || vs.pumping ? '' : '（定格）'}`),
-      chip('水車', `${esc(sp.T.short)}×${sp.units}`),
+      chip('水車', `${esc(sp.T.short)}×${sp.units}${vs.type !== 'pumped' && sp.turbOff !== 0 ? `（落差に合っていない・効率 ${pct(sp.etaT)}）` : ''}`),
       vs.type !== 'pumped' ? chip('川の水', `${Math.round(vs.flowK * 100)}%`) : '',
       vs.storeH > 0 ? chip(vs.type === 'pumped' ? '上池' : vs.type === 'dam' ? '貯水池' : '調整池', `${Math.round(vs.storeRatio * 100)}%`) : '',
       !vs.running && !vs.pumping ? `<span class="gp-chip gp-stopc">${esc(vs.condActive ? '調相運転' : vs.status.label)}</span>` : '',
@@ -524,10 +561,21 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     $('pick').innerHTML = list.length > 1 ? list.map((x, i) => `<button type="button" class="btn small${x.id === S.id ? ' on' : ''}" data-gppick="${x.id}">#${i + 1} ${esc(Gm.PLANTS[x.type].short)} ${Gm.fmtKw(x.kw)}</button>`).join('') : '';
     $('pick').hidden = list.length < 2;
   }
+  let cutIo = null;
   function renderBand() {
     const tabs = [['eq', '出力の式'], ['water', '水の量'], ['ns', '水車の選び方']];
     $('tabs').innerHTML = tabs.map(([k, n]) => `<button type="button" role="tab" data-gptab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${n}</button>`).join('');
-    $('pane').innerHTML = S.tab === 'eq' ? hydroEqTabHtml(vs) : S.tab === 'water' ? hydroWaterTabHtml(vs) : hydroNsTabHtml(vs);
+    $('pane').innerHTML = S.tab === 'eq'
+      ? hydroEqTabHtml(vs)
+      : S.tab === 'water'
+        ? hydroWaterTabHtml(vs)
+        : hydroNsTabHtml(vs, { cutTurb: S.cutTurb, cutPlan: S.cutPlan, cutOnly: S.cutOnly, cutPart: S.cutPart, unitButtons });
+    cutIo?.disconnect();
+    const cutSvg = $('pane').querySelector('.gt-cut');
+    if (cutSvg && typeof IntersectionObserver !== 'undefined') {
+      cutIo = new IntersectionObserver((es) => es.forEach((en) => cutSvg.classList.toggle('gp-paused', !en.isIntersecting)));
+      cutIo.observe(cutSvg);
+    }
     const pb = $('pbanner');
     if (vs.type === 'pumped') {
       pb.hidden = false;
@@ -560,7 +608,60 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     ov.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === S.view));
     $('hint').textContent = `横に動かせます。設備や部品を押すと説明。青＝水・黄＝電気${vs.pumping ? '（いまはくみ上げ中で、水も電気も逆向きに流れている）' : !vs.running ? `（いまは${vs.condActive ? '調相運転' : vs.status.label}なので流れは止まっている）` : ''}。`;
   }
-  const sceneKey = () => `${S.id}|${vs.night}|${vs.pumping}|${vs.condActive}|${vs.spec.turb}|${Math.round(vs.storeRatio * 20)}`;
+  function renderSwap(force = false) {
+    const sec = $('swapsec');
+    if (!sec) return;
+    if (!Gm.TURB_SWAP_TYPES.includes(vs.type)) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    const g = getGrid(), lc = getLc(), p = vs.p;
+    const w = p.turbWork && p.turbWork.until > g.t ? p.turbWork : null;
+    const key = `${p.id}|${p.turb || ''}|${w ? `${w.to}:${w.n}:${w.until}` : ''}|${p.turbLast?.t || 0}|${S.swPick || ''}|${g.era}|${Math.floor((g.yen || 0) / 1000)}|${g.t}`;
+    if (!force && key === S.swapKey) return;
+    S.swapKey = key;
+    $('swapsum').textContent = w ? `工事中 ${w.n}/${w.units} 台` : `いま ${vs.spec.T.short}`;
+    let html = '';
+    if (w) {
+      const toNm = Gm.TURBINES[w.to]?.name || w.to;
+      const left = Math.max(1, w.until - g.t);
+      const badges = Array.from({ length: w.units }, (_, i) => {
+        const cls = i < w.n ? 'done' : i === w.n ? 'work' : 'wait';
+        const lbl = i < w.n ? '済' : i === w.n ? '工事中' : '待機';
+        return `<span class="gp-u ${cls}">#${i + 1} ${lbl}</span>`;
+      }).join('');
+      html += `<div class="gp-swapbox"><div class="gp-swaphead"><b>${esc(toNm)}へ取り替え中</b><small>あと ${left} 時間</small></div><div class="gp-units">${badges}</div><p class="gp-note">${w.units <= 1 ? '1 台なので工事中は発電が止まる。' : `1 台ずつ替えている。残りの ${w.units - 1} 台で発電を続けている。`}</p></div>`;
+    }
+    html += turbSwapResultHtml(p);
+    const btns = Gm.TURB_ORDER.map((tk) => {
+      const st = Gm.turbSwapState(g, lc, p, tk);
+      if (st.st === 'hide') return '';
+      const T = Gm.TURBINES[tk];
+      const isNow = st.st === 'now';
+      const isSel = S.swPick === tk && st.st === 'can';
+      const dis = st.st !== 'can' || !!w;
+      const sub = isNow ? 'いまの水車' : st.st === 'can' ? `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（ゲームの値）' : ''}` : st.why;
+      return `<button type="button" class="gp-tbitem${isNow ? ' now' : ''}${isSel ? ' sel' : ''}" data-swpick="${tk}"${dis ? ' disabled' : ''}>${turbIconSvg(tk)}<b>${T.short}</b><small>${esc(sub)}</small></button>`;
+    }).join('');
+    html += `<div class="gp-tb">${btns}</div>`;
+    if (S.swPick && !w) {
+      const q = Gm.quoteTurbSwap(g, lc, p.id, S.swPick);
+      if (q.ok) {
+        const T = q.turb;
+        html += `<div class="gp-swapbox"><div class="gp-swaphead"><b>${esc(Gm.TURBINES[q.from]?.short || q.from)} → ${esc(T.name)}</b></div>
+          <p class="gp-note">この地点の有効落差：<b>${fmtH(vs.spec.H)} m</b>（${esc(vs.spec.hTag)}）</p>
+          <p class="gp-note">合う落差：<b>${T.lo}〜${T.hi} m</b>${q.to === 'diag' ? '（ゲームの値）' : ''}</p>
+          <p class="gp-note">進め方：${q.units <= 1 ? '1 台なので工事中は発電が止まる。' : `${q.units} 台を 1 台ずつ替え、残りの ${q.units - 1} 台で発電を続ける（1 台あたり ${q.per} 時間）。`}</p>
+          ${paySwapHtml ? paySwapHtml(q) : ''}</div>`;
+      } else {
+        html += `<p class="gp-note warn">${esc(q.why)}</p>`;
+      }
+    }
+    html += '<p class="gp-note">史実の例：京都の蹴上発電所は、明治のペルトン水車から、のちの増設・更新でフランシス水車へ切り替わった。田子倉発電所でも老朽化に合わせた水車ランナの更新が行われている。</p>';
+    $('swap').innerHTML = html;
+  }
+  const sceneKey = () => `${S.id}|${vs.night}|${vs.pumping}|${vs.condActive}|${vs.spec.turb}|${Math.round(vs.storeRatio * 20)}|${!!(vs.p.turbWork && vs.p.turbWork.until > vs.t)}`;
   function renderScene() {
     const { svg, W } = hydroSceneSvg(vs, S.sel);
     const el = $('svg');
@@ -601,6 +702,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     if (!calc()) return closeHydroView();
     renderHead();
     renderBand();
+    renderSwap(true);
     renderRun();
     renderScene();
     markSel();
@@ -610,7 +712,8 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     if (!active || active.ov !== ov || !ov.isConnected) return;
     if (!calc()) return closeHydroView();
     renderHead();
-    renderBand();
+    if (S.tab !== 'ns') renderBand();
+    renderSwap(false);
     renderRun();
     if (sceneKey() !== S.key) {
       renderScene();
@@ -651,6 +754,10 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       }
       S.id = nid;
       S.sel = null;
+      S.cutTurb = np?.turb || 'francis';
+      S.cutPart = null;
+      S.swPick = null;
+      S.swapKey = '';
       $('sheet').classList.remove('on');
       return renderAll(true);
     }
@@ -659,6 +766,32 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       S.tab = tb.dataset.gptab;
       return renderBand();
     }
+    const tct = t.closest('[data-tctab]');
+    if (tct) {
+      S.cutTurb = tct.dataset.tctab;
+      S.cutPart = null;
+      return renderBand();
+    }
+    const tcp = t.closest('[data-tpart]');
+    if (tcp) {
+      const pk2 = tcp.dataset.tpart;
+      S.cutPart = S.cutPart === pk2 ? null : pk2;
+      return renderBand();
+    }
+    const swp = t.closest('[data-swpick]');
+    if (swp) {
+      const k = swp.dataset.swpick;
+      S.swPick = S.swPick === k ? null : k;
+      return renderSwap(true);
+    }
+    const bgo = t.closest('[data-gp="swap"] [data-bgo]');
+    if (bgo && onPayTurbSwap && S.swPick) {
+      return Promise.resolve(onPayTurbSwap(S.id, S.swPick, bgo.dataset.bgo)).then(() => {
+        S.swPick = null;
+        S.swapKey = '';
+        if (active?.ov === ov && ov.isConnected) renderAll(false);
+      });
+    }
     const vb = t.closest('[data-v]');
     if (vb) {
       S.view = vb.dataset.v;
@@ -666,6 +799,16 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     }
     const h = t.closest('.gp-hit');
     if (h) return openPart(h.dataset.k);
+  });
+  ov.addEventListener('change', (e) => {
+    if (e.target.matches('[data-tcplan]')) {
+      S.cutPlan = e.target.checked;
+      return renderBand();
+    }
+    if (e.target.matches('[data-tconly]')) {
+      S.cutOnly = e.target.checked;
+      return renderBand();
+    }
   });
   const onKey = (e) => {
     if (e.key === 'Escape') closeHydroView();
@@ -676,7 +819,8 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     io = new IntersectionObserver((es) => es.forEach((en) => $('svg')?.classList.toggle('gp-paused', !en.isIntersecting)));
     io.observe($('scene'));
   }
-  active = { ov, onClose, onKey, io, timer: setInterval(tick, 3000) };
+  const cleanupIo = { disconnect: () => { io?.disconnect(); cutIo?.disconnect(); } };
+  active = { ov, onClose, onKey, io: cleanupIo, timer: setInterval(tick, 3000) };
   renderAll(true);
   return true;
 }

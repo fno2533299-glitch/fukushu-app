@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import {
-  convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
+  convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
   lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
@@ -38,14 +38,15 @@ export function setInspectSeason(G, plantId, season) {
   p.inspectSeason = s;
   return { ok: true, plant: p, season: s };
 }
-// 1.36.0 火力の改造の工事中（p.modAt まで）も止まっている扱い
-export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t) && !(p.modAt > t);
+// 1.36.0 火力の改造の工事中（p.modAt まで）・1.48.0 1 台の水車の取り替え工事中も止まっている扱い
+export const plantReady = (p, t) => p.readyAt <= t && p.downUntil <= t && !p.idle && !nucInspecting(p, t) && !(p.switchUntil > t) && !(p.modAt > t) && !(p.turbWork && p.turbWork.units <= 1 && p.turbWork.until > t);
 // 1.24.0 運転・一覧共通の発電所状態バッジ（全力／調整運転／最低出力／停止系）
 export function plantStatus(G, lc, p) {
   const t = G.t;
   if (nucInspecting(p, t)) return { cls: 'insp', label: '定期検査', bar: null };
   if (p.readyAt > t) return { cls: 'build', label: '工事中', bar: null };
   if (p.modAt > t) return { cls: 'build', label: '改造中', bar: null }; // 1.36.0
+  if (p.turbWork && p.turbWork.units <= 1 && p.turbWork.until > t) return { cls: 'build', label: '取り替え中', bar: null }; // 1.48.0
   if (p.downUntil > t) return { cls: 'down', label: '故障', bar: null };
   if (p.hold > t) return { cls: 'down', label: '復旧待ち', bar: null };
   if (p.idle) return { cls: 'idle', label: '休止', bar: null };
@@ -143,13 +144,16 @@ function capRaw(G, p, t, forCommit, lc = null) {
     return Math.min(p.kw, (p.store || 0) * eff);
   }
   const f = flowFactor(G, t, p);
-  if (p.type === 'ror') return p.kw * Math.min(1, f);
+  const k = hydroTurbK(G, p);
+  const wk = p.turbWork && p.turbWork.until > t ? Math.max(0, (p.turbWork.units - 1) / p.turbWork.units) : 1;
+  const capMax = p.kw * k * wk;
+  if (p.type === 'ror') return capMax * Math.min(1, f);
   if (p.type === 'dam') {
-    const inflow = p.kw * f * 0.4;
-    return Math.min(p.kw, (forCommit ? p.store / 10 : p.store) + inflow);
+    const inflow = p.kw * k * f * 0.4;
+    return Math.min(capMax, (forCommit ? p.store / 10 : p.store) + inflow);
   }
-  const inflow = p.kw * f * (POND_HOURS / 24);
-  return Math.min(p.kw, (forCommit ? p.store / 2 : p.store) + inflow);
+  const inflow = p.kw * k * f * (POND_HOURS / 24);
+  return Math.min(capMax, (forCommit ? p.store / 2 : p.store) + inflow);
 }
 export const evOn = (G, key, t = G.t) => G.events.find((e) => e.key === key && e.until > t) || null;
 export function fuelObj(G, fuel = 'coal') {
@@ -1970,6 +1974,7 @@ function compOf(G, id, dc) {
 // 発電所1つの今の状態の理由（r：その発電所の網の結果）
 function plantWhy(G, p, r, t) {
   if (p.readyAt > t) return { k: 'build', h: p.readyAt - t };
+  if (p.turbWork && p.turbWork.units <= 1 && p.turbWork.until > t) return { k: 'turbWork', h: p.turbWork.until - t };
   if (p.downUntil > t) return { k: 'down', h: p.downUntil - t };
   if (p.idle) return { k: 'idle' };
   if (p.switchUntil > t) return { k: 'switching', h: p.switchUntil - t };
@@ -2161,6 +2166,7 @@ export function plantWhyText(G, p, w) {
   const to = towns.length ? `${towns.slice(0, 3).join('・')}${towns.length > 3 ? ` ほか${towns.length - 3}か所` : ''}に送っている` : '';
   switch (w.k) {
     case 'build': return `工事中（あと${hh(w.h)}）`;
+    case 'turbWork': return `水車の取り替え中（あと${hh(w.h)}）`;
     case 'down': return `事故・故障で止まっている（修理 あと${hh(w.h)}）`;
     case 'idle': return '休止している';
     case 'switching': return `両サイクルの切り替え中（出力 0・あと${hh(w.h)}）`;

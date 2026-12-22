@@ -5,7 +5,7 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName, hydroCavK,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
@@ -940,7 +940,7 @@ export function fmtKw(kw) {
 export function plantFailRate(G, p, t, lc, maint = G.maint) {
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
-  return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p);
+  return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p) * hydroCavK(G, p);
 }
 export function subFailRate(G, s, t, lc, util = 0, maint = G.maint) {
   const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
@@ -995,12 +995,18 @@ export function failures(G, lc, prev) {
     if (!p.on || p.downUntil > t) continue;
     if (rnd(G) >= plantFailRate(G, p, t, lc) / 24) continue;
     if (shielded()) continue;
-    const dur = Math.round((24 + 48 * rnd(G)) * prot * ctrlDurK(G, 'plant', p)); // 1.15.0 指令所の段 1：つながった設備は −20%
-    const cost = repairCost(p);
+    const cavK = hydroCavK(G, p);
+    const cav = cavK > 1 && rnd(G) < (cavK - 1) / cavK;
+    let dur = Math.round((24 + 48 * rnd(G)) * prot * ctrlDurK(G, 'plant', p)); // 1.15.0 指令所の段 1：つながった設備は −20%
+    let cost = repairCost(p);
+    if (cav) {
+      dur = Math.round(dur * 1.5);
+      cost = cost * 1.5;
+    }
     recordRepair(G, cost);
     G.acc.fails++;
     trip.add(p.id);
-    p._fail = { dur, cost };
+    p._fail = { dur, cost, ...(cav ? { cav: true } : {}) };
   }
   for (const l of G.lines) {
     if (l.cDown?.length) l.cDown = l.cDown.filter((x) => (x?.until ?? x) > t);

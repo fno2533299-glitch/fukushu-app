@@ -22,6 +22,7 @@ import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOp
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { maybeAskDriveOnFactory } from './griddrive.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
+import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -209,8 +210,14 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null }) {
   const bp = D.blueprint || size[2]?.blueprint;
   if (bp && !lc.blueprint[bp]) return { ok: false, why: `設計図「${BLUEPRINTS[bp].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: bp };
   const node = nodeOf(G, site);
-  if (isHydroType(type) && turb != null && turb !== '' && !turbineAllowed(type, turb)) return { ok: false, why: 'この種類で使えない水車' };
-  const resolvedTurb = isHydroType(type) ? (turb || defaultTurbine(type, node)) : null;
+  if (isHydroType(type) && turb != null && turb !== '') {
+    if (!turbineAllowed(type, turb)) return { ok: false, why: 'この種類で使えない水車' };
+    if (type !== 'pumped') {
+      const ts = turbOpenState(G, lc, turb, false);
+      if (!ts.ok) return { ok: false, ...ts };
+    }
+  }
+  const resolvedTurb = isHydroType(type) ? (turb || defaultOpenTurbine(G, lc, type, node)) : null;
   if (node.hydro && !node.town) {
     const used = G.plants.filter((p) => p.site === site).reduce((a, p) => a + p.kw, 0);
     if (used + kw > node.hydro) return { ok: false, why: `この川で使える水は ${fmtKw(node.hydro)} まで（いま ${fmtKw(used)}）` };

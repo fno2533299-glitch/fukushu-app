@@ -15,6 +15,7 @@ import { afterMove, at, bboxOf, drawMap, fitView, hazIcon, linePath, openTownVie
 import { bindOutlook, capDialog, hvdcPanel, hzDialog, linePanel, nodePanel, removeDialog } from './griddetail.js';
 import { incidentScreen, openPlantFromGrid, T, tutEv } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
+import { turbIconSvg } from './gridturbart.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
 // ---- 1.5.2 地点のメニュー（SAO 風）：地点の横に丸いボタンを縦に並べ、「建設」「線を引く」「撤去」はさらに横へ枝分かれ ----
@@ -719,7 +720,7 @@ export function pick(id) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     const fit = sizes.find((z) => Gm.quotePlant(g, lc, { type: U.B.type, kw: z[0], site: id }).ok) || sizes[0];
     if (!U.B.size || !sizes.some((z) => z[0] === U.B.size)) U.B.size = fit[0];
-    if (Gm.isHydroType(U.B.type)) U.B.turb = Gm.defaultTurbine(U.B.type, Gm.nodeOf(g, id));
+    if (Gm.isHydroType(U.B.type)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, id));
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
     if (!U.B.from) U.B.from = id;
     else U.B.to = id;
@@ -850,7 +851,7 @@ export function renderBuildCardInto(sb) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     U.B.gov ||= { mode: 'free', droop: 0.05 };
     const isHydro = Gm.isHydroType(U.B.type);
-    if (isHydro && !Gm.turbineAllowed(U.B.type, U.B.turb)) U.B.turb = Gm.defaultTurbine(U.B.type, Gm.nodeOf(g, U.B.site));
+    if (isHydro && (!Gm.turbineAllowed(U.B.type, U.B.turb) || !Gm.turbOpenState(g, lc, U.B.turb).ok)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, U.B.site));
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb });
     const eff = D.coal
       ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
@@ -867,12 +868,27 @@ export function renderBuildCardInto(sb) {
     let turbCtrl = '';
     if (isHydro) {
       const sp = Gm.hydroSpec(g, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: q.freq || U.B.hz || g.hz || 50, turb: U.B.turb });
-      const picker = U.B.type === 'pumped'
-        ? '<p class="small">水車：<b>ポンプ水車（フランシス形）</b></p>'
-        : `<p class="small">水車</p><div class="gseg gsizes">${Gm.turbineChoices(U.B.type).map((tk) => `<button class="btn small ${tk === U.B.turb ? 'on' : ''}" data-bturb="${tk}">${Gm.TURBINES[tk].short}</button>`).join('')}</div>`;
+      let picker = '';
+      if (U.B.type === 'pumped') {
+        picker = '<p class="small">水車：<b>ポンプ水車（フランシス形）</b></p>';
+      } else {
+        const choices = Gm.turbineChoices(U.B.type);
+        const fits = choices.filter((tk) => Gm.turbOff(tk, sp.H) === 0);
+        const fitLine = fits.length
+          ? `この地点の有効落差 ${sp.H} m（${sp.hTag}）。合う水車：${fits.map((tk) => Gm.TURBINES[tk].short).join('・')}`
+          : `この地点の有効落差 ${sp.H} m（${sp.hTag}）。合う水車なし（いちばん近いのは ${Gm.TURBINES[sp.recTurb]?.short || ''}）`;
+        const btns = choices.map((tk) => {
+          const T = Gm.TURBINES[tk];
+          const st = Gm.turbOpenState(g, lc, tk);
+          const on = tk === U.B.turb && st.ok;
+          const rng = `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（ゲームの値）' : ''}`;
+          return `<button type="button" class="gturbbtn${on ? ' on' : ''}" data-bturb="${tk}"${st.ok ? '' : ' disabled'}>${turbIconSvg(tk)}<b>${T.short}</b><small>${rng}</small>${st.ok ? '' : `<small class="gt-why">${A.esc(st.why)}</small>`}</button>`;
+        }).join('');
+        picker = `<p class="small">${A.esc(fitLine)}</p><div class="gturbgrid">${btns}</div>`;
+      }
       const rpmLine = `${sp.hLabel} ${sp.H} m（${sp.hTag}）・1 台 ${kw(sp.pUnit)}（${sp.units}台） → 回転数 <b>${Math.round(sp.rpm)} rpm</b>（${sp.poles} 極）・比速度 <b>${sp.ns.toFixed(1)}</b>（この水車の上限 ${sp.nsLim.toFixed(1)}）${sp.histRpmText ? `・史実では ${A.esc(sp.histRpmText)} rpm` : ''}`;
       const basisLine = sp.histTurb ? `史実では ${Gm.TURBINES[sp.histTurb]?.name || sp.histTurb}` : '落差からの目安（史実の記録なし）';
-      const nextNote = U.B.type !== 'pumped' ? '<p class="small">合わない水車の効き目（効率が下がる・キャビテーション）は次の版。いまは選んだ水車の絵と数字だけが変わる</p>' : '';
+      const nextNote = U.B.type !== 'pumped' ? '<p class="small">落差に合わない水車は効率が下がる。高すぎる落差ではキャビテーションで故障しやすい</p>' : '';
       turbCtrl = `<div class="gturbpick">${picker}<p class="small">${rpmLine}</p>${sp.warn ? `<p class="small warn">${A.esc(sp.warn)}</p>` : ''}<p class="small">${A.esc(basisLine)}</p>${nextNote}</div>`;
     }
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
@@ -1145,6 +1161,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'link') act('buildLink', r.link), mark(r.link.a, 'work');
   else if (kind === 'dualHz') act('dualHz', r), mark(r.plant.site, 'work');
   else if (kind === 'plantMod') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。工事中は止まる）`), mark(r.plant.site, 'work'); // 1.36.0
+  else if (kind === 'turbSwap') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。${r.units <= 1 ? '工事中は止まる' : `1 台ずつ替え、残りの ${r.units - 1} 台で発電を続ける`}）`), mark(r.plant.site, 'work'); // 1.48.0
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');
   else if (kind === 'cap') act('cap', r.load);
   else if (kind === 'opt') act('lineOpt', r), mark(r.line.id, 'work');
