@@ -4,8 +4,9 @@ import * as L from './logic.js';
 import * as GU from './gridui.js';
 import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
-import { openGuide } from './help.js';
+import { openGuide, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
+import * as R from './roads.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -26,6 +27,7 @@ const S = {
   gridMode: 'history', // 1.8.0：いま遊んでいるモード（'history' 史実／'free' 自由）
   view: null, // いま出している画面（'grid'＝系統。時間が進んだら描き直すため）
   sumRead: {}, // 1.9.0：単元のまとめを開いた記録（kv summaryRead。{ unitId: { at, revision, via, count } }）
+  roadSince: null, // 1.50.0：道のコインを数え始めた時刻（kv roadSince）
   quota: null, // 1.22.0：毎日の宝箱（kv quota。{ start, chests }）
   pendingGridAch: [], // 1.30.0：系統の画面で達成した実績（次の結果画面に出す）
   updateBand: null, // 1.10.5：新しい版を初めて開いたとき、ホームに出す帯の版（× か押すと null）
@@ -272,7 +274,7 @@ function ctx(extra = {}) {
 // ---- 通貨・レベル・称号・カード（1.4.0） ----
 
 const num = (n) => Number(n).toLocaleString('ja-JP');
-const achOpts = () => ({ gridRecord: S.gridRec, quota: S.quota, cards: S.cards, collection: S.collection, gachaLog: S.gacha });
+const achOpts = () => ({ gridRecord: S.gridRec, quota: S.quota, cards: S.cards, collection: S.collection, gachaLog: S.gacha, roadSince: S.roadSince });
 const walletNow = () => L.wallet(S.logs, S.data, S.gacha, L.coinEvents(S.logs, S.data, achOpts()));
 const RARITY_STARS = { 1: '★', 2: '★★', 3: '★★★' };
 
@@ -294,7 +296,7 @@ async function syncCollection() {
     col.awakened[id] = today();
     got.awakened.push(card);
   }
-  const dates = L.titleDates(S.cards.titles, { logs: S.logs, data: S.data, gachaLog: S.gacha, cards: S.cards, gridRecord: S.gridRec, quota: S.quota, collection: col });
+  const dates = L.titleDates(S.cards.titles, { logs: S.logs, data: S.data, gachaLog: S.gacha, cards: S.cards, gridRecord: S.gridRec, quota: S.quota, collection: col, roadSince: S.roadSince });
   for (const [id, d] of dates) {
     if (col.titles[id]) continue;
     col.titles[id] = d;
@@ -866,15 +868,45 @@ function smoothPath(pts) {
 }
 
 // 全体マップ：島（分野）・町（科目）。問題データのある科目が登録済み、それ以外は点線の町（候補科目）
-function mapSvg(map, stats) {
+// 1.50.0：sel＝選んでいる町（その町の道だけを強調する）。道と資格の島は roads.js
+const roadFoundText = (r, html = true) => {
+  const names = `${R.townName(S.data, r.a)} ― ${R.townName(S.data, r.b)}`;
+  return `道が見つかった：${html ? esc(names) : names}`;
+};
+const roadIsNew = (r) => L.daysBetween(L.localDate(new Date(r.foundAt)), today()) < 7;
+function townsOf(map) {
+  const m = new Map(map.places.map((p) => [p.subjectId, { key: p.subjectId, name: p.name, x: p.x, y: p.y }]));
+  for (const t of R.EXAM_TOWNS) m.set(t.key, { ...t, exam: true });
+  return m;
+}
+function roadsSvg(towns, found, sel) {
+  const list = [...found.values()].filter((r) => towns.has(r.a) && towns.has(r.b)).sort((x, y) => roadIsNew(x) - roadIsNew(y));
+  return list
+    .map((r) => {
+      const a = towns.get(r.a), b = towns.get(r.b);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      const k = Math.min(26, len * 0.12) * (dx > 0 ? 1 : -1);
+      const fresh = roadIsNew(r);
+      const op = sel ? (r.a === sel || r.b === sel ? 1 : 0.08) : fresh ? 1 : 0.62;
+      const w = r.found >= 8 ? 4.2 : r.found >= 3 ? 2.8 : 1.6;
+      return `<path d="M${a.x},${a.y} Q${((a.x + b.x) / 2 - (dy / len) * k).toFixed(1)},${((a.y + b.y) / 2 + (dx / len) * k).toFixed(1)} ${b.x},${b.y}" fill="none" stroke="var(--${fresh ? 'road-new' : 'road'})" stroke-width="${w}" stroke-linecap="round" opacity="${op}"/>`;
+    })
+    .join('');
+}
+function mapSvg(map, stats, found = new Map(), sel = null) {
   const label = (name) => (name.length <= 6 ? [name] : [name.slice(0, Math.ceil(name.length / 2)), name.slice(Math.ceil(name.length / 2))]);
   let g = '';
-  for (const r of map.regions) {
-    const open = map.places.some((p) => p.region === r.id && stats.has(p.subjectId));
+  const towns = townsOf(map);
+  const regions = [...map.regions, R.EXAM_REGION];
+  const linked = new Set([sel, ...[...found.values()].filter((r) => r.a === sel || r.b === sel).flatMap((r) => [r.a, r.b])]);
+  const dim = (key) => (sel && !linked.has(key) ? 0.4 : 1);
+  for (const r of regions) {
+    const open = r === R.EXAM_REGION ? R.EXAM_TOWNS.some((t) => stats.has(t.key)) : map.places.some((p) => p.region === r.id && stats.has(p.subjectId));
     g += `<path d="${smoothPath(roughen(r.pts))}" fill="var(--land)" stroke="var(--coast)" stroke-width="1.2" ${open ? '' : 'stroke-dasharray="3 4" opacity="0.55"'}/>`;
   }
-  for (const r of map.regions) {
-    g += `<text x="${r.lx}" y="${r.ly}" text-anchor="middle" font-size="10" font-weight="600" letter-spacing="3" fill="var(--muted)">${esc(r.name)}</text>`;
+  g += roadsSvg(towns, found, sel);
+  for (const r of regions) {
+    g += `<text x="${r.lx}" y="${r.ly}" text-anchor="middle" font-size="10" font-weight="600" letter-spacing="3" fill="var(--muted)" paint-order="stroke" stroke="var(--land)" stroke-width="3" stroke-linejoin="round">${esc(r.name)}</text>`;
   }
   for (const p of map.places) {
     const st = stats.get(p.subjectId);
@@ -882,18 +914,45 @@ function mapSvg(map, stats) {
     const text = `<text y="${p.y + 25}" text-anchor="middle" font-size="8.5" font-weight="${st ? 600 : 400}" fill="var(--${st ? 'text' : 'muted'})" paint-order="stroke" stroke="var(--land)" stroke-width="4" stroke-linejoin="round">${name}</text>`;
     if (st) {
       const C = 2 * Math.PI * 13, r = st.g.total ? st.g.mastered / st.g.total : 0;
-      g += `<g class="node" data-subj="${esc(p.subjectId)}">
+      g += `<g class="node" data-town="${esc(p.subjectId)}" opacity="${dim(p.subjectId)}">
         <circle cx="${p.x}" cy="${p.y}" r="20" fill="transparent"/>
         <circle cx="${p.x}" cy="${p.y}" r="13" fill="var(--card)" stroke="var(--line)" stroke-width="2.5"/>
         <circle cx="${p.x}" cy="${p.y}" r="13" fill="none" stroke="var(--m4)" stroke-width="2.5" stroke-dasharray="${C * r} ${C}" transform="rotate(-90 ${p.x} ${p.y})" stroke-linecap="round"/>
         <circle cx="${p.x}" cy="${p.y}" r="9" fill="${SHADE_FILL[L.shadeLevel(st.g)]}"/>${text}${st.ready ? `<text class="spark" x="${p.x - 15}" y="${p.y - 9}" font-size="12" text-anchor="middle">✦</text>` : ''}</g>`;
     } else {
-      g += `<g class="node" data-cand="${esc(p.name)}" opacity="0.6">
+      g += `<g class="node" data-cand="${esc(p.name)}" opacity="${0.6 * dim(p.subjectId)}">
         <circle cx="${p.x}" cy="${p.y}" r="18" fill="transparent"/>
         <circle cx="${p.x}" cy="${p.y}" r="10" fill="var(--land)" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="2.5 3"/>${text}</g>`;
     }
   }
-  return `<svg class="kmap" viewBox="0 0 360 610" role="img" aria-label="知識マップ">${g}</svg>`;
+  for (const t of R.EXAM_TOWNS) {
+    const st = stats.get(t.key);
+    const text = `<text x="${t.x}" y="${t.y + 25}" text-anchor="middle" font-size="8.5" font-weight="${st ? 600 : 400}" fill="var(--${st ? 'text' : 'muted'})" paint-order="stroke" stroke="var(--land)" stroke-width="4" stroke-linejoin="round">${esc(t.name)}</text>`;
+    const sq = (attr) => `<rect x="${t.x - 11}" y="${t.y - 11}" width="22" height="22" rx="5" ${attr}/>`;
+    g += st
+      ? `<g class="node" data-town="${t.key}" opacity="${dim(t.key)}"><circle cx="${t.x}" cy="${t.y}" r="21" fill="transparent"/>${sq(`fill="${SHADE_FILL[L.shadeLevel(st.g)]}" stroke="var(--m4)" stroke-width="2"`)}${text}</g>`
+      : `<g class="node" data-cand="${esc(t.name)}" data-exam opacity="${0.6 * dim(t.key)}"><circle cx="${t.x}" cy="${t.y}" r="21" fill="transparent"/>${sq('fill="var(--land)" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="2.5 3"')}${text}</g>`;
+  }
+  return `<svg class="kmap" viewBox="0 0 360 726" role="img" aria-label="知識マップ">${g}</svg>`;
+}
+
+// 地図のすぐ下のカード：選んだ町の道の一覧。選んでいなければ最近見つけた道
+function roadCardHtml(found, sel) {
+  const count = (n) => `<span class="small">つながった問題 ${n}</span>`;
+  if (sel) {
+    const mine = [...found.values()].filter((r) => r.a === sel || r.b === sel).sort((x, y) => y.found - x.found);
+    const rest = [...R.roadsOf(S.data)].filter(([k, r]) => (r.a === sel || r.b === sel) && r.total > 0 && !found.has(k)).length;
+    const exam = sel.startsWith('x:');
+    const go = exam ? (L.examScores(S.data, S.logs).length ? '試験の記録を見る' : '') : 'この科目を見る';
+    return `<p class="spread"><b>${esc(R.townName(S.data, sel))}の道</b><span class="small">もう一度押すと全体</span></p>
+      ${mine.length ? `<ul class="roads">${mine.map((r) => `<li><span>${esc(R.townName(S.data, r.a === sel ? r.b : r.a))}</span>${count(r.found)}</li>`).join('')}</ul>` : '<p class="small">見つけた道はまだありません</p>'}
+      ${rest ? `<p class="small">まだ見つけていない道 ${rest} 本</p>` : ''}
+      ${go ? `<button class="btn wide" data-towngo>${go}</button>` : ''}`;
+  }
+  if (!found.size) return '<p class="small">ほかの科目とつながる問題に正解すると、町と町の間に道ができます</p>';
+  const recent = [...found.values()].filter(roadIsNew).sort((x, y) => y.foundAt.localeCompare(x.foundAt)).slice(0, 5);
+  return `<p class="spread"><b>最近見つけた道</b><span class="small">町を押すと、その町の道だけ</span></p>
+    ${recent.length ? `<ul class="roads">${recent.map((r) => `<li><span>${esc(R.townName(S.data, r.a))} ― ${esc(R.townName(S.data, r.b))}</span>${count(r.found)}</li>`).join('')}</ul>` : '<p class="small">この 7 日に見つけた道はありません</p>'}`;
 }
 
 function mapTab() {
@@ -906,23 +965,52 @@ function mapTab() {
     const ready = s.units.reduce((a, u) => a + (readyUnits.get(u.unitId) || 0), 0);
     if (qs.length) stats.set(s.subjectId, { name: s.name, g: L.groupProgress(qs, prog), ready });
   }
+  const listed = [...stats];
+  for (const t of R.EXAM_TOWNS) {
+    const qs = active.filter((q) => R.townKey(q.subjectId) === t.key);
+    if (qs.length) stats.set(t.key, { name: t.name, g: L.groupProgress(qs, prog) });
+  }
   const all = L.groupProgress(active, prog);
   const map = S.data.map;
+  const found = R.foundRoads(S.data, S.logs);
+  const roadM = R.roadCount(S.data, found);
+  let sel = null;
   return {
     html: `<section class="card map">
-      <p class="spread small maphead"><span>定着 ${all.mastered} ・ 学習中 ${all.learning} ／ ${all.total}問</span></p>
-      ${map ? mapSvg(map, stats) : '<p class="note">問題データを読み込み直すと、地図が表示されます</p>'}
-      ${map ? `<p class="legend"><span>点線の町＝まだ問題がない科目</span><span>薄い島＝まだ科目がない分野</span>${readyUnits.size ? '<span><b class="spark">✦</b> 今日解くと定着しそうな問題がある</span>' : ''}</p>` : ''}
+      <p class="spread small maphead"><span>定着 ${all.mastered} ・ 学習中 ${all.learning} ／ ${all.total}問</span>${map && roadM ? `<span>見つけた道 ${found.size} ／ ${roadM}${info('road')}</span>` : ''}</p>
+      ${map ? `<div data-kmap>${mapSvg(map, stats, found)}</div>` : '<p class="note">問題データを読み込み直すと、地図が表示されます</p>'}
+      ${map ? `<p class="legend"><span>点線の町＝まだ問題がない科目</span><span>薄い島＝まだ科目がない分野</span>${[...found.values()].some(roadIsNew) ? '<span><i class="rnew"></i>7 日以内に見つけた道</span>' : ''}${readyUnits.size ? '<span><b class="spark">✦</b> 今日解くと定着しそうな問題がある</span>' : ''}</p>` : ''}
     </section>
+    ${map && roadM ? `<section class="card roadcard" data-roadcard>${roadCardHtml(found, null)}</section>` : ''}
     <section class="card">
       <h2>科目ごと</h2>
-      ${[...stats]
+      ${listed
         .map(([sid, st]) => `<button class="subjrow" data-subj="${esc(sid)}"><span class="spread"><b>${esc(st.name)}${st.ready ? ' <span class="spark">✦</span>' : ''}</b><span class="small">定着 ${st.g.mastered} ・ 学習中 ${st.g.learning} ／ ${st.g.total}問 ›</span></span>${barHtml(st.g)}</button>`)
         .join('')}
     </section>`,
     bind: () => {
       on('[data-subj]', 'click', (e) => subjectMapScreen(e.currentTarget.dataset.subj));
-      on('[data-cand]', 'click', (e) => toast(`${e.currentTarget.dataset.cand}は、まだ問題がない科目です`));
+      const box = app.querySelector('[data-kmap]');
+      const card = app.querySelector('[data-roadcard]');
+      if (!box) return;
+      const pick = (key) => {
+        sel = key;
+        box.innerHTML = mapSvg(map, stats, found, sel);
+        if (card) card.innerHTML = roadCardHtml(found, sel);
+      };
+      // 町：選ぶ・もう一度押すと戻る。海や島を押しても戻る
+      box.addEventListener('click', (e) => {
+        const cand = e.target.closest('[data-cand]');
+        if (cand) return toast(`${cand.dataset.cand}は、まだ問題がない${'exam' in cand.dataset ? '試験' : '科目'}です`);
+        const key = e.target.closest('[data-town]')?.dataset.town || null;
+        if (key && !card) return key.startsWith('x:') ? recordScreen('exam') : subjectMapScreen(key);
+        if (key || sel) pick(key === sel ? null : key);
+      });
+      card?.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-towngo]')) return;
+        if (sel.startsWith('x:')) recordScreen('exam');
+        else subjectMapScreen(sel);
+      });
     },
   };
 }
@@ -1248,7 +1336,7 @@ function cardTab() {
   return {
     html: `<section class="card wallet">
         <p class="spread"><span>コイン <b>${num(w.balance)}</b></span><span>ガチャ券 <b>${w.tickets}</b>枚</span></p>
-        <p class="small">Lv ${w.level} ・ 次のレベルまで ${num(w.toNext)}（正解 100・定着 1,000・外部試験の初正解 配点×100・実績）</p>
+        <p class="small">Lv ${w.level} ・ 次のレベルまで ${num(w.toNext)}（正解 100・定着 1,000・外部試験の初正解 配点×100・実績・新しい道 1,000）</p>
         ${gacha}
       </section>
       <p class="note center">所持 ${owned.size}枚</p>
@@ -1705,8 +1793,10 @@ async function answer(choiceId) {
   // 解説画面に出す単元のタイル：この回答の前と後の定着の状況
   const inU = L.activeQuestions(S.data).filter((x) => x.unitId === q.unitId);
   const tileBefore = L.groupProgress(inU, L.questionProgress(S.logs));
+  const logsBefore = S.logs.slice();
   S.logs.push(log);
   S.states[q.questionId] = state;
+  ss.current.newRoads = result === '正解' ? R.newRoads(S.data, logsBefore, S.logs) : [];
   ss.results.push({ q, result, assist: cur.assist || null, peek: peeked });
   ss.current.choiceId = choiceId;
   ss.current.result = result;
@@ -1756,6 +1846,7 @@ function answerScreen() {
     ${motorExplainBtnHtml(q)}
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
     <details class="stem-again"><summary>問題文${q.figure ? 'と図' : ''}を見る</summary>${figureHtml(q)}<div class="stem">${rich(q.stem, { order })}</div></details>
+    ${(cur.newRoads || []).map((r) => `<p class="roadline">${roadFoundText(r)}</p>`).join('')}
     ${tile ? `<div class="unitnow">${unitTile(q.unitId, tile.before, { sub: subjectOf(q.subjectId)?.name, label: unitNowLabel(tile.before), cls: 'mini' })}</div>` : ''}
     <section class="info">
       <p><b>${esc(q.title)}</b></p>
@@ -1954,6 +2045,8 @@ async function endSession(message = '') {
   sum.mastered.slice(0, 3).forEach((q) => goods.push(['k2', '定', `「${q.title}」が定着した（7日以上あけて正解）`]));
   if (sum.mastered.length > 3) goods.push(['k2', '定', `ほかに${sum.mastered.length - 3}問が定着した`]);
   sum.unlocks.forEach((u) => goods.push(['k3', u.level[0], `${unitLabel(u.unitId)}で${u.level}レベルが出るようになった`]));
+  sum.newRoads.slice(0, 3).forEach((r) => goods.push(['k3', '道', roadFoundText(r, false)]));
+  if (sum.newRoads.length > 3) goods.push(['k3', '道', `ほかに ${sum.newRoads.length - 3} 本`]);
   sum.examGains.forEach((r) =>
     goods.push(['k4', '点', `${r.examName} ${r.subject}（${r.year}年）で +${r.gain}点 → ${r.got >= r.pass ? (r.goal ? '目標に到達！' : '合格点に到達！') : `${r.goal ? '目標' : '合格'}まであと${r.pass - r.got}点`}`]),
   );
@@ -1984,7 +2077,7 @@ async function endSession(message = '') {
     const rows = [...goods];
     const totalShown = c.total + chestCoins;
     if (totalShown) {
-      const parts = [['correct', '正解'], ['mastered', '定着'], ['exam', '外部試験'], ['achievement', '実績']]
+      const parts = [['correct', '正解'], ['mastered', '定着'], ['exam', '外部試験'], ['achievement', '実績'], ['road', '道']]
         .filter(([key]) => c[key])
         .map(([key, nm]) => `${nm} ${num(c[key])}`);
       if (chestCoins) parts.push(`宝箱 +${num(chestCoins)}`);
@@ -2592,6 +2685,8 @@ async function exportBackup() {
     summaryRead: S.sumRead,
     // 1.22.0：毎日の宝箱
     quota: S.quota,
+    // 1.50.0：道のコインを数え始めた時刻
+    roadSince: S.roadSince,
   };
   await saveFile(`復習アプリ_バックアップ_${stamp()}.json`, JSON.stringify(backup));
   S.lastBackup = backup.exportedAt;
@@ -2599,6 +2694,7 @@ async function exportBackup() {
   dataScreen();
 }
 
+const isDateText = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 async function restoreFlow() {
   const text = await pickFile();
   if (text == null) return;
@@ -2622,6 +2718,7 @@ async function restoreFlow() {
       on('[data-ok]', 'click', async () => {
         await db.replaceAll(b, S.cards, await db.getKV('gridDev'), await db.getKV('gridDemo'));
         await db.putKV('seenVersion', window.APP_VERSION); // 1.10.5：復元で kv が消えるので、見た版を書き直す（復元のあとに帯を出さない） // 古いバックアップ（カードのデータなし）なら、今のカードのデータを残す。開発者モード・デモの系統も残す
+        await db.putKV('roadSince', isDateText(b.roadSince) ? b.roadSince : new Date().toISOString()); // 1.50.0：古いバックアップなら復元した時刻から（過去の道にコインを付けない）
         await load();
         await syncCollection();
         await GU.sync();
@@ -2675,6 +2772,9 @@ async function load() {
   const pga = await db.getKV('pendingGridAch');
   S.pendingGridAch = Array.isArray(pga) ? pga : [];
   if (!all.quota?.start) await db.putKV('quota', S.quota);
+  const rs = await db.getKV('roadSince');
+  S.roadSince = isDateText(rs) ? rs : new Date().toISOString();
+  if (S.roadSince !== rs) await db.putKV('roadSince', S.roadSince);
   S.preview = null;
   await checkUpdated();
   applyTheme();

@@ -73,7 +73,7 @@ export function yenShort(v) {
 // 学習の状況（記録が変わったときだけ計算し直す）。本番の系統の分
 export function learningReal() {
   const { S } = A;
-  const key = `${S.logs.length}|${S.data?.importedAt}|${S.data?.questions.length}|${S.gridMode}|${Object.keys(S.gridRec?.firsts || {}).length}|${S.quota?.chests?.length || 0}|${Object.keys(S.collection?.awakened || {}).length}|${S.gacha?.length || 0}`;
+  const key = `${S.logs.length}|${S.data?.importedAt}|${S.data?.questions.length}|${S.gridMode}|${Object.keys(S.gridRec?.firsts || {}).length}|${S.quota?.chests?.length || 0}|${Object.keys(S.collection?.awakened || {}).length}|${S.gacha?.length || 0}|${S.roadSince || ''}`;
   // 1.8.0：性能の上乗せの最大値は両モードで共通（2つの系統の大きいほう）
   if (!U.lcCache || U.lcCache.key !== key) U.lcCache = { key, lc: Gm.learning(S.logs, S.data, Gm.maxPerf(S.grid?.perfMax, S.gridOther?.perfMax), A.achOpts?.()) };
   return U.lcCache.lc;

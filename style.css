@@ -18,7 +18,7 @@
   --lv3: #b0472c;
   /* 定着の濃淡（1色の段階）と知識マップの地図 */
   --m1: #e4ecfb; --m2: #b9cdf4; --m3: #6f97e8; --m4: #2f5fc4; --m-on-dark: #ffffff;
-  --sea: #edf2f7; --land: #fbfaf6; --coast: #d6d2c6;
+  --sea: #edf2f7; --land: #fbfaf6; --coast: #d6d2c6; --road: #b98a4a; --road-new: #d0641e;
   --mpa: #c8372d; --mpb: #1e8a4c; --mpc: #2f6fdf; --mrotor: #8a6d3b; --mfield: #b0472c; --mchip: #eef1f6; --mflash: #fbf0d6; --mlampon: #ffd36b; --mlampoff: #6b7078;
   color-scheme: light dark;
 }
@@ -41,7 +41,7 @@
     --lv2: #7aa6f5;
     --lv3: #f08a6c;
     --m1: #26324a; --m2: #2f4775; --m3: #3f66b5; --m4: #6f9cf2; --m-on-dark: #10131a;
-    --sea: #1d2128; --land: #2b2f35; --coast: #444951;
+    --sea: #1d2128; --land: #2b2f35; --coast: #444951; --road: #a98452; --road-new: #f0a35c;
     --mpa: #f07a70; --mpb: #5cc98a; --mpc: #7aa6f5; --mrotor: #c9a46a; --mfield: #f08a6c; --mchip: #2e333b; --mflash: #4a3d1e; --mlampon: #ffd36b; --mlampoff: #505660;
   }
 }
@@ -283,9 +283,16 @@ details.orig .stem { margin: 8px 0 10px; }
 .tabs button.on { background: var(--card); font-weight: 600; }
 
 .card.map { padding: 0; overflow: hidden; }
-.maphead { padding: 10px 14px 6px; }
+.maphead { padding: 10px 14px 6px; flex-wrap: wrap; gap: 0 12px; }
+.maphead > span { white-space: nowrap; }
 .kmap { display: block; width: 100%; height: auto; background: var(--sea); }
 .kmap .node { cursor: pointer; }
+.legend i.rnew { width: 16px; height: 4px; border: 0; border-radius: 2px; background: var(--road-new); vertical-align: 2px; }
+.roads { list-style: none; margin: 6px 0 4px; padding: 0; }
+.roads li { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 38px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.roads li .small { white-space: nowrap; color: var(--muted); }
+.roadcard .btn { margin-top: 8px; }
+.roadline { margin: 12px 0 0; text-align: center; font-size: 0.92rem; font-weight: 600; color: var(--road-new); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--muted); margin: 0 4px 8px; }
 .card.map .legend { padding: 8px 14px 10px; margin: 0; }
 .legend.right { justify-content: flex-end; margin-top: 8px; }
@@ -416,7 +423,7 @@ button.tile:active { border-color: var(--primary); }
   --bg: #f4f1fa; --card: #ffffff; --line: #e1dbee;
   --primary: #6a4fd6; --trivia-bg: #f1ecfb;
   --m1: #ebe5fb; --m2: #c9bbf3; --m3: #8f72e4; --m4: #5a3cc4;
-  --sea: #e9e4f6; --land: #fdfcff; --coast: #d5cce8;
+  --sea: #e9e4f6; --land: #fdfcff; --coast: #d5cce8; --road: #b98a4a; --road-new: #d0641e;
   --glow: rgba(40, 170, 90, .55);
 }
 @media (prefers-color-scheme: dark) {
@@ -424,7 +431,7 @@ button.tile:active { border-color: var(--primary); }
     --bg: #17141f; --card: #221e2e; --line: #3a3449;
     --primary: #9a83f7; --trivia-bg: #2c2540;
     --m1: #2b2445; --m2: #43367a; --m3: #6b52c4; --m4: #a28cf8; --m-on-dark: #120f1a;
-    --sea: #1b1726; --land: #2a2537; --coast: #463f57;
+    --sea: #1b1726; --land: #2a2537; --coast: #463f57; --road: #a98452; --road-new: #f0a35c;
     --glow: rgba(92, 220, 140, .55);
   }
 }

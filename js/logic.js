@@ -1,6 +1,8 @@
 // 出題・復習・段階解放・取り込み・学習の記録の計算（画面や保存に依存しない部分）
 // 仕様：要件定義書 4章、設計図 1.2〜1.5・1.8
 
+import { foundRoads, newRoads } from './roads.js';
+
 export const LEVELS = ['基礎', '応用', '試験'];
 
 export const QUOTA_DEFAULT = 15;
@@ -1103,7 +1105,7 @@ export function sessionSummary(before, after, data, settings, extra = {}, before
   const ca2 = coinTotals(coinEvents(after, data, opts));
   const coins = Object.fromEntries(Object.keys(ca2).map((k) => [k, Math.max(0, ca2[k] - cb2[k])]));
   const level = { before: levelInfo(cb2.xp).level, after: levelInfo(ca2.xp).level };
-  return { recovered: recovered.length, mastered, unlocks, changes, newAchievements, examGains, streak, streakMilestone, coins, level };
+  return { recovered: recovered.length, mastered, unlocks, changes, newAchievements, examGains, streak, streakMilestone, coins, level, newRoads: newRoads(data, before, after) };
 }
 
 // カレンダー：端末の日付ごとの回答数
@@ -1279,7 +1281,7 @@ export function quotaStatus(quota, logs, today, settings) {
 // もらった通貨は ANSWER_LOG と問題データから計算する（さかのぼって効く）。使った分はガチャの記録から
 // 1.22.0：開けた宝箱（quota）ももらった通貨に入るが、経験値（レベル）には入れない
 
-export const COIN = { correct: 100, mastered: 1000, examPerPoint: 100, gacha: 10000 };
+export const COIN = { correct: 100, mastered: 1000, examPerPoint: 100, road: 1000, gacha: 10000 };
 
 // 通貨をもらったできごと（日付の順）。kind：correct（問題ごとに1日1回）／mastered（定着になった回答ごと）／
 // exam（examItem のある問題に初めて正解。配点×100）／achievement（実績の coin）／quota（毎日の宝箱）／quotaWeek（週の宝箱）
@@ -1311,6 +1313,12 @@ export function coinEvents(logs, data, extra = null) {
   for (const a of achievements(logs, data, opts)) {
     if (a.achievedAt && a.coin) ev.push({ kind: 'achievement', amount: a.coin, date: a.achievedAt, achievementId: a.id });
   }
+  // 1.50.0 知識マップの道：roadSince（この版を初めて開いた時刻）より後に見つけた道だけ、1本に1回
+  if (opts.roadSince) {
+    for (const [key, r] of foundRoads(data, logs)) {
+      if (r.foundAt >= opts.roadSince) ev.push({ kind: 'road', amount: COIN.road, date: localDate(new Date(r.foundAt)), roadKey: key });
+    }
+  }
   for (const c of opts.quota?.chests || []) {
     if (!c.openedAt) continue;
     ev.push({
@@ -1325,7 +1333,7 @@ export function coinEvents(logs, data, extra = null) {
 }
 
 export function coinTotals(events) {
-  const t = { correct: 0, mastered: 0, exam: 0, achievement: 0, quota: 0, quotaWeek: 0, bonus: 0, total: 0, xp: 0 };
+  const t = { correct: 0, mastered: 0, exam: 0, achievement: 0, road: 0, quota: 0, quotaWeek: 0, bonus: 0, total: 0, xp: 0 };
   for (const e of events) {
     t[e.kind] = (t[e.kind] || 0) + e.amount;
     if (e.kind === 'quota' || e.kind === 'quotaWeek') t.bonus += e.amount;
@@ -1381,11 +1389,11 @@ export const HIDDEN_KEYS = ['midnight', 'idk3ThenCorrect'];
 // examPass・examScore は examPrefix（試験 ID の頭。'denken3-' など）と subject（科目名）で絞れる（試験 ID が増えても壊れない）。
 //   examScore：{ examPrefix, subject?, ratio }（その試験のどれかの回・科目で、満点の ratio 以上）
 //   1.14.4 examPass は goal（目標）の回・科目を数えない。どちらも取れる点は caps の上限を付けて数える
-export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gridRecord = null, quota = null, collection = null }) {
+export function titleDates(titles, { logs, data, gachaLog = [], cards = null, gridRecord = null, quota = null, collection = null, roadSince = null }) {
   const res = new Map();
   const list = (titles || []).filter((t) => t?.titleId && t.condition && !t.retired);
   if (!list.length) return res;
-  const achOpts = { gridRecord, quota, cards, collection, gachaLog };
+  const achOpts = { gridRecord, quota, cards, collection, gachaLog, roadSince };
   const of = (type) => list.filter((t) => t.condition.type === type);
   const set = (t, d) => d && !res.has(t.titleId) && res.set(t.titleId, d);
 
