@@ -473,6 +473,19 @@ export function cellModelsTableHtml(grid, { interactive = false } = {}) {
     <p class="gm-note">1 日 ${Gm.CELL_Q.toLocaleString('ja-JP')} Nm³ の水素を作る場合。N＝いつもの電気（18 円/kWh）、S＝余ったときだけ（5 円/kWh）。後ろの数字は電流密度の 10 倍。</p>`;
 }
 
+// 1.55.0 染物工場の湯の設備の型番の表
+export function hotModelsTableHtml(grid, { interactive = false } = {}) {
+  const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'hot');
+  if (!ms.length) return '<p class="small">まだありません（設計画面の「型番として残す」で残せます。ほかの相談の型番と合わせて 20 個まで）。</p>';
+  const man = (v) => `${Math.round(v / 1e4).toLocaleString('ja-JP')} 万円`;
+  const rows = [...ms].reverse().map((x) => {
+    const ev = Gm.evaluateHot(x.d);
+    return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-hoload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${Math.round(ev.day).toLocaleString('ja-JP')} kWh</td><td class="num">${Math.round(ev.kw)} kW</td><td class="num">${man(ev.cost)}</td><td class="num">${man(ev.yenYear)}</td><td class="num">${man(ev.cost15)}</td></tr>`;
+  }).join('');
+  return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>電気/日</th><th>大きさ</th><th>設備費</th><th>電気代/年</th><th>15 年</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note">1 日 20 t の水を ${Gm.HOT_T0} ℃ から ${Gm.HOT_T1} ℃ にする場合。H＝電熱ボイラ、P3・P4＝ヒートポンプ（数字は COP）。D＝昼に沸かす（18 円/kWh）、N＝夜にためる（9 円/kWh）。</p>`;
+}
+
 // 1.34.0 抄紙機の駆動の型番の表（元が取れる年数は おまかせ＝直流・速度発電機と比べる）
 export function driveModelsTableHtml(grid, { interactive = false } = {}) {
   const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'drive');
@@ -1166,6 +1179,13 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
             <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
           </div>`;
           }
+          if (a.kind === 'hot') {
+            return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}の染物工場（染めに使う湯）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(Gm.HOT_TRIGGERS[a.trigger] || Gm.HOT_TRIGGERS.app)}：湯の温め方と、湯をためる槽を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+          }
           if (a.kind === 'light') {
             return `<div class="gc-card gc-askrow">
             <p class="spread"><b>${esc(tname)}の商店街（売り場の照明）</b><small>あと ${leftD} 日</small></p>
@@ -1206,6 +1226,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       ${models.some((x) => x.kind === 'light') ? `<h3 class="gc-h">売り場の照明の型番</h3>${lightModelsTableHtml(grid)}` : ''}
       ${models.some((x) => x.kind === 'drive') ? `<h3 class="gc-h">抄紙機の駆動の型番</h3>${driveModelsTableHtml(grid)}` : ''}
       ${models.some((x) => x.kind === 'cell') ? `<h3 class="gc-h">電解槽の型番</h3>${cellModelsTableHtml(grid)}` : ''}
+      ${models.some((x) => x.kind === 'hot') ? `<h3 class="gc-h">湯の設備の型番</h3>${hotModelsTableHtml(grid)}` : ''}
     </div>
   </div>`;
 

@@ -19,6 +19,7 @@ import { ctrlFinish, ctrlHour, ctrlLinked5, ctrlReach, ctrlStage } from './gridc
 import { dssOn, evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { surplusHour } from './gridcell.js';
+import { hotKw, hotRate } from './gridhot.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
@@ -993,6 +994,7 @@ export function step(G, lc) {
       const got = ld.type === 'tram' ? loadKw(G, ld, t) * kt * tr : loadKw(G, ld, t) * kg * gr;
       rev += got * LOADS[ld.type].rate * war * qn;
       const full = ld.type === 'tram' ? loadKw(G, ld, t) * kt : loadKw(G, ld, t) * kg;
+      if (ld.hot) rev -= hotKw(ld, t) * kg * gr * (LOADS.factory.rate - hotRate(ld)) * war * qn; // 1.55.0 夜にためる湯の分は 1 kWh 9 円
       lostRev += Math.max(0, full - got) * LOADS[ld.type].rate * war * qn; // 1.26.0 届かなかった分の料金
     }
     if (drKw > 0) rev -= drKw * gr * LOADS.factory.rate * war * qn;

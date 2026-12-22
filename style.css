@@ -2356,6 +2356,11 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gtownsvg .tvecled { fill: #3ddc84; }
 .gtownsvg .tcellb { opacity: 0; }
 .gtownsvg .trun .tcellb { animation: tcellb 1.6s linear infinite; }
+.gtownsvg .thotst { opacity: 0; }
+.gtownsvg .trun .thotst { animation: thotst 2.4s ease-out infinite; }
+@keyframes thotst { 0% { transform: translateY(4px); opacity: 0; } 35% { opacity: .85; } 100% { transform: translateY(-10px); opacity: 0; } }
+.gtownsvg .tbulbl { stroke: #98a3b3; }
+.gtownsvg .trun .tbulbl { stroke: #ff7a45; }
 @keyframes tcellb { 0% { transform: translateY(0); opacity: .95; } 100% { transform: translateY(-20px); opacity: 0; } }
 .gtownsvg .tdark .tvecled { fill: #2a5a3e; }
 .gdrive .gd-eq { font-size: 0.78rem; overflow-wrap: anywhere; }

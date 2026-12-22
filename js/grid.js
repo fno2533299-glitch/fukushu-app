@@ -12,6 +12,7 @@ export * from './gridecon.js';
 export * from './gridconsult.js';
 export * from './gridtrain.js'; // 1.29.0 電鉄の相談
 export * from './gridlight.js'; // 1.32.0 照明の相談
+export * from './gridhot.js'; // 1.55.0 染物工場の湯の相談
 export * from './gridcell.js'; // 1.53.0 電解槽の相談と余った電気の契約
 export * from './gridvre.js'; // 1.54.0 太陽光・風力
 export * from './griddrive.js'; // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談）

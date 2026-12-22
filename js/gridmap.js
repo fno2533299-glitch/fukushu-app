@@ -146,6 +146,7 @@ function townObjectSheet(townId, key, sub = null) {
   const ask = key === 'factory' ? Gm.askForTown(g, townId) : key === 'tram' ? Gm.trainAskForTown(g, townId) : key === 'shop' || key === 'lamp' ? Gm.lightAskForTown(g, townId) : null; // 1.29.0 電鉄・1.32.0 商店街の相談
   const dAsk = key === 'factory' ? Gm.driveAskForTown(g, townId) : null; // 1.34.0 製紙工場の相談（抄紙機の駆動）
   const cAsk = key === 'factory' || key === 'cell' ? Gm.cellAskForTown(g, townId) : null; // 1.53.0 肥料工場の相談（電解槽）
+  const hAsk = key === 'factory' || key === 'hot' ? Gm.hotAskForTown(g, townId) : null; // 1.55.0 染物工場の相談（湯）
   const showModels = key === 'factory' && (g.era || 1) >= Gm.MACH_MIN_ERA;
   sheet(
     `<h2>${A.esc(info.title)}</h2>
@@ -156,10 +157,11 @@ function townObjectSheet(townId, key, sub = null) {
     ${ask ? `<p><button class="btn primary gwide" data-openconsult="${A.esc(ask.id)}">相談を見る（あと ${Math.max(1, Math.ceil((ask.until - g.t) / 24))} 日）</button></p>` : ''}
     ${dAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(dAsk.id)}">製紙工場の相談を見る（あと ${Math.max(1, Math.ceil((dAsk.until - g.t) / 24))} 日）</button></p>` : ''}
     ${cAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(cAsk.id)}">肥料工場の相談を見る（あと ${Math.max(1, Math.ceil((cAsk.until - g.t) / 24))} 日）</button></p>` : ''}
+    ${hAsk ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openconsult="${A.esc(hAsk.id)}">染物工場の相談を見る（あと ${Math.max(1, Math.ceil((hAsk.until - g.t) / 24))} 日）</button></p>` : ''}
     ${hasMotor ? `<p><button class="btn ${ask ? '' : 'primary '}gwide" data-openmotor>電動機を動かして見る</button></p>` : ''}
     ${showModels ? '<p><button class="btn gwide" data-openmodels>型番の一覧</button></p>' : ''}
     ${info.plants ? info.plants.map((x) => `<p><button class="btn ${x.on ? 'primary ' : ''}gwide" data-openplant="${A.esc(x.id)}">発電所を見る${info.plants.length > 1 ? `（${A.esc(x.label)}）` : ''}</button></p>`).join('') : ''}
-    ${key === 'cell' ? '<p><button class="btn gwide" data-opentown>町の詳細を開く</button></p>' : ''}
+    ${key === 'cell' || key === 'hot' ? '<p><button class="btn gwide" data-opentown>町の詳細を開く</button></p>' : ''}
     ${info.units.length ? `<h3>関係する単元</h3>${unitButtons(info.units)}` : ''}`,
     ({ onAll, close }) => {
       onAll('[data-opensubdetail]', 'click', () => {

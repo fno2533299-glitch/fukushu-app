@@ -497,7 +497,7 @@ export function nodePanel(g, lc, id) {
       }).join('') : '<p class="small">まだありません</p>'}
       ${st ? `<p class="small">届いている割合 ${pct(st.r)} ・ 町の信用 ${pct(rep)}${rep < 1 ? '（停電があると下がり、1か月で戻る）' : ''}</p>` : ''}
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
-    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + roofTownHtml(g, id) + cellTownHtml(g, id) + drTownHtml(g, id, loads));
+    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + roofTownHtml(g, id) + cellTownHtml(g, id) + hotTownHtml(g, id) + drTownHtml(g, id, loads));
     if (Gm.townActive(g, n) && Gm.nodeOpen(g, n)) {
       h += bustleLine(g, id); // 1.31.0 賑わいの段
       h += dSec('invest', '町への投資', `${Gm.investLevel(g, id)}／${Gm.INVEST_MAX}段`, investRow(g, id));
@@ -909,6 +909,16 @@ export function cellTownHtml(g, id) {
     <p class="small"><b>${st}</b>${on && now > 0.5 && g.last?.surplusWhy?.[id] === 'line' ? '・線の容量がいっぱいなので弱めている' : ''}</p>
     ${y ? `<p class="small">きのうの水素 ${n0(y.h2)} Nm³（1 日の目標の ${Math.round((y.h2 / Gm.CELL_Q) * 100)}%・動いた時間 ${y.h} 時間）<br>きのうの売り上げ ${yen(y.yen)}（1 kWh ${Gm.SURPLUS_YEN} 円）</p>` : ''}
     <p class="small">余ったときだけ使う契約：<span class="gseg"><button class="btn small ${on ? 'on' : ''}" data-surset="on">する</button><button class="btn small ${on ? '' : 'on'}" data-surset="off">しない</button></span></p>`;
+}
+
+// 1.55.0 町の詳細：染物工場の湯
+export function hotTownHtml(g, id) {
+  const c = Gm.townHot(g, id);
+  if (!c) return '';
+  const st = c.now > 0.5 ? `いま ${kw(c.now)}` : c.ev.night ? 'いまは休み（夜の 22〜6 時に沸かす）' : 'いまは休み（昼の 8〜16 時に沸かす）';
+  return `<h3>染物工場の湯${info('heatpump')}</h3>
+    <p class="small"><b>${Gm.HOT_SRC[c.d.src].name}・${Gm.HOT_USE[c.d.tank].short}・${st}</b></p>
+    ${c.ev.night ? `<p class="small">槽の湯 ${Math.round(c.level * 100)}%。この分の料金は 1 kWh ${c.ev.rate} 円</p>` : ''}`;
 }
 
 // 1.28.0 町の詳細の工場の欄：需給調整契約（高度成長から）。選ぶ前は材料だけ、選んだ後は結果を出す

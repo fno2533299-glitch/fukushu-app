@@ -14,6 +14,7 @@ import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
 import { lampLoadFactor } from './gridlight.js';
 import { SURPLUS_HYDRO } from './gridcell.js';
+import { hotKw } from './gridhot.js';
 import { acFlow } from './gridac.js';
 import { isKeep as isKeepVre, isVre, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
@@ -273,7 +274,7 @@ export function loadKw(G, ld, t, raw = false) {
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (G.townEv?.length) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
-  return ld.kw * k;
+  return ld.hot ? ld.kw * k + hotKw(ld, t) : ld.kw * k; // 1.55.0 染物工場の湯
 }
 // 1つの時刻 t で全部の負荷に共通な部分（使用制限・季節・催し）を1回だけ求める。掛ける順は loadKw と同じ
 export function loadKwCtx(G, t, raw = false) {
@@ -292,7 +293,7 @@ export function loadKwC(G, ld, t, c) {
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (c.tev) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
-  return ld.kw * k;
+  return ld.hot ? ld.kw * k + hotKw(ld, t) : ld.kw * k; // 1.55.0 染物工場の湯
 }
 // ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。
 // 効くのは工場・町の動力の需要だけ（電灯・住宅は変えない。史実の「電灯電力の使用時間の指定」は大口の側だけで表す）。

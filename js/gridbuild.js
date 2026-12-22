@@ -22,6 +22,7 @@ import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOp
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { maybeAskDriveOnFactory } from './griddrive.js';
 import { maybeAskCellOnFactory } from './gridcell.js';
+import { applyHot, hotRate, maybeAskHotOnFactory } from './gridhot.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
@@ -1488,12 +1489,13 @@ export function acceptApp(G, appId) {
   const ld = { id: `L${G.nextId++}`, town: app.town, type: app.type, kw: app.kw, cap: false };
   G.loads.push(ld);
   if (app.type === 'factory') {
+    applyHot(G, ld); // 1.55.0 湯の設備を納めた町は、あとから来た工場にも付く
     const ask = maybeAskOnFactory(G, ld);
     if (ask) initFactoryMachLife(G, ld, { existing: false });
     else {
       installOnNewFactory(G, ld);
-      // 1.34.0 高度成長から：ポンプの相談が来なかったら 30% で製紙工場から抄紙機の駆動の相談。1.53.0 それも来なかったら、動いている水力のある網で 20% で肥料工場から電解槽の相談
-      if (!maybeAskDriveOnFactory(G, ld)) maybeAskCellOnFactory(G, ld);
+      // 1.34.0 高度成長から：ポンプの相談が来なかったら 30% で製紙工場から抄紙機の駆動の相談。1.53.0 それも来なかったら、動いている水力のある網で 20% で肥料工場から電解槽の相談。1.55.0 それも来なかったら、高度成長から 20% で染物工場から湯の相談
+      if (!maybeAskDriveOnFactory(G, ld) && !maybeAskCellOnFactory(G, ld)) maybeAskHotOnFactory(G, ld);
     }
   }
   // 1.29.0 電鉄（高度成長から）：50% で電車の制御装置の相談。来なければ残した型番のいちばん安いもの（なければ抵抗制御）
@@ -1936,6 +1938,7 @@ function netAvgRate(G, net, s) {
       const w = ld.kw * D.shape.reduce((a, b) => a + b, 0) * sK;
       sumW += w;
       sumRateW += w * D.rate;
+      if (ld.hot) (sumW += ld.kw * ld.hot.r), (sumRateW += ld.kw * ld.hot.r * hotRate(ld)); // 1.55.0 湯の分（契約 1 kW に 1 日 1.0 kWh × r）
     }
     if (sumW > 0) {
       const war = evOn(G, 'priceWar', G.t) ? 0.8 : 1;

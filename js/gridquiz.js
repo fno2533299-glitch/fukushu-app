@@ -100,6 +100,7 @@ export async function openConsultFromGrid(askId) {
   if (kind === 'light') return openLightConsultFromGrid(askId); // 1.32.0
   if (kind === 'drive') return openDriveConsultFromGrid(askId); // 1.34.0
   if (kind === 'cell') return openCellConsultFromGrid(askId); // 1.53.0
+  if (kind === 'hot') return openHotConsultFromGrid(askId); // 1.55.0
   const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
@@ -216,6 +217,35 @@ export async function openCellConsultFromGrid(askId) {
       const r = Gm.deliverCellAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の肥料工場はおまかせ（見返りなし）で済ませた`);
+      return r;
+    },
+  });
+}
+
+// 1.55.0 染物工場の相談（湯。電熱ボイラとヒートポンプ）
+export async function openHotConsultFromGrid(askId) {
+  const T = await import('./gridhotui.js');
+  const g = G();
+  T.openHotConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(Gm.HOT_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveHotModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverHot(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の染物工場に ${r.id} を納めた（相談料 +${yenShort(r.fee)}）。${r.eff}`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverHotAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の染物工場は、今の油のボイラを使い続ける（見返りなし）`);
       return r;
     },
   });

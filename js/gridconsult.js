@@ -5,6 +5,7 @@ import { newEconDay, nodeOf, rnd, YEAR_DAYS } from './griddata.js';
 import { addReport, note } from './gridevents.js';
 import { netHz } from './gridbuild.js';
 import { loadKw } from './gridnet.js';
+import { hotKw } from './gridhot.js';
 
 // ---- 定数（ゲームの値。正本は 試作/ポンプの相談_試作_v4.html MODEL-BEGIN〜MODEL-END） ----
 export const MACH_BASE = { Vl: 200, f0: 50, r1: 0.3, r2: 0.3, x50: 1.2, g0: 0.0075, b50: 0.03 };
@@ -341,14 +342,14 @@ export function townMachHz(G, townId) {
 }
 
 // 1.29.0 相談の種類：'motor'（工場の電動機）・'train'（電鉄の電車の制御装置）。古い相談は kind なし＝motor
-export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : a?.kind === 'drive' ? 'drive' : a?.kind === 'cell' ? 'cell' : 'motor'); // 1.53.0 'cell'（肥料工場の電解槽）・ // 1.32.0 'light'（商店街の売り場の照明）・1.34.0 'drive'（製紙工場の抄紙機の駆動）
+export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : a?.kind === 'drive' ? 'drive' : a?.kind === 'cell' ? 'cell' : a?.kind === 'hot' ? 'hot' : 'motor'); // 1.55.0 'hot'（染物工場の湯）・ // 1.53.0 'cell'（肥料工場の電解槽）・ // 1.32.0 'light'（商店街の売り場の照明）・1.34.0 'drive'（製紙工場の抄紙機の駆動）
 export function askForTown(G, townId, kind = 'motor') {
   return (G?.mach?.asks || []).find((a) => a.town === townId && askKind(a) === kind) || null;
 }
 
 // その町の申し込みの届きやすさ倍率（納めた数で 3 件まで ×1.1）
 export function machAppK(G, townId) {
-  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0) + (G?.mach?.driveByTown?.[townId] || 0) + (G?.mach?.cellByTown?.[townId] || 0)); // 1.53.0 電解槽も・ // 1.29.0 電鉄・1.32.0 照明・1.34.0 抄紙機の駆動に納めた数も
+  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0) + (G?.mach?.driveByTown?.[townId] || 0) + (G?.mach?.cellByTown?.[townId] || 0) + (G?.mach?.hotByTown?.[townId] || 0)); // 1.55.0 湯も・ // 1.53.0 電解槽も・ // 1.29.0 電鉄・1.32.0 照明・1.34.0 抄紙機の駆動に納めた数も
   return Math.pow(MACH_APP_K, n);
 }
 
@@ -668,7 +669,7 @@ export function deliverMach(G, askId, rawD) {
   const idx = m.asks.findIndex((a) => a.id === askId);
   if (idx < 0) return { ok: false, why: 'この相談はもう終わっている' };
   const ask = m.asks[idx];
-  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : askKind(ask) === 'drive' ? '製紙工場の相談は抄紙機の駆動で答える' : askKind(ask) === 'cell' ? '肥料工場の相談は電解槽で答える' : '電鉄の相談は電車の制御装置で答える' };
+  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : askKind(ask) === 'drive' ? '製紙工場の相談は抄紙機の駆動で答える' : askKind(ask) === 'cell' ? '肥料工場の相談は電解槽で答える' : askKind(ask) === 'hot' ? '染物工場の相談は湯の設備で答える' : '電鉄の相談は電車の制御装置で答える' };
   const fNet = townMachHz(G, ask.town);
   const era = G.era || MACH_MIN_ERA;
   const ev = evaluateMach(rawD, fNet, era);
@@ -737,7 +738,7 @@ export const drShare = (G, town) => Math.min(DR_CAP, DR_STEP * ((G?.mach?.byTown
 export const drOn = (G, town) => drOpen(G) && !!G?.dr?.towns?.[town] && drShare(G, town) > 0;
 export function townFactoryKw(G, town, t = G?.t || 0) {
   let s = 0;
-  for (const ld of G?.loads || []) if (ld.town === town && ld.type === 'factory') s += loadKw(G, ld, t);
+  for (const ld of G?.loads || []) if (ld.town === town && ld.type === 'factory') s += loadKw(G, ld, t) - (ld.hot ? hotKw(ld, t) : 0); // 1.55.0 湯の分は下げられない
   return s;
 }
 // 調整できる kW（契約していなくても、契約したらの値）

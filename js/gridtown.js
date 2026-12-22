@@ -57,6 +57,10 @@ export const TOWN_OBJECTS = {
     pic: 'load_factory',
     units: ['denken3-kikai-U02', 'denken2-kikai-U02', 'circuit-b-U11', 'denken3-kikai-U06', 'denken2-kikai-U06'],
   },
+  hot: {
+    name: '染物工場の湯',
+    units: ['denken2-kikai-U07', 'denken3-kikai-U07'],
+  },
   cell: {
     name: '肥料工場の電解槽',
     units: ['denken2-kikai-U08', 'denken3-kikai-U08'],
@@ -90,6 +94,8 @@ export const TOWN_OBJECTS = {
 
 // 建物の最大数と種別ごとの上限（スマホで滑らかに動く上限＝合計 10）
 export const MAX_BUILDINGS = 10;
+const BUILDING_W = { home: 76, shop: 92, factory: 168, lamp: 26, cell: 64, hot: 62 };
+const BUILDING_X0 = 248, BUILDING_X1 = 880;
 const KIND_MAX = { lamp: 3, home: 3, shop: 2, factory: 2 };
 // 需要量（kW）から 1 種類の建物数を決める（少しでもあれば 1、大きいほど増やす）
 function countForKind(kind, kw) {
@@ -250,6 +256,19 @@ export function townSceneState(g, townId) {
     const at = buildings.findIndex((b) => b.kind === 'factory');
     buildings.splice(at >= 0 ? at + 1 : buildings.length, 0, { id: 'cell1', kind: 'cell', idx: 0 });
   }
+  // 1.55.0 納めた町には、工場の横に湯の設備（入りきらない分は、2 つ目の工場・家・店の場所を使う）
+  const hot = Gm.townHot(g, townId);
+  if (hot) {
+    hot.run = hot.now > 0.5 && rate >= 0.5;
+    const at = buildings.findIndex((b) => b.kind === 'factory');
+    buildings.splice(at >= 0 ? at + 1 : buildings.length, 0, { id: 'hot1', kind: 'hot', idx: 0 });
+    for (const [k, i] of [['factory', 1], ['home', 2], ['shop', 1], ['home', 1]]) {
+      const main = buildings.filter((b) => b.kind !== 'lamp');
+      if (main.reduce((a, b) => a + BUILDING_W[b.kind] + 4, -4) <= BUILDING_X1 - BUILDING_X0) break;
+      const j = buildings.findIndex((b) => b.kind === k && b.idx === i);
+      if (j >= 0) buildings.splice(j, 1);
+    }
+  }
   const crowd = crowdOf({
     stage: hasLoad ? bustle.stage : 1,
     h,
@@ -284,6 +303,7 @@ export function townSceneState(g, townId) {
     shopLight || '',
     vecDrive ? 'vec' : '',
     cell ? `cell${cell.use}` : '',
+    hot ? `hot${hot.ev.id}${Math.round((hot.level || 0) * 8)}` : '',
     `b${hasLoad ? bustle.stage : 1}`,
     tev ? tev.key : '',
   ].join('|');
@@ -337,6 +357,7 @@ export function townSceneState(g, townId) {
     shopLight,
     vecDrive,
     cell,
+    hot,
     ctrl,
     bustle,
     tev,
@@ -706,6 +727,11 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       text = `水を電気で分けて、肥料のもとになる水素を作る。${c?.use === 'surplus' ? (c.off ? 'いまは契約をやめているので休み。' : c.now > 0.5 ? `電気が余っている間だけ動く。いま ${kw(c.now)}（最大 ${kw(c.kw)}）。` : '電気が余っている間だけ動く。いまは休み。') : '工場の契約のうちの電気で、いつも動いている。'}`;
       break;
     }
+    case 'hot': {
+      const c = st.hot;
+      text = `染めに使う湯を沸かす設備（${c ? `${Gm.HOT_SRC[c.d.src].name}・${Gm.HOT_USE[c.d.tank].short}` : ''}）。${c?.now > 0.5 ? `いま ${kw(c.now)}。` : 'いまは休み。'}${c?.level != null ? `槽の湯は ${Math.round(c.level * 100)}%。夜に沸かしてため、昼に使う。` : '使う時間に沸かす。'}${c && c.d.src !== 'heater' ? '室外機が外の熱をくみ上げ、使った電気より多くの熱を湯に運ぶ。' : ''}`;
+      break;
+    }
     case 'furnace':
       text = '昭和前期ごろから増えた工場の電気炉（電熱）。電気抵抗やアークの熱で金属を溶かし、大きな電力を消費する。';
       break;
@@ -802,6 +828,7 @@ export function tramSvg({ running = false, night = false, chop = false, w = 900 
 function buildingStatus(st, b) {
   if (b.empty || !st.hasLoad) return { lit: false, run: false, gs: '0s' };
   if (b.kind === 'cell') return { lit: !!st.cell?.run, run: !!st.cell?.run, gs: '0s' }; // 1.53.0 動いている間だけ泡と灯り
+  if (b.kind === 'hot') return { lit: !!st.hot?.run, run: !!st.hot?.run, gs: '1.6s' }; // 1.55.0 沸かしている間だけファンと湯気
   const isDark = st.darks.has(b.id);
   const N = st.nightLvl > 0;
   const f = st.demandBy[b.kind]?.shape ?? 0;
@@ -821,12 +848,12 @@ function buildingStatus(st, b) {
 }
 
 // 建物の配置 X 座標を左から右に並べる（電柱 255 以降〜880 の間に収める）
-function layoutBuildings(buildings) {
-  const widths = { home: 76, shop: 92, factory: 168, lamp: 26, cell: 64 };
+export function layoutBuildings(buildings) {
+  const widths = BUILDING_W;
   const main = buildings.filter((b) => b.kind !== 'lamp');
   const lamps = buildings.filter((b) => b.kind === 'lamp');
   const out = [];
-  const startX = 248, endX = 880;
+  const startX = BUILDING_X0, endX = BUILDING_X1;
   const totalW = main.reduce((a, b) => a + widths[b.kind], 0);
   const gap = main.length > 1 ? Math.max(4, Math.min(18, (endX - startX - totalW) / (main.length - 1))) : 0;
   let x = startX;
@@ -1058,6 +1085,21 @@ export function townSvgHtml(st) {
         <g class="tboxes">${[0, 1].map((i) => `<rect x="${x + 128}" y="286" width="9" height="8" fill="#c08a4a" class="tbox" style="animation-delay:${i * 2}s"/>`).join('')}</g>
         ${st.hasAsk && b.idx === 0 ? `<g class="taskbadge"><rect x="${x + 56}" y="170" width="52" height="22" rx="11" fill="#fff8dc" stroke="#c97a00" stroke-width="1.8"/><polygon points="${x + 76},192 ${x + 86},192 ${x + 81},199" fill="#fff8dc" stroke="#c97a00" stroke-width="1.4"/><line x1="${x + 77}" y1="192" x2="${x + 85}" y2="192" stroke="#fff8dc" stroke-width="2.4"/><text x="${x + 82}" y="185" text-anchor="middle" font-size="11" font-weight="700" fill="#7a4400">相談</text></g>` : ''}
         <text x="${x + 84}" y="322" text-anchor="middle" font-size="11" fill="#fff">工場</text>
+      </g>`;
+    } else if (b.kind === 'hot') {
+      const x = b.x, tank = st.hot.level != null, hp = st.hot.d.src !== 'heater';
+      const top = tank ? 236 : 262, hh = 298 - top, wl = (hh - 6) * (tank ? st.hot.level : 0.8);
+      s += `<g data-k="hot" data-bid="${b.id}" class="${cls}" style="--gs:${bs.gs}">
+        <rect x="${x}" y="222" width="62" height="80" fill="transparent"/>
+        <rect x="${x + 3}" y="${top}" width="27" height="${hh}" rx="5" fill="${snow ? '#dce7f2' : '#aeb8c4'}" stroke="#4c5563" stroke-width="1.2"/>
+        <rect x="${x + 11}" y="${top + 3}" width="11" height="${hh - 6}" rx="2" fill="#3a4250"/><rect x="${x + 11}" y="${(top + 3 + hh - 6 - wl).toFixed(1)}" width="11" height="${wl.toFixed(1)}" rx="2" fill="#e8705a"/>
+        <path d="M${x + 7} 298v4M${x + 26} 298v4" stroke="#4c5563" stroke-width="2.4"/>
+        ${[0, 1].map((i) => `<path d="M${x + 12 + i * 8} ${top - 2}q-4 -5 0 -9t0 -9" fill="none" stroke="#eef1f4" stroke-width="2" stroke-linecap="round" class="thotst" style="animation-delay:${(i * 0.9).toFixed(1)}s"/>`).join('')}
+        ${hp
+          ? `<rect x="${x + 33}" y="272" width="28" height="27" rx="2.5" fill="#e4e8ed" stroke="#4c5563" stroke-width="1.2"/><circle cx="${x + 45}" cy="285.5" r="9.5" fill="#5f6b7a"/><g transform="translate(${x + 45} 285.5)"><g class="tgear"><circle r="8.6" fill="none"/><path d="M0 0V-8M0 0L7 4M0 0L-7 4" stroke="#dfe4ea" stroke-width="3.4" stroke-linecap="round"/></g></g><path d="M${x + 57} 276v18" stroke="#8a94a2" stroke-width="1.6"/>`
+          : `<rect x="${x + 34}" y="270" width="24" height="29" rx="2" fill="#5f7386" stroke="#3d4654" stroke-width="1.2"/><path d="M${x + 38} 276h16l-16 5h16l-16 5h16l-16 5h16" fill="none" stroke-width="2" class="tbulbl"/>`}
+        <path d="M${x + 30} 292h5" stroke="#c0563f" stroke-width="2.6"/>
+        <text x="${x + 31}" y="322" text-anchor="middle" font-size="11" fill="#fff">湯の設備</text>
       </g>`;
     } else if (b.kind === 'cell') {
       const x = b.x;
