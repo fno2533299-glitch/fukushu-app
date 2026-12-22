@@ -366,7 +366,7 @@ export const OILSHOCK_HINT = '重油に頼る割合を下げると、燃料の�
 export const OILSHOCK_UNITS = ['power-system-U05', 'power-system-U15'];
 function oilShareOf(y) {
   const g0 = y?.gen || {};
-  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0);
+  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0) + (g0.roof || 0);
   return tot > 1e-6 ? ((g0.oil || 0) / tot) * 100 : 0;
 }
 export function startEvent(G, lc, key, o = {}) {
@@ -793,8 +793,8 @@ export function buildYearSummary(G, y, prevY = null) {
   const yg = y.gen || {};
   const yCoal = yg.coal || 0, yOil = yg.oil || 0, yLng = yg.lng || 0, yNuc = yg.nuclear || 0, yHydro = yg.hydro || 0, yPump = yg.pumped || 0;
   const yThermal = yCoal + yOil + yLng;
-  const yPv = yg.pv || 0, yWind = yg.wind || 0; // 1.54.0
-  const yGenTot = yThermal + yNuc + yHydro + yPv + yWind;
+  const yPv = yg.pv || 0, yWind = yg.wind || 0, yRoof = yg.roof || 0; // 1.54.0・1.54.1
+  const yGenTot = yThermal + yNuc + yHydro + yPv + yWind + yRoof;
   const pctOf = (v) => (yGenTot > 1e-6 ? Math.round((v / yGenTot) * 100) : 0);
   const genMix = yGenTot > 1e-6
     ? {
@@ -812,6 +812,7 @@ export function buildYearSummary(G, y, prevY = null) {
         hydro: Math.round(yHydro),
         pumped: Math.round(yPump),
         ...(yPv + yWind > 0 ? { pv: Math.round(yPv), wind: Math.round(yWind), pvPct: pctOf(yPv), windPct: pctOf(yWind) } : {}),
+        ...(yRoof > 0 ? { roof: Math.round(yRoof), roofPct: pctOf(yRoof) } : {}),
       }
     : null;
   return {

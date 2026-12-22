@@ -232,6 +232,7 @@ export function townSceneState(g, townId) {
   const tramRunning = hasTram && !tramDown && tramRate >= 0.5 && (demandBy.tram.shape || 0) > 0;
   const tramChop = hasTram && (g.loads || []).some((l) => l.town === townId && l.type === 'tram' && l.train && !l.train.auto && l.train.ctrl !== 'res'); // 1.29.0 チョッパの電車は銀の車体に帯
   const hasCool = !!demandBy.cool;
+  const roofK = demandBy.home ? Gm.roofK(g) : 0; // 1.54.1 屋根の太陽光（家庭の契約に対する割合）
   const coolRunning = hasCool && !black && rate >= 0.5 && Gm.seasonOf(t) === 1 && h >= 11 && h <= 17;
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
   const shopLight = Gm.townLightSrc(g, townId); // 1.32.0 蛍光灯・水銀灯の型番が入った町は、夜の店先の灯りを白・青白に
@@ -274,6 +275,7 @@ export function townSceneState(g, townId) {
     (fcs.length || hvdcs.length) ? `${fcs.map((f) => f.type).join(',')}+${hvdcs.length}:${fcKw}` : 0,
     hasTram ? 1 : 0,
     hasCool ? 1 : 0,
+    Math.ceil(roofK * 4),
     buildings.map((b) => b.id).join(','),
     decors.map((d) => d.kind).join(','),
     plants.map((p) => `${p.id}${p.build ? 'b' : ''}`).join(',') + (plantMore ? `+${plantMore}` : ''),
@@ -329,6 +331,7 @@ export function townSceneState(g, townId) {
     tramRunning,
     tramChop,
     hasCool,
+    roofK,
     coolRunning,
     hasAsk,
     shopLight,
@@ -678,7 +681,7 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       text = `電灯の需要（いま ${kw(st.demandBy.lamp?.nowKw || 0)}／契約 ${kw(st.demandBy.lamp?.maxKw || 0)}）。夕方 18〜22 時が山で、夜の町の明るさは届いている電気の量そのもの。${lightNote(g, townId)}`;
       break;
     case 'home':
-      text = `住宅の需要（いま ${kw(st.demandBy.home?.nowKw || 0)}／契約 ${kw(st.demandBy.home?.maxKw || 0)}）。朝と夕方〜夜に山がある。一軒ごとの電球や家電が町全体で大きな負荷になる。`;
+      text = `住宅の需要（いま ${kw(st.demandBy.home?.nowKw || 0)}／契約 ${kw(st.demandBy.home?.maxKw || 0)}）。朝と夕方〜夜に山がある。一軒ごとの電球や家電が町全体で大きな負荷になる。${st.roofK > 0 ? '屋根の太陽光は、家庭で使い、余った分は配電線を逆に流れる。' : ''}`;
       break;
     case 'cool':
       text = `夏の昼の冷房と、テレビなどの家電（いま ${kw(st.demandBy.cool?.nowKw || 0)}／契約 ${kw(st.demandBy.cool?.maxKw || 0)}）。夏の山を押し上げる。`;
@@ -839,6 +842,14 @@ function layoutBuildings(buildings) {
   return out;
 }
 
+// 1.54.1 屋根のパネル：割合に応じて 1〜4 枚（集合住宅は屋上に傾けて、一戸建ては右の屋根の面に）
+export function roofPanels(x, flat, k) {
+  const n = Math.min(4, Math.ceil(k * 4 - 1e-9));
+  const one = flat
+    ? (i) => `<path d="M${x + 8 + i * 16} 219.5l4-7.5h10l-4 7.5z"/>`
+    : (i) => { const u = 5 + (i % 2) * 17, w = 15, r = 30 / 43, d = i < 2 ? 3 : 13; return `<path d="M${x + 38 + u} ${(222 + u * r + d).toFixed(1)}l${w} ${(w * r).toFixed(1)}v7.5l-${w} -${(w * r).toFixed(1)}z"/>`; };
+  return `<g class="troofpv" fill="#24508f" stroke="#9fc0ea" stroke-width=".9">${Array.from({ length: n }, (_, i) => one(i)).join('')}</g>`;
+}
 const winRect = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" class="twin"/>`;
 
 // ---- 案1 の SVG 生成 ----
@@ -996,6 +1007,7 @@ export function townSvgHtml(st) {
           : flat
             ? `${winRect(x + 12, 236, 14, 14)}${winRect(x + 31, 236, 14, 14)}${winRect(x + 50, 236, 14, 14)}${winRect(x + 12, 260, 14, 14)}${winRect(x + 31, 260, 14, 14)}${winRect(x + 50, 260, 14, 14)}`
             : `${winRect(x + 10, 262, 18, 16)}${winRect(x + 48, 262, 18, 16)}`}
+        ${st.roofK > 0 ? roofPanels(x, flat, st.roofK) : ''}
         ${st.hasCool
           ? `<g data-k="cool" data-cool class="tobj${st.coolRunning ? ' trun' : ''}" style="--gs:0.9s">
               <path d="M${x + 56} ${flat ? 224 : 236} V${flat ? 204 : 212} M${x + 48} ${flat ? 208 : 216} H${x + 64} M${x + 51} ${flat ? 204 : 212} V${flat ? 212 : 220} M${x + 61} ${flat ? 204 : 212} V${flat ? 212 : 220}" stroke="#cfd6e8" stroke-width="1.4" fill="none"/>

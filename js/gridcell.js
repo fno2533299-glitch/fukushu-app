@@ -83,7 +83,7 @@ export function cellHydroNear(G, townId) {
   const t = G.t;
   if (!(G.plants || []).some((p) => (SURPLUS_HYDRO.includes(p.type) || isVre(p.type)) && plantReady(p, t))) return false;
   const net = networks(G, t, false).find((x) => x.nodes.includes(townId));
-  return !!net && (net.plants.some((p) => SURPLUS_HYDRO.includes(p.type) && plantReady(p, t)) || !!net.vre?.some((p) => plantReady(p, t))); // 1.54.0 太陽光・風力も
+  return !!net && (net.plants.some((p) => SURPLUS_HYDRO.includes(p.type) && plantReady(p, t)) || !!net.vre?.some((p) => p.type !== 'roof' && plantReady(p, t))); // 1.54.0 太陽光・風力も
 }
 export function addCellAsk(G, townId, { trigger = 'app', loadId = null } = {}) {
   if (!G || (G.era || 1) < CELL_ERA || !townId) return null;

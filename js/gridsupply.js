@@ -144,8 +144,8 @@ export function supplyPanel(g, lc) {
   const prevMix = prevY ? Mn.genMixOf(prevY) : null;
   const mixSrc = curMix || prevMix;
   const mixSum = mixSrc
-    ? mixSrc.pv + mixSrc.wind > 1e-6 // 1.54.0 太陽光・風力があるときは、見出しは 2 つだけ（内訳は開くと出る）
-      ? `火力 ${mixSrc.thermalPct}%・太陽光と風力 ${mixSrc.pvPct + mixSrc.windPct}%`
+    ? mixSrc.pv + mixSrc.wind + mixSrc.roof > 1e-6 // 1.54.0 太陽光・風力があるときは、見出しは 2 つだけ（内訳は開くと出る）
+      ? `火力 ${mixSrc.thermalPct}%・太陽光${mixSrc.wind > 1e-6 ? 'と風力' : ''} ${mixSrc.pvPct + mixSrc.windPct + mixSrc.roofPct}%`
       : `火力 ${mixSrc.thermalPct}%・水力 ${mixSrc.hydroPct}%${mixSrc.nuclear > 1e-6 ? `・原子力 ${mixSrc.nuclearPct}%` : ''}`
     : '';
   const mixSec = mixSrc ? sec('sup-mix', '今年の発電の割合', mixSum, genMixHtml(g)) : '';
@@ -311,7 +311,7 @@ export function genMixHtml(g) {
     const lbl = m.items.filter((x) => x.v > 1e-6).map((x) => `${x.name} ${x.pct}%`).join('、');
     return `<div class="${cls}" role="img" aria-label="発電の割合：${lbl}">${segs}</div>`;
   };
-  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}${m.wind > 1e-6 ? ` ・ 風力 ${m.windPct}%` : ''}${m.pv > 1e-6 ? ` ・ 太陽光 ${m.pvPct}%` : ''}`;
+  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}${m.wind > 1e-6 ? ` ・ 風力 ${m.windPct}%` : ''}${m.pv > 1e-6 ? ` ・ 太陽光 ${m.pvPct}%` : ''}${m.roof > 1e-6 ? ` ・ 屋根の太陽光 ${m.roofPct}%` : ''}`;
   let html = '<div class="gmix">';
   if (cur) {
     const leg = cur.items.filter((x) => x.v > 1e-6).map((x) => `<span><i class="gm-${x.key}"></i>${x.name} ${x.pct}%</span>`).join('');

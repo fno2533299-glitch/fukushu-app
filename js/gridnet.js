@@ -15,7 +15,7 @@ import { tramLoadFactor, tramVolt } from './gridtrain.js';
 import { lampLoadFactor } from './gridlight.js';
 import { SURPLUS_HYDRO } from './gridcell.js';
 import { acFlow } from './gridac.js';
-import { isKeep as isKeepVre, isVre, vreKw, vreNetKw, vrePlan } from './gridvre.js';
+import { isKeep as isKeepVre, isVre, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -147,8 +147,8 @@ export function capNow(G, p, t, forCommit = false, lc = null) {
   return capRaw(G, p, t, forCommit, lc) * (p.convUntil > t ? HZCONV.capK : 1);
 }
 function capRaw(G, p, t, forCommit, lc = null) {
+  if (isVre(p.type)) return vreKw(G, p, t); // 1.54.0 日射・風で決まる（屋根 roof は PLANTS にない）
   if (!P(p).ac || P(p).coal) return p.kw;
-  if (isVre(p.type)) return vreKw(G, p, t); // 1.54.0 日射・風で決まる
   if (p.type === 'pumped') {
     const eff = pumpedEff(p, lc, G);
     return Math.min(p.kw, (p.store || 0) * eff);
@@ -558,6 +558,7 @@ export function networks(G, t, dc) {
     }
     nets.get(r).plants.push(p);
   }
+  for (const p of roofList(G, t)) (nets.get(find(townVNodeS(G, split, p.site))).vre ||= []).push(p); // 1.54.1 住宅の屋根（現代だけ）
   for (const net of nets.values()) net.plants.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
   return [...nets.values()];
 }
@@ -1604,7 +1605,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     vreOut = vre.out(res.black ? 0 : vre.use);
     res.vre = vreOut;
     res.vreAble = res.black ? 0 : vre.V;
-    res.curtail = new Map(vre.list.map((x) => [x.p.id, res.black ? 0 : (x.cap * vre.cut) / vre.V]));
+    res.curtail = new Map(vre.list.map((x) => [x.p.id, res.black || !(vre.cut > 1e-9) ? 0 : x.cap - vreOut.get(x.p.id)]));
   }
   const fin = flowsFor(net.dc ? out : netOfWaste(out, res.plantWaste), (n) => res.served.get(n) * drK(n), res.pump, vlFin.map, res.surplusUse);
   if (surNoLoss) (res.surplusLoss = fin.loss - surNoLoss.loss), (res.surplusLine = fin.lineLoss - surNoLoss.lineLoss); // 損失の見込み（G.lossRatio）には入れない

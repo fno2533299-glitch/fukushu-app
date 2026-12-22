@@ -609,6 +609,7 @@ export function genMixOf(y) {
     { key: 'nuclear', name: '原子力', v: g0.nuclear || 0 },
     { key: 'wind', name: '風力', v: g0.wind || 0 }, // 1.54.0
     { key: 'pv', name: '太陽光', v: g0.pv || 0 },
+    { key: 'roof', name: '屋根の太陽光', v: g0.roof || 0 }, // 1.54.1
   ];
   const total = items.reduce((a, x) => a + x.v, 0);
   if (!(total > 1e-6)) return null;
@@ -629,6 +630,8 @@ export function genMixOf(y) {
     pvPct: Math.round(((g0.pv || 0) / total) * 100),
     wind: g0.wind || 0,
     windPct: Math.round(((g0.wind || 0) / total) * 100),
+    roof: g0.roof || 0,
+    roofPct: Math.round(((g0.roof || 0) / total) * 100),
   };
 }
 

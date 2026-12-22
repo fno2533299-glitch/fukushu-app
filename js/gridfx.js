@@ -274,7 +274,7 @@ export function miniHtml(g) {
   const rtext = nr?.miss ? `届かない<br>${kw(nr.miss)}` : margin == null ? '予備 —' : `予備 ${nr?.many ? '最小' : ''}${margin < 0 ? '不足' : margin > 1 ? '100%超' : pct(margin)}`;
   // 1.6.1 色見本（1行）：需要・届いた量と、いま建っている電源の種類だけ（色は需給のパネルと同じ）
   const has = (f) => g.plants.some((p) => f(Gm.PLANTS[p.type]));
-  const key = ['<span><i class="gk-dem"></i>需要</span>', '<span><i class="gk-sv"></i>届いた量</span>', g.plants.some((p) => Gm.isHydroType(p.type)) ? '<span><i class="gk-hy"></i>水力</span>' : '', g.plants.some((p) => p.type === 'pv') ? '<span><i class="gk-pv"></i>太陽光</span>' : '', g.plants.some((p) => p.type === 'wind') ? '<span><i class="gk-wind"></i>風力</span>' : '', has((D) => D.coal && D.ac) ? '<span><i class="gk-co"></i>火力</span>' : '', has((D) => !D.ac) ? '<span><i class="gk-dc"></i>直流火力</span>' : ''].join('');
+  const key = ['<span><i class="gk-dem"></i>需要</span>', '<span><i class="gk-sv"></i>届いた量</span>', g.plants.some((p) => Gm.isHydroType(p.type)) ? '<span><i class="gk-hy"></i>水力</span>' : '', g.plants.some((p) => p.type === 'pv') || Gm.roofK(g) > 0 ? '<span><i class="gk-pv"></i>太陽光</span>' : '', g.plants.some((p) => p.type === 'wind') ? '<span><i class="gk-wind"></i>風力</span>' : '', has((D) => D.coal && D.ac) ? '<span><i class="gk-co"></i>火力</span>' : '', has((D) => !D.ac) ? '<span><i class="gk-dc"></i>直流火力</span>' : ''].join('');
   return `<span class="gmplot"><svg class="gmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${night}${days}
       ${o.cap <= max ? `<line x1="0" x2="${W}" y1="${P(Y(o.cap))}" y2="${P(Y(o.cap))}" class="gmcap"/>` : ''}
       <path d="${area(() => 0, (h) => h[5])}" class="gmhy"/>
@@ -756,6 +756,7 @@ export function showYearSummary(g) {
               if (gm.hydro > 0 || !parts.length) parts.push(`水力 ${gm.hydroPct}%${gm.pumped > 0 ? `（うち揚水 ${gm.pumpedPct}%）` : ''}`);
               if (gm.wind > 0) parts.push(`風力 ${gm.windPct}%`);
               if (gm.pv > 0) parts.push(`太陽光 ${gm.pvPct}%`);
+              if (gm.roof > 0) parts.push(`屋根の太陽光 ${gm.roofPct}%`);
               return parts.join('・');
             },
             arrow: '',

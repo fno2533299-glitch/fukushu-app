@@ -4,10 +4,10 @@
 
 import { nodeOf, nodesOf, PUMPED_HOURS, seasonOf, YEAR_DAYS } from './griddata.js';
 import { addReport, fmtKw } from './gridevents.js';
-import { evOn, flowHash, flowRegionOf, plantReady, rainOf } from './gridnet.js';
+import { evOn, flowHash, flowRegionOf, loadKw, plantReady, rainOf } from './gridnet.js';
 
-export const VRE_TYPES = ['pv', 'wind'];
-export const isVre = (type) => type === 'pv' || type === 'wind';
+export const VRE_TYPES = ['pv', 'wind']; // 建てる発電所
+export const isVre = (type) => type === 'pv' || type === 'wind' || type === 'roof'; // roof＝住宅の屋根（1.54.1。G.plants には入れず、網を作るときに足す）
 
 // ---- 日射（太陽光）----
 export const PV_K = 0.85; // パネルの温度・汚れ・パワーコンディショナの損失をまとめた係数
@@ -56,7 +56,7 @@ export const windFactor = (G, site, t) => (windStop(G, t) ? 0 : windPower(windAt
 
 // 出力の割合（定格に対する割合）と、この 1 時間に出せる kW
 export const vreFactor = (G, type, site, t) => (type === 'pv' ? pvFactor(G, site, t) : type === 'wind' ? windFactor(G, site, t) : 0);
-export const vreKw = (G, p, t) => p.kw * vreFactor(G, p.type, p.site, t);
+export const vreKw = (G, p, t) => (p.type === 'roof' ? roofKw(G, p, t).out : p.kw * vreFactor(G, p.type, p.site, t));
 // 網の太陽光・風力がその時刻に出せる kW の合計（見込みにも使う。天気は種で決まるので当たる）
 export function vreNetKw(G, net, t) {
   if (!net.vre?.length) return 0;
@@ -75,6 +75,44 @@ export function vreCf(G, type, site) {
   if (CF.size > 200) CF.clear();
   CF.set(key, s / H);
   return s / H;
+}
+
+// ---- 1.54.1 住宅の屋根の太陽光。町ごと ＝ 家庭の契約 × min(1, 0.15 × 現代に入ってからの年数)。保存するのは G.era7At だけ ----
+export const ROOF_YEAR = 0.15;
+export const ROOF_FEEDER = 3000; // 配電線 1 本が受け持つ家庭の契約 kW
+export const ROOF_R = 2.2; // Ω。線と変圧器を合わせて 6.6 kV 側に直した値
+export const ROOF_DV = (ROOF_FEEDER * 1000 * ROOF_R) / 6600 ** 2; // 契約と同じ電力が逆に流れたときの電圧の上がり（15.2%）
+export const ROOF_V = 101; // V。配電線の根元
+export const ROOF_VMAX = 107; // V。これを超えないように屋根の側で抑える
+export const ROOF_REV = (ROOF_VMAX / ROOF_V - 1) / ROOF_DV; // 逆に流せる上限（契約の 39.2%）
+export const roofK = (G, t = G.t) => ((G.era || 1) >= 7 && G.era7At != null ? Math.min(1, Math.max(0, (ROOF_YEAR * (t - G.era7At)) / (24 * YEAR_DAYS))) : 0);
+// 屋根のある町の一覧（網に足す形。id は roof:町）
+export function roofList(G, t = G.t) {
+  const k = roofK(G, t);
+  if (!(k > 0)) return [];
+  const by = new Map();
+  for (const l of G.loads || []) if (l.type === 'home' && l.kw > 0) by.has(l.town) ? by.get(l.town).push(l) : by.set(l.town, [l]);
+  return [...by].map(([town, homes]) => {
+    const c = homes.reduce((a, l) => a + l.kw, 0);
+    return { id: `roof:${town}`, type: 'roof', site: town, kw: c * k, c, homes, readyAt: 0, downUntil: 0, hold: 0 };
+  });
+}
+// raw＝日射どおり、out＝配電線の電圧で抑えたあと。use＝家庭がいま使う分（抑えるかどうかに要るときだけ数える）
+export function roofKw(G, p, t, full = false) {
+  const raw = p.kw * pvFactor(G, p.site, t);
+  if (!full && raw <= ROOF_REV * p.c) return { raw, out: raw };
+  const use = p.homes.reduce((a, l) => a + loadKw(G, l, t), 0);
+  return { raw, use, out: Math.min(raw, use + ROOF_REV * p.c) };
+}
+// 町の詳細用：いまの出力・家庭の使う分・逆潮流・配電線の先の電圧
+export function roofInfo(G, town) {
+  const p = roofList(G).find((x) => x.site === town);
+  if (!p) return null;
+  const t = Math.max(0, G.t - 1), x = roofKw(G, p, t, true);
+  const on = (G.last?.towns?.[town]?.r || 0) > 0; // 町に電気が来ている（止まった網では、屋根の側も止まる）
+  const out = G.last?.roof?.[town] || 0;
+  const rev = out - x.use;
+  return { kw: p.kw, k: roofK(G), c: p.c, on, raw: x.raw, use: x.use, out, vCut: on ? x.raw - x.out : 0, netCut: on ? Math.max(0, x.out - out) : 0, rev, dv: (rev / p.c) * ROOF_DV, feeders: Math.max(1, Math.ceil(p.c / ROOF_FEEDER)) };
 }
 
 // ---- 余ったときの順番（runNet から）：火力・調整池・貯水池を最低まで → 揚水でくみ上げる →（電解槽）→ 太陽光・風力を抑える → 流れ込み式・原子力を下げる ----
@@ -122,8 +160,13 @@ export function vrePlan(G, net, t, units, ready, capOf) {
   };
   // 余っているときの割り振りの順：原子力・流れ込み式を先に満たし、ほかは最低出力のまま
   S.order = (us) => (S.over ? [...us.filter((u) => u.p.type === 'nuclear'), ...us.filter((u) => u.p.type === 'ror'), ...us.filter((u) => !isKeep(u.p.type))] : us);
-  // 発電所ごとの出力（同じ割合で抑える）
-  S.out = (use = S.use) => new Map(list.map((x) => [x.p.id, x.cap * (use / V)]));
+  // 発電所ごとの出力（同じ割合で抑える。1.54.1 屋根は、大きな発電所を全部抑えたあと）
+  const V2 = list.reduce((a, x) => a + (x.p.type === 'roof' ? x.cap : 0), 0), V1 = V - V2;
+  S.out = (use = S.use) => {
+    if (!(V2 > 0)) return new Map(list.map((x) => [x.p.id, x.cap * (use / V)]));
+    const c = Math.max(0, V - use), c1 = Math.min(c, V1), k1 = V1 > 0 ? 1 - c1 / V1 : 0, k2 = Math.max(0, 1 - (c - c1) / V2);
+    return new Map(list.map((x) => [x.p.id, x.cap * (x.p.type === 'roof' ? k2 : k1)]));
+  };
   return S;
 }
 
@@ -132,7 +175,7 @@ export const CURTAIL_FACT = '史実：2018年10月13日、九州本土で太陽�
 export const CURTAIL_UNITS = ['generation-U10', 'denken3-denryoku-U04', 'power-system-U05'];
 export function curtailHour(G, r, t) {
   const cut = { pv: 0, wind: 0 };
-  for (const p of r.net.vre) cut[p.type] += r.curtail.get(p.id) || 0;
+  for (const p of r.net.vre) cut[p.type === 'wind' ? 'wind' : 'pv'] += r.curtail.get(p.id) || 0; // 屋根も太陽光に
   const sum = cut.pv + cut.wind;
   if (!(sum > 1)) return;
   const d = Math.floor(t / 24);

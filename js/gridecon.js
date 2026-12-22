@@ -385,7 +385,7 @@ export function meritOrderNets(G, lc, econPlants = null) {
     const netRec = (G.last?.nets || []).find((n) => !!n.dc === !!net.dc && (!net.dc ? n.hz === f0 : true) && net.nodes.includes(n.main));
     const towns = net.nodes.filter((id) => nodeOf(G, id)?.town);
     // 1.54.0 太陽光・風力のある網は、先に使う分を引いた残りの需要で見る
-    const vreOut = (net.vre || []).reduce((a, p) => a + (G.last?.plants?.[p.id] || 0), 0);
+    const vreOut = (net.vre || []).reduce((a, p) => a + ((p.type === 'roof' ? G.last?.roof?.[p.site] : G.last?.plants?.[p.id]) || 0), 0);
     const demand = Math.max(0, (netRec ? netRec.load : towns.reduce((a, id) => a + (G.last?.towns?.[id]?.d || 0), 0)) - vreOut);
     const mainId = netRec?.main || [...towns].sort((a, b) => (G.last?.towns?.[b]?.d || 0) - (G.last?.towns?.[a]?.d || 0))[0] || ready[0].site;
     const mainName = nodeOf(G, mainId)?.name || mainId;

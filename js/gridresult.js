@@ -38,6 +38,7 @@ function genMixHtml(gm) {
     ['pumped', '揚水', gm.pumpedPct, 'var(--gpump, #60a5fa)'],
     ['wind', '風力', gm.windPct || 0, 'var(--gwind, #5aa469)'], // 1.54.0
     ['pv', '太陽光', gm.pvPct || 0, 'var(--gpv, #d9a300)'],
+    ['roof', '屋根の太陽光', gm.roofPct || 0, 'var(--groof, #ead07a)'], // 1.54.1
   ].filter(([, , p]) => p > 0);
   if (!segs.length) return '';
   const bar = segs.map(([, nm, p, col]) => `<i style="width:${p}%;background:${col}" title="${nm} ${p}%"></i>`).join('');

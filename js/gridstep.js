@@ -24,7 +24,7 @@ import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
-import { curtailHour, isVre } from './gridvre.js';
+import { curtailHour, isVre, roofK } from './gridvre.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 // 1.42.0 最低出力の余りで周波数が上がったお知らせ（網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える）
@@ -145,6 +145,7 @@ function vqcOltcHour(G, lc, t, reach, stg6, sol) {
 
 export function step(G, lc) {
   const t = G.t;
+  if ((G.era || 1) >= 7 && G.era7At == null) G.era7At = t; // 1.54.1 開発者モード・デモで現代から始めたとき
   if (t % 24 === 0) daily(G, lc);
   expireMachAsks(G); // 1.18.0 14日過ぎた工場の相談を終了する
   researchHour(G, lc); // 1.8.2 研究開発の完成・1.25.0 技術の研究の完成
@@ -762,6 +763,14 @@ export function step(G, lc) {
       for (const p of net.vre) {
         if (!r.vre.has(p.id)) continue;
         const o = r.vre.get(p.id), c = r.curtail.get(p.id) || 0;
+        if (p.type === 'roof') { // 1.54.1 住宅の屋根：発電所の一覧には出さず、町ごとに持つ
+          (last.roof ||= {})[p.site] = o;
+          if (c > 1e-6) (last.curtail ||= {})[p.id] = c;
+          yg.roof = (yg.roof || 0) + o;
+          gen.vre += o;
+          curtailSum += c;
+          continue;
+        }
         last.plants[p.id] = o;
         if (c > 1e-6) (last.curtail ||= {})[p.id] = c;
         const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
@@ -1244,8 +1253,9 @@ export function step(G, lc) {
   G.last = last;
   if (missionsOn(G)) missionHour(G, last, anyShed || anyBlack);
   if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * ((loss - surLoss) / Math.max(served, 1e-9)));
-  const hasVre = G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
-  const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), 0) * 10) / 10;
+  const roofSum = last.roof ? Object.values(last.roof).reduce((a, b) => a + b, 0) : 0; // 1.54.1 屋根は太陽光に足す
+  const hasVre = (roofK(G, t) > 0 && G.loads.some((l) => l.type === 'home')) || G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
+  const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), k === 'pv' ? roofSum : 0) * 10) / 10;
   G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : [])]);
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);

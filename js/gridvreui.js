@@ -72,10 +72,11 @@ export function vreDetailHtml(g, p, ps) {
 
 // 需給パネル：天気と風、抑えた量
 export function vreSupply(g) {
+  const roof = Gm.roofList(g), roofC = roof.reduce((a, p) => a + p.kw, 0); // 1.54.1 住宅の屋根
   const list = (g.plants || []).filter((p) => Gm.isVre(p.type) && p.readyAt <= g.t);
-  if (!list.length) return null;
+  if (!list.length && !roof.length) return null;
   const day = Math.floor(g.t / 24);
-  const regs = [...new Set(list.filter((p) => p.type === 'pv').map((p) => Gm.flowRegionOf(g, p.site)))];
+  const regs = [...new Set([...list.filter((p) => p.type === 'pv'), ...roof].map((p) => Gm.flowRegionOf(g, p.site)))];
   const wsites = [...new Set(list.filter((p) => p.type === 'wind').map((p) => p.site))];
   const kwOf = (f) => list.filter(f).reduce((a, p) => a + p.kw, 0);
   const row = (d) => [
@@ -88,7 +89,7 @@ export function vreSupply(g) {
   const cutNow = Object.values(g.last?.curtail || {}).reduce((a, b) => a + b, 0);
   return {
     sum: `あした ${regs.length ? Gm.SKY_NAME[Gm.skyOf(g, regs[0], day + 1)] : `風 ${windTxt(windRange(g, wsites[0], day + 1))}`}${cut > 1 ? `・今年 ${p1(cut / able)} 抑えた` : ''}`,
-    html: `${line('pv', '太陽光')}${line('wind', '風力')}<p class="small">きょう：${row(day)}<br>あした：<b>${row(day + 1)}</b></p>
+    html: `${line('pv', '太陽光')}${roofC > 0 ? `<p class="spread grow"><span>屋根の太陽光${info('reverse')}</span><b>${kw(Object.values(g.last?.roof || {}).reduce((a, b) => a + b, 0))}／${kw(roofC)}</b></p>` : ''}${line('wind', '風力')}<p class="small">きょう：${row(day)}<br>あした：<b>${row(day + 1)}</b></p>
       <p class="small">抑えた量${info('curtail')}：${cutNow > 1 ? `いま ${kw(cutNow)}・` : ''}今年 ${cut > 1 ? `${mwh(cut)}（出せた分の ${p1(cut / able)}）` : 'なし'}</p><p class="small note">${INERTIA_TXT}</p>`,
   };
 }
@@ -96,11 +97,24 @@ export function vreSupply(g) {
 // 運転パネル：優先順位の一覧の上に出す 1 行（並べ替えの対象ではない）
 export function vreRunHtml(g) {
   const list = (g.plants || []).filter((p) => Gm.isVre(p.type) && p.readyAt <= g.t);
-  if (!list.length) return '';
+  const rn = Gm.roofList(g).length, rv = Object.values(g.last?.roof || {});
+  if (!list.length && !rn) return '';
   const cut = Object.values(g.last?.curtail || {}).reduce((a, b) => a + b, 0);
   const part = ['pv', 'wind'].map((k) => {
     const l = list.filter((p) => p.type === k);
     return l.length ? `${Gm.PLANTS[k].short} ${l.length} か所 <b>${kw(l.reduce((a, p) => a + (g.last?.plants?.[p.id] || 0), 0))}</b>` : '';
-  }).filter(Boolean).join('・');
+  }).concat(rn ? `屋根の太陽光 ${rn} 町 <b>${kw(rv.reduce((a, b) => a + b, 0))}</b>` : '').filter(Boolean).join('・');
   return `<div class="rplant gvfirst"><div class="rpmain"><p class="spread"><b>先に使う（燃料なし）</b>${cut > 1 ? `<span class="st st-min">${kw(cut)} 抑えている</span>` : ''}</p><p class="small">${part}</p></div></div>`;
+}
+
+// 1.54.1 町の詳細：住宅の屋根の太陽光と、配電線の先の電圧
+export function roofTownHtml(g, id) {
+  const r = Gm.roofInfo(g, id);
+  if (!r) return '';
+  const flow = !r.on ? '町の網が止まっているので休み' : r.rev > 0.5 ? `家庭が使う分 ${kw(r.use)} を引いて、<b>${kw(r.rev)} が逆に流れている</b>` : `家庭が使う分 ${kw(r.use)}（逆には流れていない）`;
+  const v = Gm.ROOF_V * (1 + r.dv);
+  const cut = r.vCut > 0.5 ? `<br>${Gm.ROOF_VMAX} V を超えそうなので、屋根の側で ${kw(r.vCut)} 抑えている` : r.netCut > 0.5 ? `<br>網の電気が余っているので、${kw(r.netCut)} 抑えている` : '';
+  return `<h3>屋根の太陽光${info('reverse')}</h3>
+    <p class="small">いま <b>${kw(r.out)}</b>／${kw(r.kw)}（家庭の契約の ${p0(r.k)}）<br>${flow}</p>
+    ${r.on && r.rev > 0.5 ? `<p class="small">配電線の先の電圧 <b>${v.toFixed(1)} V</b>（+${(r.dv * 100).toFixed(1)}%）${cut}</p>` : cut ? `<p class="small">${cut.slice(4)}</p>` : ''}`;
 }
