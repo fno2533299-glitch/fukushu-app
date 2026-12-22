@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import {
-  convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
+  convEff, convsAt, DAM_HOURS, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
   lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, nucInspDays, optOn, plantFuel, plantGov, plantLo, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
@@ -13,6 +13,8 @@ import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
 import { lampLoadFactor } from './gridlight.js';
+import { SURPLUS_HYDRO } from './gridcell.js';
+import { acFlow } from './gridac.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -697,6 +699,13 @@ export function dispatch(units, need) {
   }
   return { out, waste, short: Math.max(0, rest) };
 }
+// 1.53.0 調整池・貯水池で、この 1 時間に o kW で動かしたときにあふれる分（kWh）。gridstep.js の池の計算と同じ式
+export const SURPLUS_LOSS_K = 1.03; // 余った電気を渡すときの損失の見込み
+export function pondRaw(G, p, t, o) {
+  return p.store + p.kw * hydroTurbK(G, p) * flowFactor(G, t, p) * (p.type === 'dam' ? 0.4 : POND_HOURS / 24) - o;
+}
+export const pondMax = (p) => p.kw * (p.type === 'dam' ? DAM_HOURS : POND_HOURS);
+export const spillNow = (G, p, t, o) => Math.max(0, pondRaw(G, p, t, o) - pondMax(p));
 // 1.42.0 最低出力の余り（waste）を、最低出力で運転している発電機に最低出力の割合で分ける（発電機 → kW）。流れの計算にはこの分を引いた出力を渡す
 export function splitWaste(units, out, waste) {
   const m = new Map();
@@ -1198,7 +1207,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
     return hvAt.get(vn) || [];
   };
-  const flowsFor = (out, served, pumpMap = null, varMap = null) => {
+  const flowsFor = (out, served, pumpMap = null, varMap = null, surMap = null) => {
     const inj = new Map();
     const add = (n, p, q) => {
       const v = inj.get(n) || { p: 0, q: 0 };
@@ -1220,6 +1229,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     if (o.fcInj) {
       for (const [vn, p] of o.fcInj) if (Math.abs(p) > 1e-9) add(vn, p, 0);
     }
+    if (surMap) for (const [n, kw] of surMap) if (kw > 0) add(tKey(n), kw, 0); // 1.53.0 余った電気の契約（電解槽）
     if (pumpMap) {
       for (const p of ready) {
         const pw = pumpMap.get(p.id) || 0;
@@ -1440,6 +1450,83 @@ function runNet(G, lc, t, net, dem, fc, o) {
       }
     }
   }
+  // 1.53.0 余った電気の契約：燃料をたかずに余っている分（最低出力の余り・流れ込みの使っていない水・池からあふれる水）だけを、契約した町の電解槽に渡す
+  // 需要・届いた割合・停電には入れない。負荷遮断・全停電の時間は 0。この分で線が容量を超えるなら、その町の分を半分、それでも超えるなら 0
+  let surNoLoss = null;
+  if (G.surplus?.towns && !net.dc && !res.black && alive.length) {
+    const vn = net.vnodes || net.nodes;
+    const cs = Object.entries(G.surplus.towns).filter(([n, c]) => !c.off && c.kw > 0 && vn.includes(townVNodeS(G, split(), n)));
+    if (cs.length) {
+      res.surplusUse = new Map();
+      res.surplusWhy = new Map();
+      const stop = res.shed > 0 || ratio < 0.999;
+      const hy = stop ? [] : alive.filter((u) => SURPLUS_HYDRO.includes(u.p.type)).map((u) => {
+        const o1 = out.get(u.p.id) || 0;
+        const head = Math.max(0, u.cap - o1);
+        return { id: u.p.id, ror: u.p.type === 'ror', kw: u.p.type === 'ror' ? head : Math.min(head, spillNow(G, u.p, t, o1)) };
+      });
+      const w0 = stop ? 0 : res.waste;
+      const rorSum = hy.reduce((a, x) => a + (x.ror ? x.kw : 0), 0);
+      const splSum = hy.reduce((a, x) => a + (x.ror ? 0 : x.kw), 0);
+      const k = Math.min(1, (w0 + rorSum + splSum) / SURPLUS_LOSS_K / cs.reduce((a, [, c]) => a + c.kw, 0));
+      if (k > 1e-6) {
+        // 使う kW の合計から、使ったあとの出力と余りを作る（使う順：最低出力の余り → 流れ込み → あふれる水）
+        const at = (use) => {
+          let g = use * SURPLUS_LOSS_K;
+          const w = Math.min(g, w0);
+          g -= w;
+          const r = Math.min(g, rorSum);
+          g -= r;
+          const s = Math.min(g, splSum);
+          const o2 = new Map(out);
+          for (const x of hy) if (x.kw > 0) o2.set(x.id, (o2.get(x.id) || 0) + (x.ror ? (r * x.kw) / rorSum : (s * x.kw) / splSum));
+          return { out: o2, waste: w0 - w, src: { waste: w, ror: r, spill: s } };
+        };
+        const vlS = calcVarLoss(new Set(alive.map((u) => u.p.id)), new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([id]) => id)));
+        const flow = (a, m) => flowsFor(netOfWaste(a.out, splitWaste(alive, a.out, a.waste)), (n) => ratio * drK(n), res.pump, vlS.map, m);
+        let cur = at(0), base = flow(cur, null), sum = 0;
+        surNoLoss = base;
+        // 交流潮流でも見る：渡したために、電圧が 0.95 pu を下回る・解けない（電圧崩壊）・線の容量を超えるなら渡さない
+        const acOf = (fl) => {
+          const ac = acFlow(G, net, t, fl.inj, fl.gens, { pumping: new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([id]) => id)) });
+          if (ac.none) return { v: 1, u: 0 };
+          if (!ac.ok) return { v: 0, u: 99 };
+          let u = 0;
+          for (const e of net.edges) {
+            const al = ac.lines.get(e.id), c1 = lineCapAt(e, ac.hz || 50, t) * lineCircuits(e, t);
+            if (al && c1 > 1e-9) u = Math.max(u, Math.max(Math.hypot(al.pa, al.qa), Math.hypot(al.pb, al.qb)) / c1);
+          }
+          return { v: Math.min(...ac.V.values()), u };
+        };
+        let ac0 = null;
+        const acBad = (fl) => {
+          const a = acOf(fl);
+          if (a.v >= 0.95 && a.u <= 1) return false;
+          ac0 ||= acOf(surNoLoss);
+          return a.v === 0 || (a.v < 0.95 && a.v < ac0.v - 1e-6) || (a.u > 1 && a.u > ac0.u + 1e-6);
+        };
+        for (const [n, c] of cs) {
+          for (const f of [1, 0.5]) {
+            const use = c.kw * k * f;
+            const m = new Map(res.surplusUse).set(n, use);
+            const a = at(sum + use);
+            const fl = flow(a, m);
+            if ([...fl.flows].some(([id, x]) => x.util > 1 && x.util > (base.flows.get(id)?.util || 0) + 1e-9) || acBad(fl)) {
+              res.surplusWhy.set(n, 'line');
+              continue;
+            }
+            res.surplusUse.set(n, use);
+            (cur = a), (base = fl), (sum += use);
+            break;
+          }
+        }
+        for (const [id, v] of cur.out) out.set(id, v);
+        res.waste = cur.waste;
+        res.surplusSrc = cur.src;
+      }
+      for (const [n] of cs) if (!res.surplusUse.has(n) && !res.surplusWhy.has(n)) res.surplusWhy.set(n, stop ? 'short' : 'none');
+    }
+  }
   // 1.42.0 最低出力の余りで周波数が上がる：Δf = ＋余り ÷ K（K は余りの枝の系統定数。最低出力の発電機もガバナが蒸気を絞って受ける。原子力などの負荷制限は入らない）
   if (!net.dc && !res.black && alive.length && res.waste > 1e-6 && res.K > 0) {
     const xw = res.waste / res.K;
@@ -1465,7 +1552,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const vlFin = calcVarLoss(new Set(alive.map((u) => u.p.id)), pumpIds);
   // 1.10.2 最低出力で捨てた分を、最低出力で運転している発電機に按分（5.2 の発電所ごとの表示）。1.42.0 流れの計算の前に決め、流れには引いた出力を渡す
   res.plantWaste = splitWaste(alive, out, res.waste);
-  const fin = flowsFor(net.dc ? out : netOfWaste(out, res.plantWaste), (n) => res.served.get(n) * drK(n), res.pump, vlFin.map);
+  const fin = flowsFor(net.dc ? out : netOfWaste(out, res.plantWaste), (n) => res.served.get(n) * drK(n), res.pump, vlFin.map, res.surplusUse);
+  if (surNoLoss) (res.surplusLoss = fin.loss - surNoLoss.loss), (res.surplusLine = fin.lineLoss - surNoLoss.lineLoss); // 損失の見込み（G.lossRatio）には入れない
   res.flows = fin.flows;
   res.subs = fin.subs;
   res.varLoss = vlFin.sum;

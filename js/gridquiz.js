@@ -99,6 +99,7 @@ export async function openConsultFromGrid(askId) {
   if (kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
   if (kind === 'light') return openLightConsultFromGrid(askId); // 1.32.0
   if (kind === 'drive') return openDriveConsultFromGrid(askId); // 1.34.0
+  if (kind === 'cell') return openCellConsultFromGrid(askId); // 1.53.0
   const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
@@ -186,6 +187,35 @@ export async function openLightConsultFromGrid(askId) {
       const r = Gm.deliverLightAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の商店街はおまかせ（今の白熱電球のまま・見返りなし）で済ませた`);
+      return r;
+    },
+  });
+}
+
+// 1.53.0 肥料工場の相談（水の電気分解の電解槽）
+export async function openCellConsultFromGrid(askId) {
+  const T = await import('./gridcellui.js');
+  const g = G();
+  T.openCellConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(Gm.CELL_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveCellModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverCell(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の肥料工場に ${r.id} を納めた（相談料 +${yenShort(r.fee)}${r.surplus ? '・余った電気の契約' : ''}）`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverCellAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の肥料工場はおまかせ（見返りなし）で済ませた`);
       return r;
     },
   });

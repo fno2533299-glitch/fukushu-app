@@ -29,7 +29,7 @@ export function summaryPanel() {
     title: `前回からの結果（${span}）`,
     html: `<div class="gsum">
       <p class="spread"><span>利益</span><b class="${s.profit < 0 ? 'gneg' : ''}">${s.profit >= 0 ? '+' : ''}${yen(s.profit)}</b></p>
-      <p class="small">売電 ${yen(s.rev)} − 燃料 ${yen(s.fuel)} − 保守 ${yen(s.maint)} − 修理 ${yen(s.repair)}${s.loan ? ` − 返済 ${yen(s.loan)}` : ''}</p>
+      <p class="small">売電 ${yen(s.rev)}${s.surplus ? ` ＋ 余った電気 ${yen(s.surplus)}` : ''} − 燃料 ${yen(s.fuel)} − 保守 ${yen(s.maint)} − 修理 ${yen(s.repair)}${s.loan ? ` − 返済 ${yen(s.loan)}` : ''}</p>
       <p class="small">届かなかった電力量 ${Math.round(s.unserved).toLocaleString('ja-JP')} kWh${bad.length ? ` ・ ${bad.join(' ・ ')}` : s.unserved < 1 ? ' ・ 停電なし' : ''}${s.apps ? ` ・ 新しい申し込み ${s.apps}件` : ''}</p>
       ${s.notes.length ? `<ul class="gnotes">${s.notes.map((n) => `<li>${A.esc(n)}</li>`).join('')}</ul>` : ''}
       ${waitingHtml(G())}
@@ -360,6 +360,8 @@ export function listPanel(g, lc) {
         const lAsk = a.type === 'lamp' ? Gm.lightAskForTown(gg, a.town) : null; // 1.32.0
         const dAsk = a.type === 'factory' ? Gm.driveAskForTown(gg, a.town) : null; // 1.34.0
         if (dAsk?.at === gg.t && dAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の製紙工場から相談が届いた（抄紙機の駆動）`, { label: '相談を見る', onClick: () => openConsultFromGrid(dAsk.id) });
+        const cAsk = a.type === 'factory' ? Gm.cellAskForTown(gg, a.town) : null; // 1.53.0
+        if (cAsk?.at === gg.t && cAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の肥料工場から相談が届いた（水の電気分解）`, { label: '相談を見る', onClick: () => openConsultFromGrid(cAsk.id) });
         if (lAsk?.at === gg.t && lAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の商店街から相談が届いた（売り場の照明）`, { label: '相談を見る', onClick: () => openConsultFromGrid(lAsk.id) });
         if (tf) band(J.factText(tf));
         tutEv('app:accept');

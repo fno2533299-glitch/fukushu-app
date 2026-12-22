@@ -3,12 +3,12 @@
 
 import * as J from './gridjapan.js';
 import {
-  AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, hydroTurbK, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  nucInspDays, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
+  AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
+  nucInspDays, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
-  DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
-  restrictOn, solve, splitSites, subVarActive, townVNode, townVNodeS,
+  DROOP, evOn, explainStep, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pondMax, pondRaw, pumpedEff, RESTRICT_TYPES,
+  restrictOn, solve, spillNow, splitSites, subVarActive, townVNode, townVNodeS,
 } from './gridnet.js';
 import {
   addReport, daily, failures, fmtKw, hzCheck, hzConvHour, INCIDENTS, incWhy, lineName, litPathLines, migrateApps121, missionHour, missionsOn,
@@ -18,6 +18,7 @@ import { bustleAll, bustleRateK, deficitAdvice, econEstimate, finishDualHz, fini
 import { ctrlFinish, ctrlHour, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { dssOn, evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
+import { surplusHour } from './gridcell.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
@@ -266,6 +267,8 @@ export function step(G, lc) {
   // お金と記録
   const quality = new Map();
   let fuel = 0, opFuel = 0, loss = 0, lineLossSum = 0, subLossSum = 0, wasteSum = 0, worst = 0, anyShed = false, anyBlack = false, anyBad = false, hzLoad = -1;
+  const surUse = new Map(); // 1.53.0 余った電気の契約で渡した kW（町ごと）
+  let surLoss = 0, surSpill = 0;
   const fuelEntries = [];
   let afcNet = false, afcBad = false; // 1.15.0 M31：AFC の網があったか・その網で品質の低下があったか
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
@@ -399,6 +402,7 @@ export function step(G, lc) {
           if (al && ac.ok) ((G.acDayPQ ||= {})[e.id] ||= {})[isDay ? 'day' : 'night'] = { pa: Math.round(al.pa * 10) / 10, qa: Math.round(al.qa * 10) / 10, pb: Math.round(al.pb * 10) / 10, qb: Math.round(al.qb * 10) / 10 };
         }
         let deltaLoss = newEdgeLoss - oldEdgeLoss;
+        if (r.surplusLine && oldEdgeLoss > 1e-9) r.surplusLoss += r.surplusLine * (newEdgeLoss / oldEdgeLoss - 1); // 1.53.0
         r.lineLoss = Math.max(0, (r.lineLoss ?? r.loss) + deltaLoss);
         r.loss = Math.max(0, r.loss + deltaLoss);
         const slackGens = (r.genInj || []).filter((g) => g.on !== false && g.v === ac.slack).sort((a, b) => b.kw - a.kw || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
@@ -728,16 +732,9 @@ export function step(G, lc) {
         yg.hydro = (yg.hydro || 0) + o;
         if (p.type === 'pumped') yg.pumped = (yg.pumped || 0) + o;
       }
-      if (p.type === 'pond') {
-        const maxS = p.kw * POND_HOURS;
-        const raw = p.store + p.kw * hydroTurbK(G, p) * flowFactor(G, t, p) * (POND_HOURS / 24) - o;
-        const sp = Math.max(0, raw - maxS);
-        if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
-        p.store = Math.max(0, Math.min(maxS, raw));
-      } else if (p.type === 'dam') {
-        const maxS = p.kw * DAM_HOURS;
-        const raw = p.store + p.kw * hydroTurbK(G, p) * flowFactor(G, t, p) * 0.4 - o;
-        const sp = Math.max(0, raw - maxS);
+      if (p.type === 'pond' || p.type === 'dam') {
+        const maxS = pondMax(p), raw = pondRaw(G, p, t, o);
+        const sp = spillNow(G, p, t, o);
         if (sp > 0) (p.spill = (p.spill || 0) + sp), (ec.spill = (ec.spill || 0) + sp);
         p.store = Math.max(0, Math.min(maxS, raw));
       }
@@ -761,6 +758,13 @@ export function step(G, lc) {
     lineLossSum += r.lineLoss ?? r.loss;
     subLossSum += r.subLoss ?? 0;
     wasteSum += r.waste || 0;
+    // 1.53.0 余った電気の契約：電圧崩壊で止まった町には渡さない
+    if (r.surplusUse) {
+      for (const [n, kw] of r.surplusUse) if (!r.vCollapse && !(G.vCut?.[n]?.until > t) && !(G.acLast?.t === t && G.acLast.towns[n]?.collapse && !G.acLast.towns[n].grace)) surUse.set(n, kw);
+      for (const [n, k] of r.surplusWhy) (last.surplusWhy ||= {})[n] = k;
+      surLoss += r.surplusLoss || 0;
+      surSpill += (r.surplusSrc?.ror || 0) + (r.surplusSrc?.spill || 0);
+    }
     last.cap += r.cap;
     for (const e of net.edges) {
       const f = r.flows.get(e.id);
@@ -990,6 +994,22 @@ export function step(G, lc) {
     if (G.debt < 0.5) G.debt = 0;
   } else if (G.loanUntil > t) loan = rev * DEBT_RATE;
   G.yen += rev - loan - fuel;
+  // 1.53.0 余った電気の売り上げ：需要・料金の倍率・返済の割合とは別に数える
+  if (G.surplus?.towns) {
+    const su = surplusHour(G, surUse, t);
+    if (su.kwh > 0) {
+      last.surplus = Object.fromEntries(surUse);
+      G.yen += su.yen;
+      ec.surplus = (ec.surplus || 0) + su.yen;
+      ec.surplusKwh = (ec.surplusKwh || 0) + su.kwh;
+      ec.surplusSpill = (ec.surplusSpill || 0) + surSpill;
+      G.acc.surplus = (G.acc.surplus || 0) + su.yen;
+      G.yr.profit += su.yen;
+      G.yr.surplusKwh = (G.yr.surplusKwh || 0) + su.kwh;
+      G.yr.surplusYen = (G.yr.surplusYen || 0) + su.yen;
+      G.yr.surplusH2 = (G.yr.surplusH2 || 0) + su.h2;
+    }
+  }
   // 1.10.2 日ごとの電力・収支に積む
   ec.h++;
   ec.gen += gen.dc + gen.coal + gen.hydro;
@@ -1193,7 +1213,7 @@ export function step(G, lc) {
   }
   G.last = last;
   if (missionsOn(G)) missionHour(G, last, anyShed || anyBlack);
-  if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * (loss / Math.max(served, 1e-9)));
+  if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * ((loss - surLoss) / Math.max(served, 1e-9)));
   G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100]);
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
@@ -1282,5 +1302,5 @@ export function catchUp(G, lc, nowMs) {
 export function takeSummary(G) {
   const a = G.acc;
   G.acc = newAcc();
-  return { ...a, profit: a.rev - a.fuel - a.maint - a.repair - a.loan };
+  return { ...a, profit: a.rev + (a.surplus || 0) - a.fuel - a.maint - a.repair - a.loan };
 }

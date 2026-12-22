@@ -21,6 +21,7 @@ import { initFactoryMachLife, installOnNewFactory, loadHasGoodPf, maybeAskOnFact
 import { applyTramTrain, initTramLife, maybeAskOnTram, pickTrainForTown, trainOpen, tramVolt } from './gridtrain.js';
 import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pickLightForTown } from './gridlight.js';
 import { maybeAskDriveOnFactory } from './griddrive.js';
+import { maybeAskCellOnFactory } from './gridcell.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
@@ -1485,7 +1486,8 @@ export function acceptApp(G, appId) {
     if (ask) initFactoryMachLife(G, ld, { existing: false });
     else {
       installOnNewFactory(G, ld);
-      maybeAskDriveOnFactory(G, ld); // 1.34.0 高度成長から：ポンプの相談が来なかったら 30% で製紙工場から抄紙機の駆動の相談
+      // 1.34.0 高度成長から：ポンプの相談が来なかったら 30% で製紙工場から抄紙機の駆動の相談。1.53.0 それも来なかったら、動いている水力のある網で 20% で肥料工場から電解槽の相談
+      if (!maybeAskDriveOnFactory(G, ld)) maybeAskCellOnFactory(G, ld);
     }
   }
   // 1.29.0 電鉄（高度成長から）：50% で電車の制御装置の相談。来なければ残した型番のいちばん安いもの（なければ抵抗制御）
@@ -1844,7 +1846,7 @@ export function bustleAll(G) {
 export const bustleRateK = (b) => 1 + (b?.rateUp || 0);
 
 // ---- 1.10.2 収支のまとめ・赤字の知らせ・経営再建の見込み（5章） ----
-const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave', 'dssOff', 'dssCost'];
+const ECON_SUM_KEYS = ['gen', 'served', 'lineLoss', 'subLoss', 'waste', 'pump', 'pumpedGen', 'rev', 'fuel', 'maint', 'repair', 'loan', 'reward', 'edSave', 'hydroSave', 'spill', 'startCost', 'starts', 'ucSave', 'dssOff', 'dssCost', 'surplus', 'surplusKwh', 'surplusSpill'];
 // 直近 7 日の1日あたり（mode '7d'）または昨日（'1d'）。記録がまだない古い保存データでも安全に返す
 export function econSummary(G, mode = '7d') {
   const days = G?.econDays || [];
@@ -1852,7 +1854,7 @@ export function econSummary(G, mode = '7d') {
   let partial = false;
   if (!list.length && G?.econCur?.h > 0) (list = [G.econCur]), (partial = true);
   const n = list.length;
-  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, dssOff: 0, dssCost: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
+  const out = { days: partial ? 0 : n, partial, hours: list.reduce((a, d) => a + (d.h || 0), 0), gen: 0, served: 0, lineLoss: 0, subLoss: 0, waste: 0, pump: 0, pumpedGen: 0, other: 0, rev: 0, fuel: 0, maint: 0, repair: 0, loan: 0, reward: 0, edSave: 0, hydroSave: 0, spill: 0, startCost: 0, starts: 0, ucSave: 0, dssOff: 0, dssCost: 0, surplus: 0, surplusKwh: 0, surplusSpill: 0, expense: 0, net: 0, revPerKwh: 0, fuelPerKwh: 0, plants: {} };
   if (!n) return out;
   for (const d of list) {
     for (const k of ECON_SUM_KEYS) out[k] += d[k] || 0;
@@ -1867,9 +1869,9 @@ export function econSummary(G, mode = '7d') {
   }
   const div = partial ? 1 : n;
   for (const k of ECON_SUM_KEYS) out[k] /= div;
-  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.subLoss - out.waste - out.pump);
+  out.other = Math.max(0, out.gen - out.served - out.lineLoss - out.subLoss - out.waste - out.pump - out.surplusKwh);
   out.expense = out.fuel + out.maint + out.repair + out.loan;
-  out.net = out.rev - out.expense; // ご褒美を除く
+  out.net = out.rev + out.surplus - out.expense; // ご褒美を除く。1.53.0 余った電気の売り上げは入れる
   out.revPerKwh = out.served > 1e-6 ? out.rev / out.served : 0;
   out.fuelPerKwh = out.served > 1e-6 ? out.fuel / out.served : 0;
   const soldRatio = out.gen > 1e-6 ? Math.min(1, out.served / out.gen) : 0;
@@ -1899,7 +1901,7 @@ export function econEstimate(G, lc) {
   for (const d of [...c.econDays, c.econCur]) {
     if (!d?.h) continue;
     merged.h += d.h;
-    for (const k of ECON_SUM_KEYS) merged[k] += d[k] || 0;
+    for (const k of ECON_SUM_KEYS) merged[k] = (merged[k] || 0) + (d[k] || 0);
     for (const [pid, pv] of Object.entries(d.plants || {})) {
       const t = (merged.plants[pid] ||= { gen: 0, fuel: 0, waste: 0 });
       t.gen += pv.gen || 0;
@@ -2009,7 +2011,7 @@ export function loanForecast(G, lc = null) {
   const borrow = Math.max(0, -G.yen);
   const added = Math.round(borrow * DEBT_INTEREST);
   const totalDebt = (G.debt || 0) + added;
-  const baseNet = s.rev - s.fuel - s.maint - s.repair; // 返済を除いた1日収支
+  const baseNet = s.rev + (s.surplus || 0) - s.fuel - s.maint - s.repair; // 返済を除いた1日収支
   const repayDay = s.rev * DEBT_RATE;
   const repayNet = baseNet - repayDay - bondPerDay(G);
   const payDays = repayDay > 1e-6 ? Math.ceil(totalDebt / repayDay) : null;

@@ -834,6 +834,7 @@ export function buildYearSummary(G, y, prevY = null) {
     fcHelpKwh: Math.round(y.fcHelpKwh || 0),
     hvdcHelpCount: y.hvdcHelpCount || 0,
     hvdcHelpKwh: Math.round(y.hvdcHelpKwh || 0),
+    ...(y.surplusKwh > 0 ? { surplusKwh: y.surplusKwh, surplusYen: y.surplusYen || 0, surplusH2: y.surplusH2 || 0 } : {}), // 1.53.0
     machReplaced: y.machReplaced || 0,
     machByModel: y.machByModel ? { ...y.machByModel } : {},
     goal,

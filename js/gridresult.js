@@ -154,6 +154,7 @@ export function yearResultBodyHtml(y, { prev = null, grid = null, unitBtnFn = un
         <tr><td>発電した量</td><td class="num">${esc(kwh(y.genKwh))}</td></tr>
         <tr><td>送電と変電の損失</td><td class="num">${m.lossPct != null ? `${m.lossPct.toFixed(1)}%（${esc(kwh(y.lossKwh || 0))}）` : '—'}</td></tr>
         <tr><td>余って捨てた量</td><td class="num">${esc(kwh(y.wasteKwh || 0))}</td></tr>
+        ${y.surplusKwh > 0 ? `<tr><td>余った電気を売った量</td><td class="num">${esc(kwh(y.surplusKwh))}（${yen(y.surplusYen || 0)}）</td></tr><tr><td>電解槽が作った水素</td><td class="num">${fmtInt(y.surplusH2 || 0)} Nm³（アンモニア 約 ${Gm.h2ToNh3(y.surplusH2 || 0).toFixed(1)} t 分）</td></tr>` : ''}
         <tr><td>1 kWh あたりの燃料費</td><td class="num">${m.fuelPerKwh != null ? `${m.fuelPerKwh.toFixed(2)} 円` : '—'}</td></tr>
       </tbody>
     </table>` : ''}

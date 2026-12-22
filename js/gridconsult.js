@@ -341,14 +341,14 @@ export function townMachHz(G, townId) {
 }
 
 // 1.29.0 相談の種類：'motor'（工場の電動機）・'train'（電鉄の電車の制御装置）。古い相談は kind なし＝motor
-export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : a?.kind === 'drive' ? 'drive' : 'motor'); // 1.32.0 'light'（商店街の売り場の照明）・1.34.0 'drive'（製紙工場の抄紙機の駆動）
+export const askKind = (a) => (a?.kind === 'train' ? 'train' : a?.kind === 'light' ? 'light' : a?.kind === 'drive' ? 'drive' : a?.kind === 'cell' ? 'cell' : 'motor'); // 1.53.0 'cell'（肥料工場の電解槽）・ // 1.32.0 'light'（商店街の売り場の照明）・1.34.0 'drive'（製紙工場の抄紙機の駆動）
 export function askForTown(G, townId, kind = 'motor') {
   return (G?.mach?.asks || []).find((a) => a.town === townId && askKind(a) === kind) || null;
 }
 
 // その町の申し込みの届きやすさ倍率（納めた数で 3 件まで ×1.1）
 export function machAppK(G, townId) {
-  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0) + (G?.mach?.driveByTown?.[townId] || 0)); // 1.29.0 電鉄・1.32.0 照明・1.34.0 抄紙機の駆動に納めた数も
+  const n = Math.min(MACH_APP_CAP, (G?.mach?.byTown?.[townId] || 0) + (G?.mach?.trainByTown?.[townId] || 0) + (G?.mach?.lightByTown?.[townId] || 0) + (G?.mach?.driveByTown?.[townId] || 0) + (G?.mach?.cellByTown?.[townId] || 0)); // 1.53.0 電解槽も・ // 1.29.0 電鉄・1.32.0 照明・1.34.0 抄紙機の駆動に納めた数も
   return Math.pow(MACH_APP_K, n);
 }
 
@@ -668,7 +668,7 @@ export function deliverMach(G, askId, rawD) {
   const idx = m.asks.findIndex((a) => a.id === askId);
   if (idx < 0) return { ok: false, why: 'この相談はもう終わっている' };
   const ask = m.asks[idx];
-  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : askKind(ask) === 'drive' ? '製紙工場の相談は抄紙機の駆動で答える' : '電鉄の相談は電車の制御装置で答える' };
+  if (askKind(ask) !== 'motor') return { ok: false, why: askKind(ask) === 'light' ? '商店街の相談は売り場の照明で答える' : askKind(ask) === 'drive' ? '製紙工場の相談は抄紙機の駆動で答える' : askKind(ask) === 'cell' ? '肥料工場の相談は電解槽で答える' : '電鉄の相談は電車の制御装置で答える' };
   const fNet = townMachHz(G, ask.town);
   const era = G.era || MACH_MIN_ERA;
   const ev = evaluateMach(rawD, fNet, era);

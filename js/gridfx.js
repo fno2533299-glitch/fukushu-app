@@ -768,6 +768,7 @@ export function showYearSummary(g) {
           arrow: '',
         }]
       : []),
+    ...(ys.surplusKwh > 0 ? [{ label: '余った電気の売り上げ', val: ys.surplusYen, fmt: (v) => yen(v), sub: `水素 ${Math.round(ys.surplusH2).toLocaleString('ja-JP')} Nm³（アンモニア 約 ${Gm.h2ToNh3(ys.surplusH2).toFixed(1)} t 分）`, arrow: '' }] : []),
     ...(ys.machReplaced > 0
       ? [{
           label: '電動機の入れ替え',

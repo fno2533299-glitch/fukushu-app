@@ -167,7 +167,7 @@ function factsHtml(g) {
 function profitDays30(g) {
   if (Array.isArray(g.econDays) && g.econDays.length) {
     return g.econDays.slice(-30).map((d) => {
-      const net = (d.rev || 0) - ((d.fuel || 0) + (d.maint || 0) + (d.repair || 0) + (d.loan || 0));
+      const net = (d.rev || 0) + (d.surplus || 0) - ((d.fuel || 0) + (d.maint || 0) + (d.repair || 0) + (d.loan || 0));
       const rw = d.reward || 0;
       return { val: net + rw, reward: rw > 0.5 };
     });

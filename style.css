@@ -1437,6 +1437,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gs-subloss { background: var(--idk); }
 .gs-waste, .gs-rep { background: var(--ng); }
 .gs-pump { background: var(--ghydro); }
+.gs-sur { background: #3fb6a8; } /* 1.53.0 余った電気の契約 */
 .gs-oth { background: var(--muted); opacity: .7; }
 .gs-fuel { background: var(--gcoal); }
 .gs-loan { background: var(--lv3); }
@@ -2343,13 +2344,19 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .glight .glmut { fill: #cfd4de; font-size: 10px; }
 /* 1.34.0 工場のベクトル制御：制御盤の緑の灯り（町を見る）・相談の画面 */
 .gtownsvg .tvecled { fill: #3ddc84; }
+.gtownsvg .tcellb { opacity: 0; }
+.gtownsvg .trun .tcellb { animation: tcellb 1.6s linear infinite; }
+@keyframes tcellb { 0% { transform: translateY(0); opacity: .95; } 100% { transform: translateY(-20px); opacity: 0; } }
 .gtownsvg .tdark .tvecled { fill: #2a5a3e; }
 .gdrive .gd-eq { font-size: 0.78rem; overflow-wrap: anywhere; }
 .gdrive .gd-cap { margin-top: 2px; }
 .gdrive .gc-seg button[disabled] { opacity: 0.4; }
 .gdrive .gm-barbot button[disabled] { opacity: 0.4; }
-.gdrive .gm-vals p { margin: 0; display: flex; flex-direction: column; }
-.gdrive .gm-vals span { font-size: 0.72rem; color: var(--muted); }
+.gdrive .gm-vals p, .gcellc .gm-vals p { margin: 0; display: flex; flex-direction: column; }
+.gcellc .gce-top { display: block; }
+.gcellc .cemut { fill: #cfd4de; font-size: 10px; }
+.gcellc .mut { fill: var(--muted); font-size: 10px; }
+.gdrive .gm-vals span, .gcellc .gm-vals span { font-size: 0.72rem; color: var(--muted); }
 
 /* 1.35.0 発電所を見る（gridplant.js）：町を見るの形の横長の景色・外観／中を見る・T-s 線図・部品の説明 */
 .gplant .gm-wrap { position: relative; }

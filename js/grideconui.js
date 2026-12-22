@@ -189,6 +189,7 @@ export function runDispatchHtml(g, lc, { noTitle = false } = {}) {
           ${nonMicroHy > 0 && autoOn ? `<p class="small">マイクロ波でつながっていない水力（${nonMicroHy}か所）は、手動の γ（${manGamma.toFixed(1)} 円/kWh）のまま</p>` : ''}
           <p class="small" data-gammaout>${A.esc(outl.text)}</p>
           ${sum.spillYesterday > 0.5 ? `<p class="small warn">池があふれて捨てた水（昨日）${kwh(sum.spillYesterday)}。γ が高すぎるかも（水を使う時間が短い）</p>` : ''}
+          ${sum.surplusYesterday > 0.5 ? `<p class="small">うち電解槽が使った分（昨日）${kwh(sum.surplusYesterday)}</p>` : ''}
           ${unitButtons(Gm.HYDRO_TH_UNITS)}` : ''}
       </div>`;
     }

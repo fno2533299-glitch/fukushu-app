@@ -102,13 +102,13 @@ export function advance(G, lc, n, money = null) {
   if (lc.allTechs && G.era >= 6 && !G.tech?.dss) (G.tech ||= {}).dss = { t: G.t, migrated: true }; // 1.51.0 「研究を無視」のときは毎日の起動停止も使える
   for (let i = 0; i < n; i++) {
     const a = G.acc;
-    const b = { rev: a.rev, fuel: a.fuel, maint: a.maint, repair: a.repair, loan: a.loan };
+    const b = { rev: a.rev + (a.surplus || 0), fuel: a.fuel, maint: a.maint, repair: a.repair, loan: a.loan };
     const t = G.t;
     Gm.step(G, lc);
     Gm.expireIncidents(G);
     if (money) {
       const c = G.acc; // takeSummary で空になっていても、差を取れば1刻み分になる
-      money.push({ t, rev: c.rev - b.rev, fuel: c.fuel - b.fuel, maint: c.maint - b.maint, repair: c.repair - b.repair, loan: c.loan - b.loan });
+      money.push({ t, rev: c.rev + (c.surplus || 0) - b.rev, fuel: c.fuel - b.fuel, maint: c.maint - b.maint, repair: c.repair - b.repair, loan: c.loan - b.loan });
       if (money.length > 24) money.splice(0, money.length - 24);
     }
   }

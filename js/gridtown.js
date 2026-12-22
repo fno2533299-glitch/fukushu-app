@@ -57,6 +57,10 @@ export const TOWN_OBJECTS = {
     pic: 'load_factory',
     units: ['denken3-kikai-U02', 'denken2-kikai-U02', 'circuit-b-U11', 'denken3-kikai-U06', 'denken2-kikai-U06'],
   },
+  cell: {
+    name: '肥料工場の電解槽',
+    units: ['denken2-kikai-U08', 'denken3-kikai-U08'],
+  },
   furnace: {
     name: '工場の電気炉（電熱）',
     pic: 'load_factory',
@@ -232,6 +236,19 @@ export function townSceneState(g, townId) {
   const hasAsk = (g.mach?.asks || []).some((a) => a.town === townId);
   const shopLight = Gm.townLightSrc(g, townId); // 1.32.0 蛍光灯・水銀灯の型番が入った町は、夜の店先の灯りを白・青白に
   const vecDrive = Gm.townHasVecDrive(g, townId); // 1.34.0 ベクトル制御の型番が入った工場は、制御盤の緑の灯り
+  // 1.53.0 納めた町には、工場の横に電解槽の建屋（入りきらないときは 2 つ目の工場・3 つ目の家の場所を使う）
+  const cell = Gm.townCell(g, townId);
+  if (cell) {
+    cell.run = cell.use === 'surplus' ? cell.now > 0.5 : rate >= 0.5;
+    const i2 = buildings.findIndex((b) => b.kind === 'factory' && b.idx === 1);
+    if (i2 >= 0) buildings.splice(i2, 1);
+    if (buildings.filter((b) => b.kind !== 'lamp').length > 5) {
+      const h3 = buildings.findIndex((b) => b.kind === 'home' && b.idx === 2);
+      if (h3 >= 0) buildings.splice(h3, 1);
+    }
+    const at = buildings.findIndex((b) => b.kind === 'factory');
+    buildings.splice(at >= 0 ? at + 1 : buildings.length, 0, { id: 'cell1', kind: 'cell', idx: 0 });
+  }
   const crowd = crowdOf({
     stage: hasLoad ? bustle.stage : 1,
     h,
@@ -264,6 +281,7 @@ export function townSceneState(g, townId) {
     hasAsk ? 'ask' : '',
     shopLight || '',
     vecDrive ? 'vec' : '',
+    cell ? `cell${cell.use}` : '',
     `b${hasLoad ? bustle.stage : 1}`,
     tev ? tev.key : '',
   ].join('|');
@@ -315,6 +333,7 @@ export function townSceneState(g, townId) {
     hasAsk,
     shopLight,
     vecDrive,
+    cell,
     ctrl,
     bustle,
     tev,
@@ -679,6 +698,11 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       text = `工場の動力（いま ${kw(f?.nowKw || 0)}／契約 ${kw(f?.maxKw || 0)}、力率 ${pf}）。大きな誘導電動機で軸とベルトを回す。力率が悪いと同じ電力でも線の電流が増えて損失が大きくなる。${machLine}${drvLine}`;
       break;
     }
+    case 'cell': {
+      const c = st.cell;
+      text = `水を電気で分けて、肥料のもとになる水素を作る。${c?.use === 'surplus' ? (c.off ? 'いまは契約をやめているので休み。' : c.now > 0.5 ? `水が余っている間だけ動く。いま ${kw(c.now)}（最大 ${kw(c.kw)}）。` : '水が余っている間だけ動く。いまは休み。') : '工場の契約のうちの電気で、いつも動いている。'}`;
+      break;
+    }
     case 'furnace':
       text = '昭和前期ごろから増えた工場の電気炉（電熱）。電気抵抗やアークの熱で金属を溶かし、大きな電力を消費する。';
       break;
@@ -774,6 +798,7 @@ export function tramSvg({ running = false, night = false, chop = false, w = 900 
 // 建物の稼働判定（明暗・速度）
 function buildingStatus(st, b) {
   if (b.empty || !st.hasLoad) return { lit: false, run: false, gs: '0s' };
+  if (b.kind === 'cell') return { lit: !!st.cell?.run, run: !!st.cell?.run, gs: '0s' }; // 1.53.0 動いている間だけ泡と灯り
   const isDark = st.darks.has(b.id);
   const N = st.nightLvl > 0;
   const f = st.demandBy[b.kind]?.shape ?? 0;
@@ -794,7 +819,7 @@ function buildingStatus(st, b) {
 
 // 建物の配置 X 座標を左から右に並べる（電柱 255 以降〜880 の間に収める）
 function layoutBuildings(buildings) {
-  const widths = { home: 76, shop: 92, factory: 168, lamp: 26 };
+  const widths = { home: 76, shop: 92, factory: 168, lamp: 26, cell: 64 };
   const main = buildings.filter((b) => b.kind !== 'lamp');
   const lamps = buildings.filter((b) => b.kind === 'lamp');
   const out = [];
@@ -1021,6 +1046,16 @@ export function townSvgHtml(st) {
         <g class="tboxes">${[0, 1].map((i) => `<rect x="${x + 128}" y="286" width="9" height="8" fill="#c08a4a" class="tbox" style="animation-delay:${i * 2}s"/>`).join('')}</g>
         ${st.hasAsk && b.idx === 0 ? `<g class="taskbadge"><rect x="${x + 56}" y="170" width="52" height="22" rx="11" fill="#fff8dc" stroke="#c97a00" stroke-width="1.8"/><polygon points="${x + 76},192 ${x + 86},192 ${x + 81},199" fill="#fff8dc" stroke="#c97a00" stroke-width="1.4"/><line x1="${x + 77}" y1="192" x2="${x + 85}" y2="192" stroke="#fff8dc" stroke-width="2.4"/><text x="${x + 82}" y="185" text-anchor="middle" font-size="11" font-weight="700" fill="#7a4400">相談</text></g>` : ''}
         <text x="${x + 84}" y="322" text-anchor="middle" font-size="11" fill="#fff">工場</text>
+      </g>`;
+    } else if (b.kind === 'cell') {
+      const x = b.x;
+      s += `<g data-k="cell" data-bid="${b.id}" class="${cls}" style="--gs:${bs.gs}">
+        <rect x="${x}" y="222" width="64" height="80" fill="transparent"/>
+        <path d="M${x + 2} 240 L${x + 32} 226 L${x + 62} 240 V302 H${x + 2}Z" fill="${snow ? '#c8d4e0' : '#5f7386'}" data-roof/>
+        <rect x="${x + 6}" y="246" width="52" height="50" class="troom"/>
+        ${[0, 1, 2].map((i) => `<rect x="${x + 9 + i * 16}" y="266" width="13" height="28" rx="1.5" fill="#6fb4e0" stroke="#3d4654" stroke-width="1"/><path d="M${x + 13 + i * 16} 262v30M${x + 18 + i * 16} 262v30" stroke="#3d4654" stroke-width="1.4"/><circle cx="${x + 15.5 + i * 16}" cy="288" r="1.8" fill="#fff" class="tcellb" style="animation-delay:${(i * 0.5).toFixed(1)}s"/>`).join('')}
+        ${winRect(x + 10, 250, 44, 8)}
+        <text x="${x + 32}" y="322" text-anchor="middle" font-size="11" fill="#fff">電解槽</text>
       </g>`;
     } else if (b.kind === 'lamp') {
       const x = b.x;

@@ -619,6 +619,7 @@ export function edSummary(G) {
     yesterdayUc: yest?.ucSave || 0,
     peakCutKw,
     spillYesterday: yest?.spill || 0,
+    surplusYesterday: yest?.surplusSpill || 0, // 1.53.0
     hasHydroData: yHy !== 0 || avgHy !== 0 || peakCutKw > 0.5 || !!G?.ctrl?.hydroCo,
   };
 }

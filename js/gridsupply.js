@@ -380,7 +380,7 @@ export function econSummaryHtml(g, lc) {
     return `<div class="gecon">${tabs}<p class="note">まだ記録がありません</p></div>`;
   }
   const hasPump = g.plants.some((p) => p.type === 'pumped') || (s.pump || 0) > 0.5 || (s.pumpedGen || 0) > 0.5;
-  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + s.other, 1e-6);
+  const gTot = Math.max(s.gen, s.served + s.lineLoss + s.subLoss + s.waste + (hasPump ? s.pump : 0) + s.surplusKwh + s.other, 1e-6);
   const pw = (v) => `${Math.max(0, (v / gTot) * 100).toFixed(1)}%`;
   const pPct = (v) => `${Math.round((v / gTot) * 100)}%`;
   const pItems = [
@@ -389,6 +389,7 @@ export function econSummaryHtml(g, lc) {
     ['gs-subloss', '変圧器の損失', s.subLoss],
     ['gs-waste', '捨てた分', s.waste],
     ...(hasPump ? [['gs-pump', '揚水のくみ上げ', s.pump]] : []),
+    ...(s.surplusKwh > 0.5 ? [['gs-sur', '電解槽', s.surplusKwh]] : []),
     ['gs-oth', 'そのほか', s.other],
   ];
   const pAria = `発電 ${kwh(s.gen)}：${pItems.map(([, lb, v]) => `${lb} ${pPct(v)}`).join('、')}`;
@@ -397,18 +398,19 @@ export function econSummaryHtml(g, lc) {
     ${s.waste > 0.5 ? '<p class="small">捨てた分：最低出力より下げられない分（燃料は燃やしている）。交流の網では周波数を上げる</p>' : ''}
     ${s.pump > 0.5 ? `<p class="small">揚水で戻した ${kwh(s.pumpedGen)} ・ 往復 ${Math.round((s.pumpedGen / s.pump) * 100)}%</p>` : ''}`;
 
-  const mMax = Math.max(s.rev, s.expense, 1);
+  const mMax = Math.max(s.rev + s.surplus, s.expense, 1);
   const mw = (v) => `${Math.max(0, (v / mMax) * 100).toFixed(1)}%`;
   const netCls = s.net < -0.5 ? 'gneg' : '';
   const netText = s.net < -0.5 ? `−${yen(-s.net)}（赤字）` : `${s.net >= 0.5 ? '+' : ''}${yen(s.net)}`;
   const mBars = `<div class="gebar2">
-    <div class="gebarrow"><span class="geblab">収入</span><div class="gebar"><i class="gs-rev" style="width:${mw(s.rev)}"></i></div><b class="gebval">${yenShort(s.rev)}</b></div>
+    <div class="gebarrow"><span class="geblab">収入</span><div class="gebar"><i class="gs-rev" style="width:${mw(s.rev)}"></i>${s.surplus > 0 ? `<i class="gs-sur" style="width:${mw(s.surplus)}"></i>` : ''}</div><b class="gebval">${yenShort(s.rev + s.surplus)}</b></div>
     <div class="gebarrow"><span class="geblab">支出</span><div class="gebar"><i class="gs-fuel" style="width:${mw(s.fuel)}"></i><i class="gs-maint" style="width:${mw(s.maint)}"></i><i class="gs-rep" style="width:${mw(s.repair)}"></i><i class="gs-loan" style="width:${mw(s.loan)}"></i></div><b class="gebval">${yenShort(s.expense)}</b></div>
   </div>
-  <p class="small gekey"><span><i class="gs-rev"></i>売電 ${yen(s.rev)}</span><span><i class="gs-fuel"></i>燃料 ${yen(s.fuel)}</span><span><i class="gs-maint"></i>保守 ${yen(s.maint)}</span><span><i class="gs-rep"></i>修理 ${yen(s.repair)}</span><span><i class="gs-loan"></i>返済 ${yen(s.loan)}</span></p>
+  <p class="small gekey"><span><i class="gs-rev"></i>売電 ${yen(s.rev)}</span>${s.surplus > 0 ? `<span><i class="gs-sur"></i>余った電気 ${yen(s.surplus)}</span>` : ''}<span><i class="gs-fuel"></i>燃料 ${yen(s.fuel)}</span><span><i class="gs-maint"></i>保守 ${yen(s.maint)}</span><span><i class="gs-rep"></i>修理 ${yen(s.repair)}</span><span><i class="gs-loan"></i>返済 ${yen(s.loan)}</span></p>
   ${s.reward > 0.5 ? `<p class="small">ミッションのご褒美（棒には含めない）：+${yen(s.reward)}/日</p>` : ''}`;
 
-  const perKwh = `<p class="small geunit">売れた 1 kWh あたり：売電 <b>${s.revPerKwh.toFixed(1)} 円</b>・燃料費 <b>${s.fuelPerKwh.toFixed(1)} 円</b>（損失と捨てた分を含む）</p>${tariffLineHtml(g)}`;
+  const surLine = s.surplusKwh > 0.5 ? `<p class="small">余った水から電解槽が使った分${info('surplus')}：${kwh(s.surplusSpill)}/日${s.surplusKwh * 1.03 - s.surplusSpill > 0.5 ? `（ほかに最低出力の余りから ${kwh(s.surplusKwh * 1.03 - s.surplusSpill)}/日）` : ''}</p>` : '';
+  const perKwh = `${surLine}<p class="small geunit">売れた 1 kWh あたり：売電 <b>${s.revPerKwh.toFixed(1)} 円</b>・燃料費 <b>${s.fuelPerKwh.toFixed(1)} 円</b>（損失と捨てた分を含む）</p>${tariffLineHtml(g)}`;
   const hasAcTh = g.plants.some((p) => Gm.PLANTS[p.type].ac && Gm.PLANTS[p.type].coal);
   const startsTxt = s.starts >= 1 ? (econTab === '1d' || s.partial ? Math.round(s.starts) : s.starts.toFixed(1).replace(/\.0$/, '')) : s.starts > 0 ? s.starts.toFixed(1) : '0';
 

@@ -493,7 +493,7 @@ export function nodePanel(g, lc, id) {
       }).join('') : '<p class="small">まだありません</p>'}
       ${st ? `<p class="small">届いている割合 ${pct(st.r)} ・ 町の信用 ${pct(rep)}${rep < 1 ? '（停電があると下がり、1か月で戻る）' : ''}</p>` : ''}
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
-    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + drTownHtml(g, id, loads));
+    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + cellTownHtml(g, id) + drTownHtml(g, id, loads));
     if (Gm.townActive(g, n) && Gm.nodeOpen(g, n)) {
       h += bustleLine(g, id); // 1.31.0 賑わいの段
       h += dSec('invest', '町への投資', `${Gm.investLevel(g, id)}／${Gm.INVEST_MAX}段`, investRow(g, id));
@@ -542,6 +542,15 @@ export function nodePanel(g, lc, id) {
         await save();
         drawDetail(true);
         band(r.on ? '需給調整契約を結んだ' : '需給調整契約をやめた');
+      });
+      onAll('[data-surset]', 'click', async (e) => {
+        const want = e.currentTarget.dataset.surset === 'on';
+        if (want === !Gm.surplusOf(G(), id)?.off) return;
+        const r = Gm.setSurplusContract(G(), id, want);
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        drawDetail(true);
+        band(r.on ? '余った電気の契約を結んだ' : '余った電気の契約をやめた');
       });
       onAll('[data-rm]', 'click', (e) => removeDialog(...e.currentTarget.dataset.rm.split(':')));
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
@@ -880,6 +889,22 @@ export function hzDialog(after) {
         after();
       }),
   );
+}
+
+// 1.53.0 町の詳細：肥料工場の電解槽（余ったときだけ使う契約）
+export function cellTownHtml(g, id) {
+  const c = Gm.surplusOf(g, id);
+  if (!c) return Gm.townCell(g, id) ? '<h3>肥料工場の電解槽</h3><p class="small">工場の契約のうちの電気で、いつも動いている。町の需要には入っている。</p>' : '';
+  const on = !c.off;
+  const now = on ? g.last?.surplus?.[id] || 0 : 0;
+  const y = Gm.surplusYesterday(g, id);
+  const n0 = (v) => Math.round(v).toLocaleString('ja-JP');
+  const why = { line: '線の容量がいっぱいなので休み', short: '電気が足りないので休み', none: '水が余っていないので休み' };
+  const st = !on ? '契約をやめているので休み' : now > 0.5 ? `いま ${kw(now)}（最大 ${kw(c.kw)}）` : why[g.last?.surplusWhy?.[id]] || why.none;
+  return `<h3>肥料工場の電解槽${info('surplus')}</h3>
+    <p class="small"><b>${st}</b>${on && now > 0.5 && g.last?.surplusWhy?.[id] === 'line' ? '・線の容量がいっぱいなので弱めている' : ''}</p>
+    ${y ? `<p class="small">きのうの水素 ${n0(y.h2)} Nm³（1 日の目標の ${Math.round((y.h2 / Gm.CELL_Q) * 100)}%・動いた時間 ${y.h} 時間）<br>きのうの売り上げ ${yen(y.yen)}（1 kWh ${Gm.SURPLUS_YEN} 円）</p>` : ''}
+    <p class="small">余ったときだけ使う契約：<span class="gseg"><button class="btn small ${on ? 'on' : ''}" data-surset="on">する</button><button class="btn small ${on ? '' : 'on'}" data-surset="off">しない</button></span></p>`;
 }
 
 // 1.28.0 町の詳細の工場の欄：需給調整契約（高度成長から）。選ぶ前は材料だけ、選んだ後は結果を出す
