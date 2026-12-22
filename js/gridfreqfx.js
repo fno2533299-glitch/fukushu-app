@@ -1,6 +1,7 @@
 // 動く系統の画面（1.20.0）：需要と電源・周波数の拡大、事故の瞬間（秒単位の再現）
 // Node のテストからシミュレーション関数を直接 import できるよう、grid.js のみを import する
 import * as Gm from './grid.js';
+import { hTop, vreBands, vreLegend } from './gridvreui.js';
 
 const H_INERTIA = 4; // 単位慣性定数 H（秒。全発電機一律のゲームの値）
 const DT = 0.01;
@@ -419,7 +420,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
     const tabs = `<div class="gseg">${[[6, '6時間'], [24, '24時間'], [72, '72時間'], [168, '7日']].map(([v, lb]) => `<button class="btn small ${zRange === v ? 'on' : ''}" data-range="${v}">${lb}</button>`).join('')}</div>`;
     if (!hs.length) return `${tabs}<p class="note">まだ 1 時間ごとの記録がありません。</p>`;
     const W = 340, H = 220, FH = 110;
-    const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], h[3] + h[4] + h[5]))) * 1.1;
+    const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], hTop(h)))) * 1.1;
     const X = (i) => (hs.length <= 1 ? W / 2 : (i / (hs.length - 1)) * W);
     const Y = (v) => H - (v / max) * H;
     const area = (lo, hi) => (hs.length === 1
@@ -450,7 +451,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
       const hit = logByT.get(h[0]);
       const hzTxt = f0 ? ` ・ 周波数 ${(f0 + h[6]).toFixed(2)} Hz` : '';
       const hitHtml = hit ? `<br><b class="gneg">この時間に ${esc(fqLogTitle(g, hit.rec))}</b> <button class="link" data-zrec="${hit.idx}">事故の瞬間を見る</button>` : '';
-      rd = `<b>${esc(timeLabel(h[0]))}</b>　需要 ${kw(h[1])} ・ 届 ${kw(h[2])}<br>水力 ${kw(h[5])} ・ 火力 ${kw(h[4])} ・ 直流 ${kw(h[3])}${hzTxt}${hitHtml}`;
+      rd = `<b>${esc(timeLabel(h[0]))}</b>　需要 ${kw(h[1])} ・ 届 ${kw(h[2])}<br>水力 ${kw(h[5])} ・ 火力 ${kw(h[4])}${h[7] != null ? `<br>${h[8] > 0 ? `風力 ${kw(h[8])} ・ ` : ''}太陽光 ${kw(h[7])}${h[9] > 0 ? ` ・ 抑えた分 ${kw(h[9])}` : ''}${h[3] > 0 ? ` ・ 直流 ${kw(h[3])}` : ''}` : ` ・ 直流 ${kw(h[3])}`}${hzTxt}${hitHtml}`;
     }
 
     const r = 1.0;
@@ -472,11 +473,11 @@ export function openFreqOverlay(g, lc, opts = {}) {
         <svg class="gchart gmo" viewBox="0 0 ${W} ${H}" data-zsvg>${marks}
           <path d="${area(() => 0, (h) => h[5])}" fill="var(--ghydro)" opacity=".85"/>
           <path d="${area((h) => h[5], (h) => h[5] + h[4])}" fill="var(--gcoal)" opacity=".85"/>
-          <path d="${area((h) => h[5] + h[4], (h) => h[5] + h[4] + h[3])}" fill="var(--gdc)" opacity=".85"/>
+          <path d="${area((h) => h[5] + h[4], (h) => h[5] + h[4] + h[3])}" fill="var(--gdc)" opacity=".85"/>${vreBands(hs, area, line, 'gvhz')}
           <path d="${line((h) => h[1])}" fill="none" stroke="var(--text)" stroke-width="1.8"/>
           <path d="${line((h) => h[2])}" fill="none" stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="3 3"/>${cur}
         </svg>
-        <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>火力（交流）</span><span><i class="gl-dc"></i>直流の火力</span><span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span></p>
+        <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>火力（交流）</span>${hs.some((h) => h[3] > 0) || !hs.some((h) => h[7] != null) ? '<span><i class="gl-dc"></i>直流の火力</span>' : ''}${vreLegend(hs)}<span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span></p>
         ${freqHtml}
       </div>
       <p class="small note">ゲームの記録は 1 時間ごと。1 時間の中の速い動きは「事故の瞬間（再現）」で見る。</p>`;

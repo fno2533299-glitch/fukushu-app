@@ -18,6 +18,7 @@ import * as Cu from './gridctrlui.js';
 import { turbIconSvg } from './gridturbart.js';
 import { rxIconSvg } from './gridnuke.js';
 import { info } from './help.js';
+import { vreBuildHtml } from './gridvreui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
 // ---- 1.5.2 地点のメニュー（SAO 風）：地点の横に丸いボタンを縦に並べ、「建設」「線を引く」「撤去」はさらに横へ枝分かれ ----
@@ -867,7 +868,10 @@ export function renderBuildCardInto(sb) {
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx });
     const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}) };
     const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
-    const eff = D.coal
+    const isV = Gm.isVre(U.B.type); // 1.54.0
+    const eff = isV
+      ? '燃料も起動もいらない。いつも先に使う'
+      : D.coal
       ? `熱効率 ${pct1(Gm.plantLo(asP))}〜${pct1(Gm.plantTop(asP))}%（いま ${(Gm.plantEff(asP, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.nucInspDays(asP)}日停止${Mn.realText(Gm.nucInspDays(asP) * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
@@ -912,6 +916,7 @@ export function renderBuildCardInto(sb) {
       }).join('');
       turbCtrl = `<div class="gturbpick"><p class="small">炉型${info('reactor')}（建てたあとは変えられない）</p><div class="gturbgrid grxgrid">${btns}</div><p class="small">${RX_LINE[U.B.rx]}</p>${nucNode?.hRx ? `<p class="small">史実では ${Gm.REACTORS[nucNode.hRx].short}（${nucNode.year} 年）</p>` : ''}</div>`;
     }
+    if (isV) turbCtrl = vreBuildHtml(g, U.B.type, U.B.site, U.B.size);
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
     if (q.hz === true) {
       price = '<p class="small">この網には、まだ交流の発電機がありません。先に周波数を決めます（この網の周波数になります）。</p><button class="btn primary gwide" data-hz>周波数を選ぶ</button>';
@@ -923,7 +928,7 @@ export function renderBuildCardInto(sb) {
     const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(g, Gm.DUAL_HZ.era, 0, lc) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
       ? '<p class="small">建てたあと、発電所の詳細から両サイクルにできる</p>'
       : '';
-    if (D.ac && lc.gate.freq && q.hz !== true) {
+    if (D.ac && !isV && lc.gate.freq && q.hz !== true) {
       const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
       const pv = Gm.govPreview(g, lc, { site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
       const kCmp = `網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b>`;
@@ -1256,7 +1261,7 @@ export function plantState(g, p) {
   const sw = p.switchUntil > t ? `周波数切替中（あと ${Math.max(1, p.switchUntil - t)}時間・出力 0）` : null;
   const st = insp || mod || sw || (p.downUntil > t && p.downWhy ? `${p.downWhy}で停止（あと ${Math.max(1, p.downUntil - t)}時間）` : stateOf(p, t));
   const pumpedNote = p.type === 'pumped' && p.readyAt <= t ? `・池 ${Math.round(((p.store || 0) / (p.kw * Gm.PUMPED_HOURS)) * 100)}%` : '';
-  return (st || (p.idle ? '休止' : p.hold > t ? '停電からの復旧待ち' : pumpIn > 0 ? `くみ上げ中 ${kw(pumpIn)}` : p.on ? `運転中 ${kw(out)}／${kw(p.kw)}` : p.onAt != null ? `起動中（あと ${Math.max(1, p.onAt - t)}時間）` : '待機')) + pumpedNote + conv + dual;
+  return (st || (p.idle ? '休止' : p.hold > t ? '停電からの復旧待ち' : pumpIn > 0 ? `くみ上げ中 ${kw(pumpIn)}` : Gm.isVre(p.type) ? `${Gm.plantStatus(g, null, p).label} ${kw(out)}／${kw(p.kw)}` : p.on ? `運転中 ${kw(out)}／${kw(p.kw)}` : p.onAt != null ? `起動中（あと ${Math.max(1, p.onAt - t)}時間）` : '待機')) + pumpedNote + conv + dual;
 }
 // 1.7.4 発電所が全開でない理由・待機や起動の理由（直近の1時間の判断。grid.js plantWhyText）
 export function plantWhy(g, p) {

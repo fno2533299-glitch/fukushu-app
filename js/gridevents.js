@@ -5,7 +5,7 @@ import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
 import {
-  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName, hydroCavK,
+  buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName, hydroCavK, isHydroType,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
 } from './griddata.js';
@@ -21,6 +21,7 @@ import { replaceExpiredTrains } from './gridtrain.js';
 import { replaceExpiredLights } from './gridlight.js';
 import { replaceExpiredDrives } from './griddrive.js';
 import { kvMixResolve } from './gridloop.js';
+import { isVre } from './gridvre.js';
 
 // ---- 報告書・事故 ----
 export function addReport(G, r) {
@@ -365,7 +366,7 @@ export const OILSHOCK_HINT = '重油に頼る割合を下げると、燃料の�
 export const OILSHOCK_UNITS = ['power-system-U05', 'power-system-U15'];
 function oilShareOf(y) {
   const g0 = y?.gen || {};
-  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0);
+  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0);
   return tot > 1e-6 ? ((g0.oil || 0) / tot) * 100 : 0;
 }
 export function startEvent(G, lc, key, o = {}) {
@@ -423,7 +424,7 @@ export function startEvent(G, lc, key, o = {}) {
     units: key === 'drought' ? [...INCIDENTS.drought.units, ...(rHint ? RESTRICT_UNITS : [])] : [],
   });
   if (key === 'coalSpike') fuelObj(G, 'coal').base = 1.8;
-  if (key === 'drought' && G.plants.some((p) => !P(p).coal && p.readyAt <= G.t)) raise(G, lc, 'drought', { what: '渇水で水力の出力が 4 割まで落ちた。', cool: 24 * 30 });
+  if (key === 'drought' && G.plants.some((p) => isHydroType(p.type) && p.readyAt <= G.t)) raise(G, lc, 'drought', { what: '渇水で水力の出力が 4 割まで落ちた。', cool: 24 * 30 });
 }
 
 // ---- 1日に1回（0時）：申し込み・出来事・保守費・燃料の値段・信用の回復 ----
@@ -657,7 +658,7 @@ export function daily(G, lc) {
   }
   // ときどき起きる相談ごと（故障ではない）
   const month = 24 * MONTH_DAYS;
-  const acOn = G.plants.filter((p) => P(p).ac && p.readyAt <= t);
+  const acOn = G.plants.filter((p) => P(p).ac && !isVre(p.type) && p.readyAt <= t);
   if (acOn.length >= 2 && roll(0.03)) {
     const biggest = Math.max(...acOn.map((p) => p.kw));
     const peak = Math.max(...Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0)));
@@ -792,7 +793,8 @@ export function buildYearSummary(G, y, prevY = null) {
   const yg = y.gen || {};
   const yCoal = yg.coal || 0, yOil = yg.oil || 0, yLng = yg.lng || 0, yNuc = yg.nuclear || 0, yHydro = yg.hydro || 0, yPump = yg.pumped || 0;
   const yThermal = yCoal + yOil + yLng;
-  const yGenTot = yThermal + yNuc + yHydro;
+  const yPv = yg.pv || 0, yWind = yg.wind || 0; // 1.54.0
+  const yGenTot = yThermal + yNuc + yHydro + yPv + yWind;
   const pctOf = (v) => (yGenTot > 1e-6 ? Math.round((v / yGenTot) * 100) : 0);
   const genMix = yGenTot > 1e-6
     ? {
@@ -809,6 +811,7 @@ export function buildYearSummary(G, y, prevY = null) {
         nuclear: Math.round(yNuc),
         hydro: Math.round(yHydro),
         pumped: Math.round(yPump),
+        ...(yPv + yWind > 0 ? { pv: Math.round(yPv), wind: Math.round(yWind), pvPct: pctOf(yPv), windPct: pctOf(yWind) } : {}),
       }
     : null;
   return {
@@ -835,6 +838,7 @@ export function buildYearSummary(G, y, prevY = null) {
     hvdcHelpCount: y.hvdcHelpCount || 0,
     hvdcHelpKwh: Math.round(y.hvdcHelpKwh || 0),
     ...(y.surplusKwh > 0 ? { surplusKwh: y.surplusKwh, surplusYen: y.surplusYen || 0, surplusH2: y.surplusH2 || 0 } : {}), // 1.53.0
+    ...(y.vreAble > 0 ? { curtail: Math.round(y.curtail || 0), vreAble: Math.round(y.vreAble) } : {}), // 1.54.0
     machReplaced: y.machReplaced || 0,
     machByModel: y.machByModel ? { ...y.machByModel } : {},
     goal,
@@ -939,6 +943,7 @@ export function fmtKw(kw) {
 
 // ---- 故障（設計 8章）。確率はゲームの1日あたり → 1時間あたりに直して判定 ----
 export function plantFailRate(G, p, t, lc, maint = G.maint) {
+  if (isVre(p.type)) return 0; // 1.54.0 1 台ずつは小さく台数が多いので、発電機の事故は入れない
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
   return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p) * hydroCavK(G, p);
@@ -1317,7 +1322,7 @@ function tripHz(G, lc, t, { l, va, vb, ha, hb, side }) {
   l.oosAt = t;
   const what = `${name}に電気が入り、${ha} Hz の網と ${hb} Hz の網がつながった。脱調して、保護装置が線を切った。`;
   // 標準の被害（答えずに1日）：つながっていた両側で、いちばん大きい交流の発電機の修理 1 日
-  const big = G.plants.filter((p) => PLANTS[p.type].ac && plantReady(p, t) && (side.has(plantVNode(G, p)) || side.has(p.site))).sort((a, b) => b.kw - a.kw)[0];
+  const big = G.plants.filter((p) => PLANTS[p.type].ac && !isVre(p.type) && plantReady(p, t) && (side.has(plantVNode(G, p)) || side.has(p.site))).sort((a, b) => b.kw - a.kw)[0];
   const inc = raise(G, lc, 'outOfStep', { line: l.id, what, cool: 1 });
   if (inc && big) {
     const cost = repairCost(big);
@@ -1600,7 +1605,7 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
     if (ra === rb) loop = true;
     else par.set(ra, rb);
   }
-  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
+  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && !isVre(p.type) && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
   const best = { km: 0, ok: false, plant: null, town: null };
   const lineOk = (l) => dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
   const visit = (p, w, q) => {
@@ -1712,13 +1717,13 @@ export function missionCheck(G, m, day) {
       const hit = (G.years || []).find((y) => {
         const g0 = y.gen || {};
         const hydro = g0.hydro || 0;
-        const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro').reduce((a, [, v]) => a + (v || 0), 0);
+        const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
         return thermal > 1e-6 && thermal > hydro;
       });
       if (!hit) return null;
       const g0 = hit.gen || {};
       const hydro = g0.hydro || 0;
-      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro').reduce((a, [, v]) => a + (v || 0), 0);
+      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
       return { info: { yearNo: hit.idx + 1, thermalPct: Math.round((thermal / (thermal + hydro)) * 100) } };
     }
     case 'summerPeak': {
@@ -1879,7 +1884,7 @@ export function missionProgress(G, m) {
     case 'thermalLead': {
       const g0 = G.yr?.gen || {};
       const hydro = g0.hydro || 0;
-      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro').reduce((a, [, v]) => a + (v || 0), 0);
+      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
       const tot = hydro + thermal;
       return tot > 1e-6 ? `今年のこれまで：火力 ${Math.round((thermal / tot) * 100)}%・水力 ${Math.round((hydro / tot) * 100)}%（年の変わり目の決算で判定）` : '年の変わり目の決算で判定';
     }

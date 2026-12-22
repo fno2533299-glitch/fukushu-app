@@ -6,6 +6,7 @@ import { newEconDay, nodeOf, rnd } from './griddata.js';
 import { addReport, note } from './gridevents.js';
 import { askForTown, ensureMach, MACH_ASK_HOURS, MACH_EVAL_YEARS, MACH_MAX_ASKS, MACH_MAX_MODELS, MACH_REP_GAIN, machUsageCounts } from './gridconsult.js';
 import { networks, plantReady } from './gridnet.js';
+import { isVre } from './gridvre.js';
 
 export const CELL_ERA = 3; // 大正（era 3）から
 export const CELL_ASK_P = 0.2;
@@ -20,7 +21,7 @@ export const CELL_E_TN = 1.48; // 水の燃焼熱から（285.8 kJ/mol ÷ 2F）�
 export const CELL_J = [0.5, 1, 2, 3]; // 電流密度 kA/m²
 export const CELL_USE = {
   always: { name: 'いつも', code: 'N', hours: 24, rate: 18, text: '工場の契約のうちの電気を 1 日 24 時間使う。1 kWh 18 円。町の需要は今のまま' },
-  surplus: { name: '余ったときだけ', code: 'S', hours: 8, rate: 5, text: '水が余っている間だけ使う契約。1 kWh 5 円。1 日 8 時間で作れる大きさにするので、槽は 3 倍いる。足りなくなると先に止まる' },
+  surplus: { name: '余ったときだけ', code: 'S', hours: 8, rate: 5, text: '電気が余っている間だけ使う契約。1 kWh 5 円。1 日 8 時間で作れる大きさにするので、槽は 3 倍いる。足りなくなると先に止まる' },
 };
 export const CELL_FEE_K = 0.01; // 相談料＝設備費の 1%
 export const CELL_UNITS = ['denken2-kikai-U08', 'denken3-kikai-U08'];
@@ -80,9 +81,9 @@ export const cellAskForTown = (G, townId) => askForTown(G, townId, 'cell');
 // 同じ交流の網に、動いている水力（流れ込み・調整池・貯水池）があるか
 export function cellHydroNear(G, townId) {
   const t = G.t;
-  if (!(G.plants || []).some((p) => SURPLUS_HYDRO.includes(p.type) && plantReady(p, t))) return false;
+  if (!(G.plants || []).some((p) => (SURPLUS_HYDRO.includes(p.type) || isVre(p.type)) && plantReady(p, t))) return false;
   const net = networks(G, t, false).find((x) => x.nodes.includes(townId));
-  return !!net && net.plants.some((p) => SURPLUS_HYDRO.includes(p.type) && plantReady(p, t));
+  return !!net && (net.plants.some((p) => SURPLUS_HYDRO.includes(p.type) && plantReady(p, t)) || !!net.vre?.some((p) => plantReady(p, t))); // 1.54.0 太陽光・風力も
 }
 export function addCellAsk(G, townId, { trigger = 'app', loadId = null } = {}) {
   if (!G || (G.era || 1) < CELL_ERA || !townId) return null;
@@ -148,7 +149,7 @@ export function deliverCell(G, askId, rawD) {
   note(G, `${tname}の肥料工場に電解槽 ${ev.id} を納めた（${feeTxt}）`);
   addReport(G, {
     title: `${tname}の肥料工場に電解槽を納めた`,
-    what: `型番 ${ev.id}（${cellDesignName(ev.d)}・${ev.n} 槽・${Math.round(ev.kw).toLocaleString('ja-JP')} kW）を納めた。${feeTxt}（設備費の 1%）${repUp ? '／町の信用が上がった' : ''}／${surplus ? '水が余っている間だけ、1 kWh 5 円で電気を売る契約を結んだ（町の詳細でやめられる）' : '工場の契約のうちの電気で動くので、町の需要は変わらない'}。`,
+    what: `型番 ${ev.id}（${cellDesignName(ev.d)}・${ev.n} 槽・${Math.round(ev.kw).toLocaleString('ja-JP')} kW）を納めた。${feeTxt}（設備費の 1%）${repUp ? '／町の信用が上がった' : ''}／${surplus ? '電気が余っている間だけ、1 kWh 5 円で電気を売る契約を結んだ（町の詳細でやめられる）' : '工場の契約のうちの電気で動くので、町の需要は変わらない'}。`,
     units: CELL_UNITS,
     ok: true,
   });

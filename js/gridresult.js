@@ -36,6 +36,8 @@ function genMixHtml(gm) {
     ['nuclear', '原子力', gm.nuclearPct, 'var(--gnuc, #7c3aed)'],
     ['hydro', '水力', Math.max(0, (gm.hydroPct || 0) - (gm.pumpedPct || 0)), 'var(--ghydro, #2563eb)'],
     ['pumped', '揚水', gm.pumpedPct, 'var(--gpump, #60a5fa)'],
+    ['wind', '風力', gm.windPct || 0, 'var(--gwind, #5aa469)'], // 1.54.0
+    ['pv', '太陽光', gm.pvPct || 0, 'var(--gpv, #d9a300)'],
   ].filter(([, , p]) => p > 0);
   if (!segs.length) return '';
   const bar = segs.map(([, nm, p, col]) => `<i style="width:${p}%;background:${col}" title="${nm} ${p}%"></i>`).join('');
@@ -159,6 +161,7 @@ export function yearResultBodyHtml(y, { prev = null, grid = null, unitBtnFn = un
       </tbody>
     </table>` : ''}
     ${genMixHtml(y.genMix)}
+    ${y.vreAble > 0 ? `<p class="small muted">太陽光・風力を抑えた量：${(y.curtail || 0) > 1 ? `${(y.curtail / 1e6).toFixed(1)} GWh（出せた分の ${((y.curtail / y.vreAble) * 100).toFixed(1)}%）` : 'なし'}</p>` : ''}
   </section>`;
 
   // 2.5 1年の需要の形（負荷持続曲線）

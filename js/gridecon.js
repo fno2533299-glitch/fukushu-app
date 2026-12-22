@@ -13,6 +13,7 @@ import {
   addReport, arcBackRate, convFailBase, fcFailBase, hvdcFailRate, HZCONV, plantFailRate, subFailRate,
 } from './gridevents.js';
 import { econSummary, perfNow } from './gridbuild.js';
+import { isVre, vreNetKw } from './gridvre.js';
 import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 
 // 部分負荷の燃料費（ゲームの値）：F(x) = 定格の燃料費 × (a + b x + c x^2)、x = 出力 / 定格、出力 0 で 0
@@ -383,15 +384,18 @@ export function meritOrderNets(G, lc, econPlants = null) {
     const f0 = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
     const netRec = (G.last?.nets || []).find((n) => !!n.dc === !!net.dc && (!net.dc ? n.hz === f0 : true) && net.nodes.includes(n.main));
     const towns = net.nodes.filter((id) => nodeOf(G, id)?.town);
-    const demand = netRec ? netRec.load : towns.reduce((a, id) => a + (G.last?.towns?.[id]?.d || 0), 0);
+    // 1.54.0 太陽光・風力のある網は、先に使う分を引いた残りの需要で見る
+    const vreOut = (net.vre || []).reduce((a, p) => a + (G.last?.plants?.[p.id] || 0), 0);
+    const demand = Math.max(0, (netRec ? netRec.load : towns.reduce((a, id) => a + (G.last?.towns?.[id]?.d || 0), 0)) - vreOut);
     const mainId = netRec?.main || [...towns].sort((a, b) => (G.last?.towns?.[b]?.d || 0) - (G.last?.towns?.[a]?.d || 0))[0] || ready[0].site;
     const mainName = nodeOf(G, mainId)?.name || mainId;
     const label = net.dc ? `直流（${mainName}）` : `交流 ${f0} Hz（${mainName}）`;
     const key = net.dc ? `dc:${mainId}` : `ac:${f0}:${mainId}`;
     let peak = 0;
-    for (const fm of fc24) {
+    for (const [h, fm] of fc24.entries()) {
       let s = 0;
       for (const id of net.nodes) s += fm.get(id) || 0;
+      if (net.vre?.length) s -= vreNetKw(G, net, t + h);
       if (s > peak) peak = s;
     }
     const items = ready.map((p) => {
@@ -563,6 +567,7 @@ export function appMarginalCost(G, lc, appId) {
         if (net.dc && ld.type === 'tram') continue;
         d += loadKw(G, ld, tk);
       }
+      if (net.vre?.length) d -= vreNetKw(G, net, tk); // 1.54.0 太陽光・風力を引いた残りの需要で見る
       if (d > D_peak) (D_peak = d), (tPeak = tk);
     }
     const hour = tPeak % 24;
@@ -723,20 +728,28 @@ function ucForecastCtx(G, lc, day) {
         if (cap > 0) x += Math.min(vt, cap) / eff;
       }
     }
+    if (net.vre?.length) x -= vreNetKw(G, net, tt) / (1 + G.lossRatio); // 1.54.0 太陽光・風力を引いた残りの需要（負もある）
     return x;
   };
-  const hourDem = Array.from({ length: 24 }, (_, h) => acNets.map((n) => fcDemand(n, t0 + h)));
+  // 1.54.0 予備力は、太陽光・風力を引く前の需要に対して持つ（commitNet と同じ）
+  const needRes = (net, tt, R) => {
+    const x = fcDemand(net, tt);
+    if (!net.vre?.length) return x * (1 + G.lossRatio) * (1 + R);
+    return Math.max(0, x) * (1 + G.lossRatio) + Math.max(Math.max(0, x) * (1 + G.lossRatio), x * (1 + G.lossRatio) + vreNetKw(G, net, tt)) * R;
+  };
+  const hasVre = acNets.some((n) => n.vre?.length);
+  const hourDem = Array.from({ length: 24 }, (_, h) => acNets.map((n) => (n.vre?.length ? Math.max(0, fcDemand(n, t0 + h)) : fcDemand(n, t0 + h))));
   const bars = Array.from({ length: 12 }, (_, c) => {
     const s0 = hourDem[2 * c].reduce((a, b) => a + b, 0);
     const s1 = hourDem[2 * c + 1].reduce((a, b) => a + b, 0);
     return Math.max(s0, s1);
   });
-  return { t0, reach, acNets, netIdx, fcDemand, hourDem, bars };
+  return { t0, reach, acNets, netIdx, fcDemand, needRes, hasVre, hourDem, bars };
 }
 
 export function ucForecast24(G, lc, day = ucTargetDay(G)) {
   const ctx = ucForecastCtx(G, lc, day);
-  return { day, bars: ctx.bars, hours: ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0)) };
+  return { day, hasVre: ctx.hasVre, bars: ctx.bars, hours: ctx.hourDem.map((arr) => arr.reduce((a, b) => a + b, 0)) };
 }
 
 // セルの「起動できない」判定（最小停止時間・起動時間が間に合わない）。1.26.0 最小停止は minDownH（石炭火力・直流は 0）
@@ -837,7 +850,7 @@ export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
       const net = ctx.acNets[ni];
       for (const h of [2 * c, 2 * c + 1]) {
         const tk = ctx.t0 + h;
-        const needResH = ctx.hourDem[h][ni] * (1 + G.lossRatio) * (1 + R);
+        const needResH = ctx.needRes(net, tk, R);
         const onP = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || eff[p.id][c] === 1));
         let capSum = onP.reduce((a, p) => a + capOf(p, tk), 0);
         if (!(needResH > 1e-6) || capSum >= needResH - 1e-6) continue;
@@ -862,7 +875,7 @@ export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
         const dem = ctx.hourDem[h][ni];
         const needH = dem * (1 + G.lossRatio);
         demH += needH;
-        reqH += needH * (1 + R);
+        reqH += net.vre?.length ? ctx.needRes(net, tk, R) : needH * (1 + R);
         const ready = net.plants.filter((p) => plantReady(p, tk) && (!targetSet.has(p.id) || eff[p.id][c] === 1));
         const ordered = [...ready.filter((p) => p.type === 'nuclear'), ...ready.filter((p) => p.type !== 'nuclear')];
         const units = ordered.map((p) => ({ p, kw: p.kw, cap: capOf(p, tk), min: plantMin(p) * p.kw }));
@@ -938,7 +951,7 @@ function ucNextDayPick(G, lc, day, ctx, R) {
   for (let ni = 0; ni < ctx.acNets.length; ni++) {
     const net = ctx.acNets[ni];
     let peak = 0, low = Infinity;
-    for (let h = 0; h < 24; h++) (peak = Math.max(peak, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio) * (1 + R))), (low = Math.min(low, ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio)));
+    for (let h = 0; h < 24; h++) (peak = Math.max(peak, ctx.needRes(net, t1 + h, R))), (low = Math.min(low, net.vre?.length ? Math.max(0, ctx.fcDemand(net, t1 + h)) * (1 + G.lossRatio) : ctx.fcDemand(net, t1 + h) * (1 + G.lossRatio)));
     const ready = net.plants.filter((p) => plantReady(p, t1));
     const rough = (p) => isEdThermal(p) && ctrlLinked(G, 'plant', p, ctx.reach);
     const base = ready.filter((p) => !rough(p)).reduce((a, p) => a + capNow(G, p, t1, true, lc), 0);
@@ -1019,7 +1032,7 @@ export function reserveSummary(G, lc, t = G.t) {
   const short = need - cap;
   const n1Cap = Math.max(0, cap - biggest);
   const n1Diff = n1Cap - peak;
-  const otherPlants = (G.plants || []).filter((p) => plantReady(p, t) && p.hold <= t && (!mainStat || !mainStat.net.plants.includes(p)));
+  const otherPlants = (G.plants || []).filter((p) => !isVre(p.type) && plantReady(p, t) && p.hold <= t && (!mainStat || !mainStat.net.plants.includes(p)));
   return {
     mainNet: mainStat,
     peak,

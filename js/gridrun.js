@@ -11,6 +11,7 @@ import { removeDialog } from './griddetail.js';
 import { kwh, tariffLineHtml } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
 import { info } from './help.js';
+import { vreRunHtml } from './gridvreui.js';
 
 let fuelKind = 'coal';
 
@@ -225,7 +226,7 @@ export function runPanel(g, lc) {
     : '番号の小さい順に使います。直流の火力は、つないだ町の需要だけを先にまかないます。';
   const plantUnits = ['power-system-U05', 'power-system-U06', ...(Gm.ED_UNITS || []), ...(Gm.HYDRO_TH_UNITS || []), ...(stage > 0 ? (T.gate.comm || Gm.GATES.comm || []) : [])];
   const plantsSum = stoppedWarn.length ? `${stoppedWarn[0]}が動いていない` : unlinkedWarn.length ? `${unlinkedWarn[0]}が未接続` : `${order.length}台`;
-  const plantsBody = `${runChgBox(g, 'order', '並び順を変えた')}${orderGateNote}${legend}${wasteLine}${plantRows || '<p class="note">発電所がありません</p>'}${expl('run-exp-plants', `${prioNote}<br>出力の棒の縦線は最低出力。${tariffLineHtml(g)}${commExplain}`)}${unitsToggle('run-q-plants', plantUnits)}`;
+  const plantsBody = `${runChgBox(g, 'order', '並び順を変えた')}${orderGateNote}${legend}${wasteLine}${vreRunHtml(g)}${plantRows || '<p class="note">発電所がありません</p>'}${expl('run-exp-plants', `${prioNote}<br>出力の棒の縦線は最低出力。${tariffLineHtml(g)}${commExplain}`)}${unitsToggle('run-q-plants', plantUnits)}`;
 
   // 2. 予備力の目標
   const maxV = Math.max(resv.need, resv.cap, resv.peak, 1e-6) * 1.08;

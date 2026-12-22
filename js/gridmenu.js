@@ -46,7 +46,7 @@ export function typeStatus(lc, kind, key, g = null) {
 
 // ---- 地点のメニューの項目 ----
 // メニューに出す短い名前（丸いボタンの横の文字）
-export const SHORT = { dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
+export const SHORT = { pv: '太陽光', wind: '風力', dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', nuclear: '原子力', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
 // その地点で建てられる種類（時代が先すぎるものは出さない。学習の条件を満たさないものは灰色 ok: false）
 export function buildChoices(g, lc, id) {
   const n = Gm.nodeOf(g, id);
@@ -607,6 +607,8 @@ export function genMixOf(y) {
     { key: 'oil', name: '重油', v: g0.oil || 0 },
     { key: 'lng', name: 'LNG', v: g0.lng || 0 },
     { key: 'nuclear', name: '原子力', v: g0.nuclear || 0 },
+    { key: 'wind', name: '風力', v: g0.wind || 0 }, // 1.54.0
+    { key: 'pv', name: '太陽光', v: g0.pv || 0 },
   ];
   const total = items.reduce((a, x) => a + x.v, 0);
   if (!(total > 1e-6)) return null;
@@ -623,6 +625,10 @@ export function genMixOf(y) {
     hydroPct: Math.round((hydro / total) * 100),
     nuclear,
     nuclearPct: Math.round((nuclear / total) * 100),
+    pv: g0.pv || 0,
+    pvPct: Math.round(((g0.pv || 0) / total) * 100),
+    wind: g0.wind || 0,
+    windPct: Math.round(((g0.wind || 0) / total) * 100),
   };
 }
 

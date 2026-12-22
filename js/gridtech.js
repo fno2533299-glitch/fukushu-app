@@ -308,6 +308,9 @@ export const TECHS = [
   { id: 'turbFrancis', era: 2, year: 1907, conf: true, opt: true, name: 'フランシス水車', gates: ['turbine'], k: 18, days: 9, opens: [{ turb: 'francis' }], opensText: '建てるとき・取り替えのときに選べる水車「フランシス水車」', src: '駒橋発電所 1907（スイス Escher Wyss 製・国立科学博物館。確かめられた早い例）' },
   { id: 'turbKaplan', era: 5, year: null, yearText: '1950 年代には大きな機械', conf: false, opt: true, name: 'カプラン水車（プロペラ水車）', gates: ['turbine'], k: 20, days: 10, opens: [{ turb: 'prop' }], opensText: '建てるとき・取り替えのときに選べる水車「プロペラ水車（カプラン）」', src: '本名発電所 30,000 kW・落差 36.1 m（日立評論 1956-02。初出は未確認）' },
   { id: 'turbDiag', era: 6, year: null, yearText: '1960 年代のはじめ', conf: false, opt: true, name: '斜流水車（デリア水車）', gates: ['turbine'], k: 22, days: 10, opens: [{ turb: 'diag' }], opensText: '建てるとき・取り替えのときに選べる水車「斜流水車」', src: '新大倉発電所（日立評論 1961 別冊 41 号。運転開始の年は未確認）' },
+  // 1.54.0 現代
+  { id: 'windGen', era: 7, year: 1991, conf: true, name: '風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'wind' }], opensText: '風力発電所', src: 'ATOMICA 01-05-01-05（竜飛ウィンドパーク 1991）' },
+  { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
@@ -530,6 +533,7 @@ export function tryAdvanceEra(G, lc) {
   G.era = next;
   (G.eraTechs ||= {})[next] = techsOfEraReq(next).map((t) => t.id);
   if (next >= 6 && G.era6Year == null) G.era6Year = yearOf(G.t);
+  if (next >= 7 && G.era7At == null) G.era7At = G.t; // 1.54.0 現代に入った時刻
   G.eraUp = next;
   G.eraUpFrom = Math.min(G.eraUpFrom ?? cur, cur);
   note(G, `時代が ${E.name} に進んだ`);

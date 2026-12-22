@@ -12,6 +12,7 @@ import { goUnit, plantState, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf, plantFuelText, tariffLineHtml } from './gridpanels.js';
 import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
 import { info } from './help.js';
+import { hTop, vreBands, vreLegend, vreSupply } from './gridvreui.js';
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
 let moNet = null; // メリットオーダー図で選んでいる網のキー
@@ -133,13 +134,19 @@ export function supplyPanel(g, lc) {
   const regs = Gm.hydroRegions(g);
   const riverSec = regs.length ? sec('sup-river', '川の水', regs.map((r) => `${Gm.FLOW_REGION_NAME[r]} ${Gm.flowState(Gm.flowDayK(g, r, g.t) * Gm.flowDroughtK(g, g.t))}`).join('・'), riverHtml(g, regs)) : '';
 
+  // 1.54.0 太陽光・風力（あるときだけ）：天気・風と、抑えた量
+  const vs = vreSupply(g);
+  const vreSec = vs ? sec('sup-vre', '太陽光・風力', vs.sum, vs.html) : '';
+
   // 6. 今年の発電の割合
   const curMix = Mn.genMixOf(g.yr);
   const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
   const prevMix = prevY ? Mn.genMixOf(prevY) : null;
   const mixSrc = curMix || prevMix;
   const mixSum = mixSrc
-    ? `火力 ${mixSrc.thermalPct}%・水力 ${mixSrc.hydroPct}%${mixSrc.nuclear > 1e-6 ? `・原子力 ${mixSrc.nuclearPct}%` : ''}`
+    ? mixSrc.pv + mixSrc.wind > 1e-6 // 1.54.0 太陽光・風力があるときは、見出しは 2 つだけ（内訳は開くと出る）
+      ? `火力 ${mixSrc.thermalPct}%・太陽光と風力 ${mixSrc.pvPct + mixSrc.windPct}%`
+      : `火力 ${mixSrc.thermalPct}%・水力 ${mixSrc.hydroPct}%${mixSrc.nuclear > 1e-6 ? `・原子力 ${mixSrc.nuclearPct}%` : ''}`
     : '';
   const mixSec = mixSrc ? sec('sup-mix', '今年の発電の割合', mixSum, genMixHtml(g)) : '';
 
@@ -159,6 +166,7 @@ export function supplyPanel(g, lc) {
       ${sec('sup-sys', `供給力と予備力${info('reserve')}`, sysSum, sysBody, sysCls)}
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}
       ${riverSec}
+      ${vreSec}
       ${mixSec}
       ${devSec}`,
     bind: ({ onAll, root }) => {
@@ -207,7 +215,7 @@ export function supplyPanel(g, lc) {
 
 function chartSvg(hs) {
   const W = 340, H = 150;
-  const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], h[3] + h[4] + h[5]))) * 1.1;
+  const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], hTop(h)))) * 1.1;
   const X = (i) => (i / (hs.length - 1)) * W;
   const Y = (v) => H - (v / max) * H;
   const area = (lo, hi) => `M${hs.map((h, i) => `${X(i).toFixed(1)},${Y(hi(h)).toFixed(1)}`).join(' L')} L${hs.map((h, i) => `${X(hs.length - 1 - i).toFixed(1)},${Y(lo(hs[hs.length - 1 - i])).toFixed(1)}`).join(' L')}Z`;
@@ -216,11 +224,11 @@ function chartSvg(hs) {
   return `<svg class="gchart" viewBox="0 -4 ${W} ${H + 8}" role="img" aria-label="需要と電源ごとの出力">${days}
       <path d="${area(() => 0, (h) => h[5])}" fill="var(--ghydro)" opacity=".85"/>
       <path d="${area((h) => h[5], (h) => h[5] + h[4])}" fill="var(--gcoal)" opacity=".85"/>
-      <path d="${area((h) => h[5] + h[4], (h) => h[5] + h[4] + h[3])}" fill="var(--gdc)" opacity=".85"/>
+      <path d="${area((h) => h[5] + h[4], (h) => h[5] + h[4] + h[3])}" fill="var(--gdc)" opacity=".85"/>${vreBands(hs, area, line, 'gvhs')}
       <path d="${line((h) => h[1])}" fill="none" stroke="var(--text)" stroke-width="1.6"/>
       <path d="${line((h) => h[2])}" fill="none" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="3 3"/>
     </svg>
-    <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>火力（交流）</span><span><i class="gl-dc"></i>直流の火力</span><span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span><span>縦線＝0時 ・ 上端 ${kw(max)}</span></p>`;
+    <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>火力（交流）</span>${hs.some((h) => h[3] > 0) || !hs.some((h) => h[7] != null) ? '<span><i class="gl-dc"></i>直流の火力</span>' : ''}${vreLegend(hs)}<span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span><span>縦線＝0時 ・ 上端 ${kw(max)}</span></p>`;
 }
 
 function freqSectionBody(g, lc, hs, f0) {
@@ -229,8 +237,8 @@ function freqSectionBody(g, lc, hs, f0) {
   if (!f0) {
     return `<p class="note">直流のあいだは周波数がありません。足りないときは電圧が下がり、電灯が暗くなります。</p>${unitsToggle('sup-q-freq', fqUnits)}`;
   }
-  const acRun = g.plants.filter((p) => Gm.PLANTS[p.type].ac && Gm.plantReady(p, g.t) && !p.idle && p.downUntil <= g.t);
-  const acList = acRun.length ? acRun : g.plants.filter((p) => Gm.PLANTS[p.type].ac && p.readyAt <= g.t);
+  const acRun = g.plants.filter((p) => Gm.PLANTS[p.type].ac && !Gm.isVre(p.type) && Gm.plantReady(p, g.t) && !p.idle && p.downUntil <= g.t);
+  const acList = acRun.length ? acRun : g.plants.filter((p) => Gm.PLANTS[p.type].ac && !Gm.isVre(p.type) && p.readyAt <= g.t);
   let govFree = 0, govLimit = 0;
   for (const p of acList) {
     if (Gm.plantGov(p).mode === 'limit') govLimit++;
@@ -280,13 +288,13 @@ function sysSectionBody(g, lc, o, n1, f0) {
   <p class="ggkey"><span><i class="c-need"></i>ピーク ${kw(o.peak)}</span><span><i class="c-res"></i>予備の目標 ${pct(g.reserve)}</span><span><i class="c-big"></i>いちばん大きい1台 ${kw(o.biggest)}</span><span>点線＝ピーク</span></p>`;
 
   const K = g.last?.K || 0;
-  const topOut = Math.max(0, ...g.plants.filter((p) => Gm.PLANTS[p.type].ac).map((p) => g.last?.plants[p.id] || 0));
+  const topOut = Math.max(0, ...g.plants.filter((p) => Gm.PLANTS[p.type].ac && !Gm.isVre(p.type)).map((p) => g.last?.plants[p.id] || 0));
   const kLine = f0 && K ? `<p class="small">系統定数 K <b>${kw(K)}/Hz</b>：Δf＝−ΔP/K。いまいちばん出力の大きい発電機（${kw(topOut)}）が止まると、余裕が足りていれば ${(topOut / K).toFixed(2)} Hz 下がる</p>` : '';
   const relGateNote = lc.gate.rel ? '' : '<p class="small">電力系統工学「信頼度指標」を1問正解すると、予備力の目安（最大の発電機1台分との比較）が出ます</p>';
-  const hasAcRunning = f0 && g.plants.some((p) => Gm.PLANTS[p.type].ac && (g.last?.plants?.[p.id] || 0) > 0.05);
+  const hasAcRunning = f0 && g.plants.some((p) => Gm.PLANTS[p.type].ac && !Gm.isVre(p.type) && (g.last?.plants?.[p.id] || 0) > 0.05);
   const whatIfBtn = lc.gate.rel && hasAcRunning ? '<p style="margin:8px 0 0"><button class="btn small" data-whatif>いちばん大きい1台が止まったら（再現）</button></p>' : '';
 
-  return `<p class="small note">すべての網の合計。予備力の目標 ${pct(g.reserve)}（${kw(o.reserveKw)}）</p>
+  return `<p class="small note">すべての網の合計${Gm.VRE_TYPES.some((k) => g.plants.some((p) => p.type === k)) ? '（太陽光・風力は数えない）' : ''}。予備力の目標 ${pct(g.reserve)}（${kw(o.reserveKw)}）</p>
     ${verdict}${bars}
     <p class="small note">使える発電機 ${kw(o.cap)}。需要の上限 ${kw(o.dmax)}（契約 ${kw(o.accepted)}）はお金では増えず、レベルと定着で広がる（Lv ${lc.level}・定着 ${lc.mastered}問）</p>
     ${relGateNote}${kLine}${whatIfBtn}${unitsToggle('sup-q-sys', relUnits)}`;
@@ -303,7 +311,7 @@ export function genMixHtml(g) {
     const lbl = m.items.filter((x) => x.v > 1e-6).map((x) => `${x.name} ${x.pct}%`).join('、');
     return `<div class="${cls}" role="img" aria-label="発電の割合：${lbl}">${segs}</div>`;
   };
-  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}`;
+  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}${m.wind > 1e-6 ? ` ・ 風力 ${m.windPct}%` : ''}${m.pv > 1e-6 ? ` ・ 太陽光 ${m.pvPct}%` : ''}`;
   let html = '<div class="gmix">';
   if (cur) {
     const leg = cur.items.filter((x) => x.v > 1e-6).map((x) => `<span><i class="gm-${x.key}"></i>${x.name} ${x.pct}%</span>`).join('');

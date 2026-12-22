@@ -107,6 +107,7 @@ export function openUcSheet() {
     return h;
   };
 
+  const hasV = Gm.ucForecast24(g, lc, day).hasVre; // 1.54.0
   const renderHtml = () => {
     const ev = Gm.ucEvalPlan(g, lc, day, cur, null, { res });
     const diff = ev.total - autoEv.total;
@@ -123,7 +124,7 @@ export function openUcSheet() {
     if (missCols.length) judge += `<br><span class="gneg">${missCols.map(hh).join('・')} は足しても需要に届きません（最大 ${kw(Math.max(...ev.unservedKw))}）。届かない ${Math.round(ev.lostKwh).toLocaleString('ja-JP')} kWh は売れないので −${man(ev.lost)} を費用に入れています。</span>`;
     if (ev.nextStart > 0.5) judge += `<br>24 時に止めた火力を翌朝また動かす起動費 +${man(ev.nextStart)} を含みます。`;
 
-    const legend = `<div class="gucleg"><span><i style="border-top:2.5px solid var(--text)"></i>需要</span><span><i style="border-top:2px dashed var(--ng)"></i>需要＋予備力</span><span><i class="sq" style="background:var(--gucbase)"></i>水力など</span>${targets.map((p) => `<span><i class="sq" style="background:${color.get(p.id)}"></i>${A.esc(nameOf(p))}</span>`).join('')}<span><i class="sq" style="background:#999;background-image:${HATCH}"></i>自動で足す分</span><span><i class="sq" style="background:var(--ng-bg);outline:1px solid var(--ng)"></i>届かない</span></div>`;
+    const legend = `<div class="gucleg"><span><i style="border-top:2.5px solid var(--text)"></i>${hasV ? '残りの需要（太陽光・風力を引いた分）' : '需要'}</span><span><i style="border-top:2px dashed var(--ng)"></i>需要＋予備力</span><span><i class="sq" style="background:var(--gucbase)"></i>水力など</span>${targets.map((p) => `<span><i class="sq" style="background:${color.get(p.id)}"></i>${A.esc(nameOf(p))}</span>`).join('')}<span><i class="sq" style="background:#999;background-image:${HATCH}"></i>自動で足す分</span><span><i class="sq" style="background:var(--ng-bg);outline:1px solid var(--ng)"></i>届かない</span></div>`;
 
     const rowsHtml = targets.map((p) => {
       const D = Gm.PLANTS[p.type];

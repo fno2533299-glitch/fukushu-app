@@ -700,7 +700,7 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
     }
     case 'cell': {
       const c = st.cell;
-      text = `水を電気で分けて、肥料のもとになる水素を作る。${c?.use === 'surplus' ? (c.off ? 'いまは契約をやめているので休み。' : c.now > 0.5 ? `水が余っている間だけ動く。いま ${kw(c.now)}（最大 ${kw(c.kw)}）。` : '水が余っている間だけ動く。いまは休み。') : '工場の契約のうちの電気で、いつも動いている。'}`;
+      text = `水を電気で分けて、肥料のもとになる水素を作る。${c?.use === 'surplus' ? (c.off ? 'いまは契約をやめているので休み。' : c.now > 0.5 ? `電気が余っている間だけ動く。いま ${kw(c.now)}（最大 ${kw(c.kw)}）。` : '電気が余っている間だけ動く。いまは休み。') : '工場の契約のうちの電気で、いつも動いている。'}`;
       break;
     }
     case 'furnace':

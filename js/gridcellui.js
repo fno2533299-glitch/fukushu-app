@@ -147,7 +147,7 @@ export function openCellConsultSheet({ grid, askId, unitButtonsHtml = '', onGoUn
         <button type="button" class="btn" data-ceauto>おまかせ（見返りなし）</button>
         <button type="button" class="btn" data-ceclose>あとで</button>
       </div>`;
-    $('reward').innerHTML = `<b>見返り</b>：相談料 ${fmtYen(Gm.cellFee(E))}（設備費の 1%）・町の信用${D.use === 'surplus' ? `・水が余っている間だけ、最大 ${num(E.kw)} kW を 1 kWh ${Gm.SURPLUS_YEN} 円で売れる` : ''}`;
+    $('reward').innerHTML = `<b>見返り</b>：相談料 ${fmtYen(Gm.cellFee(E))}（設備費の 1%）・町の信用${D.use === 'surplus' ? `・電気が余っている間だけ、最大 ${num(E.kw)} kW を 1 kWh ${Gm.SURPLUS_YEN} 円で売れる` : ''}`;
     ov.querySelector('[data-cesave]').onclick = async () => {
       const res = onSave ? await onSave(D) : Gm.saveCellModel(grid, D);
       if (!res?.ok) return toast(res?.why || '保存できなかった');

@@ -22,6 +22,7 @@ import { openPlantFromGrid, T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
 import { info } from './help.js';
+import { vreDetailHtml } from './gridvreui.js';
 
 const govDraft = new Map();
 const VAR_UNITS = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
@@ -293,6 +294,9 @@ export function nodePanel(g, lc, id) {
     const ps = ecNode.plants?.[p.id];
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
+    if (Gm.isVre(p.type)) { // 1.54.0 調速機・電圧・改造はない
+      return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${vreDetailHtml(g, p, ps)}</div>`;
+    }
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.nucInspDays(p)}日停止${Mn.realText(Gm.nucInspDays(p) * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';
@@ -899,7 +903,7 @@ export function cellTownHtml(g, id) {
   const now = on ? g.last?.surplus?.[id] || 0 : 0;
   const y = Gm.surplusYesterday(g, id);
   const n0 = (v) => Math.round(v).toLocaleString('ja-JP');
-  const why = { line: '線の容量がいっぱいなので休み', short: '電気が足りないので休み', none: '水が余っていないので休み' };
+  const why = { line: '線の容量がいっぱいなので休み', short: '電気が足りないので休み', none: '電気が余っていないので休み' };
   const st = !on ? '契約をやめているので休み' : now > 0.5 ? `いま ${kw(now)}（最大 ${kw(c.kw)}）` : why[g.last?.surplusWhy?.[id]] || why.none;
   return `<h3>肥料工場の電解槽${info('surplus')}</h3>
     <p class="small"><b>${st}</b>${on && now > 0.5 && g.last?.surplusWhy?.[id] === 'line' ? '・線の容量がいっぱいなので弱めている' : ''}</p>

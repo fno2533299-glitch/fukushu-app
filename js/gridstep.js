@@ -24,6 +24,7 @@ import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
+import { curtailHour, isVre } from './gridvre.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 // 1.42.0 最低出力の余りで周波数が上がったお知らせ（網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える）
@@ -272,7 +273,8 @@ export function step(G, lc) {
   const fuelEntries = [];
   let afcNet = false, afcBad = false; // 1.15.0 M31：AFC の網があったか・その網で品質の低下があったか
   const last = { t, plants: {}, lines: {}, subs: {}, convs: {}, fcs: {}, hvdcs: {}, towns: {}, x: 0, hz: 0, demand: 0, served: 0, loss: 0, cap: 0, K: 0, pump: 0, pumpedGen: 0, pumpBy: {} };
-  const gen = { dc: 0, coal: 0, hydro: 0 };
+  const gen = { dc: 0, coal: 0, hydro: 0, vre: 0 };
+  let vreAbleSum = 0, curtailSum = 0; // 1.54.0
   const ec = (G.econCur ||= newEconDay());
   const netVStat = new Map();
   const tAc = globalThis.__dc && G.acRules ? performance.now() : 0; // 1.41.1 決まりの重さを測る（測る_本州275.mjs）
@@ -754,6 +756,27 @@ export function step(G, lc) {
         }
       }
     }
+    // 1.54.0 太陽光・風力：送った分と、抑えた分
+    if (r.vre) {
+      const yg = (G.yr.gen ||= {});
+      for (const p of net.vre) {
+        if (!r.vre.has(p.id)) continue;
+        const o = r.vre.get(p.id), c = r.curtail.get(p.id) || 0;
+        last.plants[p.id] = o;
+        if (c > 1e-6) (last.curtail ||= {})[p.id] = c;
+        const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
+        ep.gen += o;
+        if (c > 0) ep.cut = (ep.cut || 0) + c;
+        yg[p.type] = (yg[p.type] || 0) + o;
+        gen.vre += o;
+        curtailSum += c;
+        const yv = ((G.yr.vre ||= {})[p.id] ||= { g: 0, c: 0 });
+        yv.g += o;
+        yv.c += c;
+      }
+      vreAbleSum += r.vreAble;
+      curtailHour(G, r, t);
+    }
     loss += r.loss;
     lineLossSum += r.lineLoss ?? r.loss;
     subLossSum += r.subLoss ?? 0;
@@ -1012,7 +1035,14 @@ export function step(G, lc) {
   }
   // 1.10.2 日ごとの電力・収支に積む
   ec.h++;
-  ec.gen += gen.dc + gen.coal + gen.hydro;
+  ec.gen += gen.dc + gen.coal + gen.hydro + gen.vre;
+  if (vreAbleSum > 0) {
+    ec.vre = (ec.vre || 0) + gen.vre;
+    ec.vreAble = (ec.vreAble || 0) + vreAbleSum;
+    ec.curtail = (ec.curtail || 0) + curtailSum;
+    G.yr.vreAble = (G.yr.vreAble || 0) + vreAbleSum;
+    G.yr.curtail = (G.yr.curtail || 0) + curtailSum;
+  }
   ec.served += served;
   ec.lineLoss += lineLossSum;
   ec.subLoss += subLossSum;
@@ -1186,7 +1216,7 @@ export function step(G, lc) {
     if (anyVOver) y.vOverH = (y.vOverH || 0) + 1;
     if (anyVCol) y.vColH = (y.vColH || 0) + 1;
   }
-  y.genKwh = (y.genKwh || 0) + gen.dc + gen.coal + gen.hydro;
+  y.genKwh = (y.genKwh || 0) + gen.dc + gen.coal + gen.hydro + gen.vre;
   y.lossKwh = (y.lossKwh || 0) + lineLossSum + subLossSum;
   y.wasteKwh = (y.wasteKwh || 0) + wasteSum;
   y.fuel = (y.fuel || 0) + fuel;
@@ -1214,7 +1244,9 @@ export function step(G, lc) {
   G.last = last;
   if (missionsOn(G)) missionHour(G, last, anyShed || anyBlack);
   if (demand > 0) G.lossRatio = Math.min(0.5, 0.8 * G.lossRatio + 0.2 * ((loss - surLoss) / Math.max(served, 1e-9)));
-  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100]);
+  const hasVre = G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
+  const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), 0) * 10) / 10;
+  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : [])]);
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
   G.t = t + 1;

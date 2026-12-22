@@ -65,8 +65,8 @@ export const MAP_DEFS = `<defs><radialGradient id="gtownglow"><stop offset="0" s
 
 // ---- 発電所・変電所のアイコン ----
 // 種類 → 絵の形。石炭火力（直流・交流・大型）は建物と煙突、流れ込み式は水車小屋、調整池式はダム、変電所は鉄の骨組みと変圧器
-export const ICON_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', lab: 'lab', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc', hvdc: 'fc' };
-const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'sub', 'lab', 'rotary', 'mercury', 'fcMercury', 'fcThyristor', 'hvdc'];
+export const ICON_OF = { pv: 'pv', wind: 'wind', dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', lab: 'lab', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc', hvdc: 'fc' };
+const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'pv', 'wind', 'sub', 'lab', 'rotary', 'mercury', 'fcMercury', 'fcThyristor', 'hvdc'];
 // 大きさの段（1〜3）：その種類の大きさの一覧のどのあたりか（同じ種類が複数あれば合計の出力で）
 export function sizeTier(type, kw) {
   if (type === 'lab') return 2;
@@ -162,6 +162,9 @@ const SHAPE = {
   nuclear: '<path class="gi-b" d="M-8.5 8V0a5.5 5.5 0 0 1 11 0V8z"/><rect class="gi-b" x="2.5" y="1" width="6" height="7" rx="1"/><circle class="gi-w" cx="-3" cy="2" r="2"/>',
   wheel: '<path class="gi-b" d="M-9 8V-1l5-4 5 4V8z"/><g class="gwheel gsync"><circle cx="4.5" cy="2.5" r="4.6" class="gi-r"/><path class="gi-s" d="M4.5-2.1v9.2M-.1 2.5h9.2M1.2-.8l6.6 6.6M7.8-.8L1.2 5.8"/></g><path class="gwater gsync" d="M-9.5 9.4q1.6-1.6 3.2 0t3.2 0 3.2 0 3.2 0 3.2 0 3.2 0"/>',
   dam: '<path class="gi-lake" d="M-10-4h7V8h-7z"/><path class="gi-b" d="M-3-8h3.4L7 8H-3z"/><path class="gspray gsync" d="M7.4 3.6q2 1.6 2.4 4.4M5.6 1q3 1.2 4.2 2.6"/>',
+  // 1.54.0 太陽光＝傾けたパネルの列、風力＝3 枚羽根の風車（発電しているときだけ回る。見えない円で回転の中心をそろえる）
+  pv: '<path class="gi-b" d="M-9.4 0L-7-6.6H9.4L7 0z"/><path class="gi-c" d="M-8.2-3.3H8.2M-4.1 0L-1.7-6.6M1.4 0L3.8-6.6"/><path class="gi-b" d="M-9.4 8.6L-7 2H9.4L7 8.6z"/><path class="gi-c" d="M-8.2 5.3H8.2M-4.1 8.6L-1.7 2M1.4 8.6L3.8 2"/>',
+  wind: '<path class="gi-b" d="M-1.1 9L-.5-2h1L1.1 9z"/><g class="gwheel gsync"><circle cx="0" cy="-2" r="7.4" fill="none"/><path class="gi-s" style="stroke-width:2;stroke-linecap:round" d="M0-2V-9.2M0-2L6.2 1.6M0-2L-6.2 1.6"/></g><circle class="gi-b" cx="0" cy="-2" r="1.6"/>',
   sub: '<path class="gi-f" d="M-8 8V-7M8 8V-7M-9.5-7h19M-8-3h16M-8-3l3.4-4M8-3L4.6-7M-5-7v-2.6M0-7v-2.6M5-7v-2.6"/><rect class="gi-b" x="-4.8" y="0" width="9.6" height="8" rx="1.2"/><circle class="gi-c" cx="-1.7" cy="4" r="2"/><circle class="gi-c" cx="1.7" cy="4" r="2"/>',
   conv: '<rect class="gi-b" x="-7.5" y="-5" width="15" height="12.5" rx="2"/><path class="gi-c" d="M-5.2-1c1-2 2-2 3 0s2 2 3 0M-5.2 3.5h10.4M-5.2 5.4h4M1.2 5.4h4"/>',
   fc: '<rect class="gi-b" x="-8" y="-5.5" width="16" height="13" rx="2"/><path class="gi-c" d="M-5.2-1.2h10.4M3-3.4l2.4 2.2L3 1M5.2 3.4H-5.2M-3 1.2l-2.4 2.2L-3 5.6"/>',

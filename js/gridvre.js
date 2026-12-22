@@ -1,0 +1,155 @@
+// 動く系統の計算（1.54.0）：太陽光・風力の発電所。日射と風から出力を決め、余った分を抑える
+// 画面や保存に依存しない。外からは grid.js（入口）を通して使う
+// 値はゲームの値。検算 試作/検算/再エネと蓄電池/検算_設備の値_v1.mjs。内容決め 試作/太陽光・風力と蓄電池_内容決め.md
+
+import { nodeOf, nodesOf, PUMPED_HOURS, seasonOf, YEAR_DAYS } from './griddata.js';
+import { addReport, fmtKw } from './gridevents.js';
+import { evOn, flowHash, flowRegionOf, plantReady, rainOf } from './gridnet.js';
+
+export const VRE_TYPES = ['pv', 'wind'];
+export const isVre = (type) => type === 'pv' || type === 'wind';
+
+// ---- 日射（太陽光）----
+export const PV_K = 0.85; // パネルの温度・汚れ・パワーコンディショナの損失をまとめた係数
+export const PV_DEC = [10, 20, -5, -20]; // 季節の赤緯（春・夏・秋・冬）°
+export const SKY_K = { sun: 1, cloud: 0.4, rain: 0.15 };
+export const SKY_NAME = { sun: '晴れ', cloud: 'くもり', rain: '雨' };
+const RAD = Math.PI / 180;
+const LAT0 = 35.7; // 緯度のない地点（標準の島）は東京と同じ
+export const latOf = (G, site) => nodeOf(G, site)?.lat ?? LAT0;
+// 太陽の高度の sin。時 h の 1 時間の真ん中で見る。負（夜）は 0
+export function sinSun(lat, season, h) {
+  const H = (h + 0.5 - 12) * 15 * RAD, d = PV_DEC[season] * RAD, f = lat * RAD;
+  return Math.max(0, Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(H));
+}
+// その日の天気（種と日で決まる。先の日も分かる）。雨は川の流量と同じ雨
+export function skyOf(G, reg, day) {
+  if (rainOf(G, reg, day)) return 'rain';
+  return flowHash(G, day, reg === 'snow' ? 24 : 23) < 0.6 ? 'sun' : 'cloud';
+}
+export const pvFactor = (G, site, t) => {
+  const s = sinSun(latOf(G, site), seasonOf(t), ((t % 24) + 24) % 24);
+  return s > 0 ? PV_K * s * SKY_K[skyOf(G, flowRegionOf(G, site), Math.floor(t / 24))] : 0;
+};
+
+// ---- 風（風力）----
+export const WIND = { cutIn: 3, rated: 12, cutOut: 25, sea: [1.05, 0.8, 0.95, 1.2], mean: 6, meanSnow: 7 };
+export const windMean = (G, site) => (flowRegionOf(G, site) === 'snow' ? WIND.meanSnow : WIND.mean);
+export const windPower = (v) => (v < WIND.cutIn || v >= WIND.cutOut ? 0 : v >= WIND.rated ? 1 : (v / WIND.rated) ** 3);
+const IDX = new Map(); // 地点の並び（地形ごと）→ 地点の番号
+function nodeIndex(G, site) {
+  const ns = nodesOf(G);
+  if (!IDX.has(ns)) IDX.set(ns, new Map(ns.map((n, i) => [n.id, i])));
+  return IDX.get(ns).get(site) ?? 0;
+}
+// その日の風速の平均（レイリー分布）。1 日の中は次の日の値へまっすぐつなぐ
+export function windDay(G, site, day, season) {
+  const r = Math.min(0.9999, flowHash(G, day, 40 + nodeIndex(G, site)));
+  return windMean(G, site) * WIND.sea[season] * (2 / Math.sqrt(Math.PI)) * Math.sqrt(-Math.log(1 - r));
+}
+export function windAt(G, site, t) {
+  const d = Math.floor(t / 24), f = (((t % 24) + 24) % 24) / 24, s = seasonOf(t);
+  return windDay(G, site, d, s) * (1 - f) + windDay(G, site, d + 1, s) * f;
+}
+export const windStop = (G, t) => !!evOn(G, 'typhoon', t); // 台風の間は止める（25 m/s を超える）
+export const windFactor = (G, site, t) => (windStop(G, t) ? 0 : windPower(windAt(G, site, t)));
+
+// 出力の割合（定格に対する割合）と、この 1 時間に出せる kW
+export const vreFactor = (G, type, site, t) => (type === 'pv' ? pvFactor(G, site, t) : type === 'wind' ? windFactor(G, site, t) : 0);
+export const vreKw = (G, p, t) => p.kw * vreFactor(G, p.type, p.site, t);
+// 網の太陽光・風力がその時刻に出せる kW の合計（見込みにも使う。天気は種で決まるので当たる）
+export function vreNetKw(G, net, t) {
+  if (!net.vre?.length) return 0;
+  let s = 0;
+  for (const p of net.vre) if (plantReady(p, t) && !(p.hold > t)) s += vreKw(G, p, t);
+  return s;
+}
+// 1 年の平均の出力の割合（設備利用率）：季節ごとに、天気・風の平均を種と日から数える。建てる画面用（台風は入れない）
+const CF = new Map();
+export function vreCf(G, type, site) {
+  const key = `${G.seed}|${G.terrain}|${type}|${site}`;
+  if (CF.has(key)) return CF.get(key);
+  let s = 0;
+  const H = 24 * YEAR_DAYS;
+  for (let t = 0; t < H; t++) s += type === 'pv' ? pvFactor(G, site, t) : windPower(windAt(G, site, t));
+  if (CF.size > 200) CF.clear();
+  CF.set(key, s / H);
+  return s / H;
+}
+
+// ---- 余ったときの順番（runNet から）：火力・調整池・貯水池を最低まで → 揚水でくみ上げる →（電解槽）→ 太陽光・風力を抑える → 流れ込み式・原子力を下げる ----
+export const isKeep = (type) => type === 'ror' || type === 'nuclear'; // 太陽光・風力より後に下げる
+export function vrePlan(G, net, t, units, ready, capOf) {
+  const list = net.vre.filter((p) => plantReady(p, t) && !(p.hold > t)).map((p) => ({ p, cap: capOf(p) }));
+  const V = list.reduce((a, x) => a + x.cap, 0);
+  if (!(V > 1e-9)) return null;
+  // 太陽光・風力より先には下げない分：火力などの最低出力と、流れ込み式・原子力の出せる分
+  const floor = units.reduce((a, u) => a + (isKeep(u.p.type) ? u.cap : Math.min(u.min, u.cap)), 0);
+  const pumpers = ready.filter((p) => p.type === 'pumped' && (p.store || 0) < p.kw * PUMPED_HOURS - 1e-6);
+  const S = { list, V, floor, use: V, cut: 0, X: 0, pump: new Map(), over: false };
+  // 余り e kW を揚水（空きの分）に回し、残りは抑える。受けきれない分を返す
+  S.absorb = (e, out = null) => {
+    let left = e;
+    for (const p of pumpers) {
+      if (left <= 1e-9) break;
+      if (out && (out.get(p.id) || 0) > 1e-6) continue; // 発電している揚水はくみ上げない
+      const had = S.pump.get(p.id) || 0;
+      const g = Math.min(left, Math.min(p.kw, p.kw * PUMPED_HOURS - (p.store || 0)) - had);
+      if (g > 1e-9) S.pump.set(p.id, had + g), (S.X += g), (left -= g);
+    }
+    const c = Math.min(left, S.use);
+    S.use -= c;
+    S.cut += c;
+    return left - c;
+  };
+  // 抑えていた分を戻す（足りないとき・電解槽に渡すとき）。戻した kW を返す
+  S.release = (e) => {
+    const g = Math.min(Math.max(0, e), S.cut);
+    S.cut -= g;
+    S.use += g;
+    return g;
+  };
+  // 必要な電気 need（損失込み）に対して、発電機（同期機）に割り振る量を返す
+  S.plan = (need) => {
+    S.use = V;
+    S.cut = 0;
+    S.X = 0;
+    S.pump.clear();
+    const e = Math.max(0, V + floor - need);
+    S.over = e > 1e-6;
+    if (S.over) S.absorb(e);
+    return Math.max(0, need + S.X - S.use);
+  };
+  // 余っているときの割り振りの順：原子力・流れ込み式を先に満たし、ほかは最低出力のまま
+  S.order = (us) => (S.over ? [...us.filter((u) => u.p.type === 'nuclear'), ...us.filter((u) => u.p.type === 'ror'), ...us.filter((u) => !isKeep(u.p.type))] : us);
+  // 発電所ごとの出力（同じ割合で抑える）
+  S.out = (use = S.use) => new Map(list.map((x) => [x.p.id, x.cap * (use / V)]));
+  return S;
+}
+
+// ---- 出力を抑えた日のお知らせ（1 日 1 件。同じ日は書き換え、前の日の分は置き換える）----
+export const CURTAIL_FACT = '史実：2018年10月13日、九州本土で太陽光・風力の出力を抑えた。昼の需要 850 万 kW に対し、太陽光 615 万・原子力 401 万 kW。揚水などに 226 万、関門の線に 196 万を回しても余り、43 万 kW を抑えた（どれも計画の値）';
+export const CURTAIL_UNITS = ['generation-U10', 'denken3-denryoku-U04', 'power-system-U05'];
+export function curtailHour(G, r, t) {
+  const cut = { pv: 0, wind: 0 };
+  for (const p of r.net.vre) cut[p.type] += r.curtail.get(p.id) || 0;
+  const sum = cut.pv + cut.wind;
+  if (!(sum > 1)) return;
+  const d = Math.floor(t / 24);
+  let c = G.curDay;
+  if (c?.d !== d) c = G.curDay = { d, h: t, at: 0, pv: 0, wind: 0, sum: 0, kwh: 0, pump: 0, n: 0 };
+  if (c.h !== t) c.n++;
+  else if (!c.n) c.n = 1;
+  c.h = t;
+  c.kwh += sum;
+  c.pump = Math.max(c.pump, r.pumpTotal || 0);
+  if (sum > c.sum) (c.sum = sum), (c.pv = cut.pv), (c.wind = cut.wind), (c.at = t % 24);
+  const who = [c.pv > 1 ? `太陽光を ${fmtKw(c.pv)}` : '', c.wind > 1 ? `風力を ${fmtKw(c.wind)}` : ''].filter(Boolean).join('、');
+  const what = `${c.at} 時に、${who} 抑えた（きょうの合計 ${Math.round(c.kwh / 1000).toLocaleString('ja-JP')} MWh）。火力を最低まで下げ${c.pump > 1 ? '、揚水もくみ上げた' : 'た'}が、まだ余ったため。`;
+  const old = (G.reports || []).find((x) => x.curDay != null);
+  if (old && old.curDay === d) return void Object.assign(old, { what: old.fact ? `${what}${CURTAIL_FACT}` : what, t });
+  if (old && !old.fact) G.reports = G.reports.filter((x) => x !== old);
+  const fact = !G.curFact;
+  G.curFact = true;
+  addReport(G, { title: '電気が余り、出力を抑えた', what: fact ? `${what}${CURTAIL_FACT}` : what, why: '太陽光・風力の余り', curDay: d, ...(fact ? { fact } : {}), units: CURTAIL_UNITS, ok: true });
+}

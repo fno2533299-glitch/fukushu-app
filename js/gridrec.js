@@ -352,7 +352,7 @@ export function picsOf(G) {
   if (!G) return [];
   const t = G.t;
   const s = new Set();
-  for (let n = 1; n <= Math.min(G.era, Gm.MAX_ERA); n++) s.add(PIC_ID[`era${n}`]); // 1.13.0 高度成長（G24）まで
+  for (let n = 1; n <= Math.min(G.era, Gm.PIC_ERA_MAX); n++) s.add(PIC_ID[`era${n}`]); // 1.13.0 高度成長（G24）まで
   for (const p of G.plants) if (p.readyAt <= t) s.add(PIC_ID[p.type]);
   if (G.subs.some((x) => x.readyAt <= t)) s.add('G10');
   if ((G.convs || []).some((x) => x.readyAt <= t) || (G.fcs || []).some((x) => x.readyAt <= t)) s.add('G42');

@@ -29,9 +29,10 @@ export const ERAS = [
   { n: 4, id: 'E4', name: '昭和前期', year: '1926〜', level: 12 },
   { n: 5, id: 'E4b', name: '戦後復興', year: '1941〜', level: 16 },
   { n: 6, id: 'E5', name: '高度成長', year: '1955〜', level: 20 },
-  { n: 7, id: 'E6', name: '現代', year: '', level: 30 },
+  { n: 7, id: 'E6', name: '現代', year: '1991〜', level: 30 },
 ];
-export const MAX_ERA = 6;
+export const MAX_ERA = 7; // 1.54.0 現代を開いた
+export const PIC_ERA_MAX = 6; // 時代の絵があるところまで（現代は高度成長の絵を使う）
 export function eraOf(level) {
   let n = 1;
   for (const e of ERAS) if (level >= e.level && e.n <= MAX_ERA) n = e.n;
@@ -66,6 +67,9 @@ export const PLANTS = {
   pond: { name: '調整池式の水力', short: '水力（調整池）', era: 3, ac: true, coal: false, start: 0, min: 0, bs: true, build: 240, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'pond', sizes: [[5000, 60000], [10000, 76000], [20000, 107000], [50000, 200000, { blueprint: 'pond50' }]] },
   dam: { name: '貯水池式の水力（ダム）', short: '水力（ダム）', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 720, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'dam', sizes: [[100000, 400000], [200000, 700000], [350000, 1050000, { blueprint: 'dam350' }]] },
   pumped: { name: '揚水発電所', short: '揚水', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 900, gates: ['gen', 'hydro', 'pumped'], masteredGate: true, perf: 'pumped', at: 'pumped', sizes: [[100000, 300000], [250000, 650000], [500000, 1150000], [1200000, 2400000, { blueprint: 'bigPump' }]] },
+  // 1.54.0 太陽光・風力（燃料も起動もいらない。出力は日射と風で決まる。計算は gridvre.js）
+  pv: { name: '太陽光発電所', short: '太陽光', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 168, gates: ['pv'], perf: 'pv', at: 'town', sizes: [[10000, 25000], [30000, 75000], [100000, 250000], [300000, 750000], [1000000, 2500000]] },
+  wind: { name: '風力発電所', short: '風力', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 336, gates: ['wind'], perf: 'wind', at: 'coast', sizes: [[10000, 40000], [30000, 120000], [100000, 400000], [300000, 1200000]] },
 };
 // ---- 1.35.0 発電所を見る：火力の方式と効率の鎖（送電端の上限 ＝ ボイラ × 熱サイクル × 発電機 ×（1 − 所内率））----
 // 熱サイクル効率は ツール/発電所/make_plant_ts.py の結果（蒸気表 IAPWS-IF97・復水器 5 kPa・タービンの内部効率 85%）。gridplantts.js の eta と同じ値（テストで確かめる）
@@ -644,7 +648,7 @@ export function dmaxKw(level, mastered) {
   return 30 * Math.pow(1.4, level - 1) * (1 + mastered / 100);
 }
 // 1.10.0 / 1.10.2 / 1.11.0 需要の時代の倍率：D_max × ERA_K[時代]。明治 1、大正 10、昭和前期 12、戦後復興 24、高度成長 24
-export const ERA_K = { 1: 1, 2: 1, 3: 10, 4: 12, 5: 24, 6: 24 };
+export const ERA_K = { 1: 1, 2: 1, 3: 10, 4: 12, 5: 24, 6: 24, 7: 24 };
 export const eraK = (era) => ERA_K[era] ?? 1;
 export const dmaxOf = (level, mastered, era = eraOf(level)) => dmaxKw(level, mastered) * eraK(era);
 // 1.25.0 系統ごとの時代で計算する需要の上限 D_max（古いテストの固定 dmax 指定も壊さない）
@@ -699,6 +703,8 @@ export const GATES = {
   tap: ['transmission-1-U07'], // 1.41.0 タップ（変電所の送り出し電圧）
   vqc: ['power-system-U08'], // 1.43.0 指令所 段 6（VQC：電圧・無効電力制御）
   turbine: ['generation-U03', 'generation-U04'], // 1.48.0 水車の研究
+  pv: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U05'], // 1.54.0 太陽光とパワーコンディショナ
+  wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.54.0 風力
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -724,8 +730,10 @@ export const PERF = {
   cdt: ['telecom-1-U08', 'telecom-1-U09'], // 1.15.3 符号の誤りの起きにくさ
   var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（同期調相機の損失・コンデンサとリアクトルの値段）
   vqc: ['power-system-U08'], // 1.43.0 VQC の待ち時間（2時間 → 1時間）
+  pv: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U05'], // 1.54.0 建設費の値引きと工期
+  wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'],
 };
-export const GATE_NAMES = { dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
+export const GATE_NAMES = { pv: '太陽光発電', wind: '風力発電', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },
@@ -990,7 +998,7 @@ export const newJapan = (seed, nowMs, start = J.TOKYO, o = {}) => newGrid(seed, 
 export function upgrade(G, lc = null) {
   if (!G) return G;
   if ((G.v || 1) < 2) {
-    for (const p of G.plants || []) if (PLANTS[p.type]?.ac && !p.hz && G.hz) p.hz = G.hz;
+    for (const p of G.plants || []) if (PLANTS[p.type]?.ac && p.type !== 'pv' && p.type !== 'wind' && !p.hz && G.hz) p.hz = G.hz;
     G.v = 2;
   }
   if (G.mode !== 'free') G.mode = 'history'; // 1.8.0：mode のない古い保存データは史実モード
@@ -1183,7 +1191,7 @@ export const newYear = (idx, startAcc = 0, era = 1) => ({
   dBase: startAcc > 0 ? startAcc : 0,
   dBins: new Array(101).fill(0),
   startAcc,
-  gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 },
+  gen: { coal: 0, oil: 0, lng: 0, nuclear: 0, hydro: 0, pumped: 0 }, // 1.54.0 pv・wind は発電したときに足す
   fcHelpCount: 0,
   fcHelpKwh: 0,
   hvdcHelpCount: 0,

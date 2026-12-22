@@ -206,6 +206,8 @@ export const eraName = (n) => Gm.ERAS[n - 1].name;
 // ---- 絵（本人が Gemini で作った画像があれば使い、なければ仮の絵）。番号は 試作/系統ゲーム_画像プロンプト.md ----
 export const PIC = { era1: 'G01', era2: 'G02', era3: 'G03', era4: 'G04', era5: 'G23', era6: 'G24', dcCoal: 'G05', acCoal: 'G06', bigCoal: 'G07', oilFire: 'G37', lngFire: 'G38', nuclear: 'G39', ror: 'G08', pond: 'G09', dam: 'G40', pumped: 'G41', sub: 'G10', rotary: 'G42', mercury: 'G42', fcMercury: 'G42', fcThyristor: 'G42', hvdc: 'G42', line: 'G11', heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18', blackout: 'G19', recover: 'G20', rebuild: 'G21', island: 'G22', load_lamp: 'G25', load_home: 'G26', load_cool: 'G43', load_shop: 'G27', load_factory: 'G28', load_tram: 'G44', M01: 'G29', M02: 'G30', M03: 'G31', M04: 'G32', M05: 'G33', M06: 'G34', M07: 'G35', M08: 'G36', M09: 'G45', M10: 'G46', M11: 'G47', M12: 'G48', M13: 'G49', M14: 'G50', M15: 'G51', M16: 'G52', M17: 'G53', M18: 'G54', M19: 'G55', M20: 'G56', M21: 'G57', M22: 'G58', M23: 'G59', M24: 'G60', M25: 'G61', M26: 'G62', M27: 'G63', M28: 'G64', M29: 'G65', M30: 'G66', M31: 'G67', M32: 'G68', M33: 'G69', ctrl: 'G70', micro: 'G71', lab: 'G72', cable: 'G73', decor_lamps: 'G74', decor_monument: 'G75', decor_clock: 'G76', decor_fountain: 'G77', decor_station: 'G78', decor_cinema: 'G79', decor_tvtower: 'G80', decor_neon: 'G81' }; // 1.31.0 記念の建物の絵（百貨店はまだ番号なし）。1.34.1 M21〜M33・指令所・マイクロ波・研究所・海底ケーブルの絵
 export const PH = {
+  pv: '<path d="M8 28l5-15h26l-5 15z" fill="currentColor" opacity=".55"/><path d="M8 28l5-15h26l-5 15zM10.5 20.5h26M16.6 28l5-15M25.3 28l5-15M21 28v5M15 33h12" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+  wind: '<path d="M23 34l1-18 1 18z" fill="currentColor"/><path d="M24 15V3M24 15l10.4 6M24 15l-10.4 6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="15" r="2" fill="currentColor"/>',
   coal: '<path d="M8 30V16h6v-5h5v5h6v14z M30 30V20l8 4v-4l8 4v6z" fill="currentColor"/><path d="M16 9c0-3 3-3 3-6" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   hydro: '<path d="M4 30L18 8l8 12 5-7 13 17z" fill="currentColor" opacity=".5"/><path d="M20 30c2-6 2-9 0-14M26 30c2-6 2-9 0-12" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   sub: '<rect x="12" y="12" width="24" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="20" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="28" cy="20" r="5" fill="none" stroke="currentColor" stroke-width="2"/>',
@@ -215,10 +217,10 @@ export const PH = {
   dark: '<circle cx="24" cy="20" r="11" fill="currentColor" opacity=".25"/><path d="M19 15l10 10M29 15L19 25" stroke="currentColor" stroke-width="2.5"/>',
   light: '<circle cx="24" cy="18" r="8" fill="currentColor" opacity=".7"/><path d="M24 4v4M24 28v4M10 18h4M34 18h4M14 8l3 3M34 8l-3 3" stroke="currentColor" stroke-width="2"/>',
 };
-const PH_OF = { dcCoal: 'coal', acCoal: 'coal', bigCoal: 'coal', oilFire: 'coal', lngFire: 'coal', nuclear: 'coal', ror: 'hydro', pond: 'hydro', dam: 'hydro', pumped: 'hydro', sub: 'sub', rotary: 'sub', mercury: 'sub', fcMercury: 'sub', fcThyristor: 'sub', hvdc: 'sub', line: 'line', era1: 'town', era2: 'town', era3: 'town', era4: 'town', era5: 'town', era6: 'town', heat: 'light', cold: 'storm', typhoon: 'storm', snowstorm: 'storm', coalSpike: 'coal', oilShock: 'coal', priceWar: 'town', drought: 'hydro', blackout: 'dark', recover: 'light', rebuild: 'town', island: 'hydro', load_lamp: 'light', load_home: 'town', load_cool: 'town', load_shop: 'town', load_factory: 'coal', load_tram: 'town' };
+const PH_OF = { pv: 'pv', wind: 'wind', dcCoal: 'coal', acCoal: 'coal', bigCoal: 'coal', oilFire: 'coal', lngFire: 'coal', nuclear: 'coal', ror: 'hydro', pond: 'hydro', dam: 'hydro', pumped: 'hydro', sub: 'sub', rotary: 'sub', mercury: 'sub', fcMercury: 'sub', fcThyristor: 'sub', hvdc: 'sub', line: 'line', era1: 'town', era2: 'town', era3: 'town', era4: 'town', era5: 'town', era6: 'town', heat: 'light', cold: 'storm', typhoon: 'storm', snowstorm: 'storm', coalSpike: 'coal', oilShock: 'coal', priceWar: 'town', drought: 'hydro', blackout: 'dark', recover: 'light', rebuild: 'town', island: 'hydro', load_lamp: 'light', load_home: 'town', load_cool: 'town', load_shop: 'town', load_factory: 'coal', load_tram: 'town' };
 // 上の帯の背景に、時代の絵を薄く（絵がないときは出さない）
 const eraImg = (g) => {
-  const src = picSrc(PIC[`era${g.era}`]);
+  const src = picSrc(PIC[`era${Math.min(g.era, Gm.PIC_ERA_MAX)}`]);
   return src ? `--eraimg:url('${src}')` : '';
 };
 // 1.8.2 番号 → 画像（なければ代わりの絵の番号の画像）
@@ -236,7 +238,7 @@ export function headPic(g, kind, id) {
     const hvdcs = (g.hvdcs || []).filter((h) => h.a === id || h.b === id);
     if (plants.length) k = PIC[plants.reduce((a, b) => (b.kw > a.kw ? b : a)).type];
     else if (fcs.length || hvdcs.length || n.fc) k = 'G42';
-    else if (n.town) k = PIC[`era${Math.min(g.era, Gm.MAX_ERA)}`];
+    else if (n.town) k = PIC[`era${Math.min(g.era, Gm.PIC_ERA_MAX)}`];
     else k = n.hydro ? 'G08' : 'G06';
   } else if (kind === 'hvdc') {
     const h = (g.hvdcs || []).find((x) => x.id === id);
@@ -690,7 +692,7 @@ function effects(g) {
     const fromEra = g.eraUpFrom ?? g.eraUp - 1;
     const tramEra = fromEra < 2 && g.eraUp >= 2 ? Gm.eraTramHint(g) : '';
     const lines = Gm.isJapan(g) ? [...(opened.length ? [`${opened.join('・')}が開いた（建てられる範囲が広がった）`] : []), ...(tramEra ? [tramEra] : []), ...(J.ERA_FACTS[g.eraUp] || []).map((f) => `史実：${f}`), ...ms.map((m) => `新しいミッション：${m.name}（一覧の「ミッション」）`)] : [];
-    overlay(`era${g.eraUp}`, `時代が進んだ：${E.name}`, `新しい設備と需要が登場する。${g.eraUp === 2 && !Gm.hzList(g).length && !g.hz ? '交流の発電機を、まだ周波数のない網に初めて建てるとき、周波数（50 Hz／60 Hz）を選ぶ。' : ''}`, [523.3, 659.3, 784, 1046.5], lines);
+    overlay(`era${Math.min(g.eraUp, Gm.PIC_ERA_MAX)}`, `時代が進んだ：${E.name}`, `新しい設備と需要が登場する。${g.eraUp === 2 && !Gm.hzList(g).length && !g.hz ? '交流の発電機を、まだ周波数のない網に初めて建てるとき、周波数（50 Hz／60 Hz）を選ぶ。' : ''}`, [523.3, 659.3, 784, 1046.5], lines);
     document.querySelector('.goverlay.gbig .gbigcap small')?.replaceChildren(E.year.replace('〜', '年〜'));
     delete g.eraUp;
     delete g.eraUpFrom;
