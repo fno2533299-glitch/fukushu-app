@@ -2602,3 +2602,48 @@ button.gyresbtn { width: 100%; background: none; border: 0; border-top: 1px soli
 button.gyresbtn:active { background: var(--bg); }
 button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700; }
 
+/* 1.47.0 水力の発電所を見る（gridhydro.js） */
+.gp-htag { font-size: 0.64rem; padding: 0 4px; border-radius: 4px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); margin-left: 2px; vertical-align: 1px; }
+.gp-chip.gp-hpumpc { color: #b95308; border-color: #d97706; background: #fff7ed; }
+.gp-chip.gp-hpumpc b { color: #9a3412; }
+.gp-hpump { margin: 4px 10px; padding: 6px 10px; border-radius: 8px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--line); }
+.gp-hpump.gen { background: #e8f3fc; color: #1b5e91; border-color: #9dc5e6; }
+.gp-hpump.pmp { background: #fff3e6; color: #9a3412; border-color: #eab37a; }
+.gp-hpump.idle { background: var(--bg); color: var(--muted); }
+.gp-cbar i.pmp { background: #d97706; }
+.gp-hlv { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.8rem; }
+.gp-hlv > span:first-child { flex: none; color: var(--muted); }
+.gp-hlv > b { flex: none; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.gp-hlvbar { flex: 1; height: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.gp-hlvbar i { display: block; height: 100%; background: #2b7bb9; }
+.gp-hspark { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 52px; padding: 4px 2px 0; margin: 6px 0 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.gp-hspark100 { position: absolute; left: 0; right: 0; bottom: 55.6%; border-top: 1px dashed var(--muted); opacity: 0.55; pointer-events: none; }
+.gp-hspark i { flex: 1; display: block; min-height: 2px; border-radius: 2px 2px 0 0; background: #3b82c4; }
+.gp-hspark i.hi { background: #1d6fa5; }
+.gp-hspark i.lo { background: #d9822b; }
+.gp-hday { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; margin: 6px 0 4px; }
+.gp-hday i { display: block; height: 14px; border-radius: 2px; background: var(--line); }
+.gp-hday i.pmp { background: #e68a2e; }
+.gp-hday i.gen { background: #2b7bb9; }
+.gp-hday i.now { outline: 2px solid var(--text); outline-offset: -1px; }
+.gp-ns { display: block; width: 100%; max-width: 360px; height: auto; margin: 2px auto 4px; }
+.gp-ns .gp-grid { stroke: var(--line); stroke-width: 0.7; }
+.gp-ns .gp-ax { font-size: 8px; fill: var(--muted); }
+.gp-ns .gp-nsreg { opacity: 0.9; }
+.gp-ns .gp-nspt { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.35)); }
+.gp-hwarn { margin: 4px 0 0; padding: 5px 8px; border-radius: 6px; background: var(--idk-bg); color: var(--idk); font-size: 0.78rem; font-weight: 600; }
+.gp-sc .gp-hspin { animation: gpsp var(--gprs, 1s) linear infinite; }
+.gp-sc .gp-hspin.gp-rev { animation-direction: reverse; }
+.gp-sc.gp-stop .gp-hspin { animation: none; }
+.gp-sc.gp-pumping .gp-flow { animation-direction: reverse; }
+@media (prefers-color-scheme: dark) {
+  .gp-chip.gp-hpumpc { color: #fdba74; border-color: #c2410c; background: rgba(194, 65, 12, 0.22); }
+  .gp-chip.gp-hpumpc b { color: #fed7aa; }
+  .gp-hpump.gen { background: rgba(43, 123, 185, 0.22); color: #93c5fd; border-color: rgba(147, 197, 253, 0.35); }
+  .gp-hpump.pmp { background: rgba(217, 119, 6, 0.22); color: #fdba74; border-color: rgba(251, 146, 60, 0.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gp-sc .gp-hspin { animation: none; }
+}
+
+

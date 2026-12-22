@@ -360,7 +360,8 @@ export function nodePanel(g, lc, id) {
       const reg = Gm.flowRegionOf(g, p.site);
       flowLine = `<p class="small">今日の川の水 ${Math.round(fk * 100)}%（${Gm.flowState(fk)}・${Gm.FLOW_REGION_NAME[reg]}${g.flow?.[reg]?.rain ? '・雨' : ''}）${p.type === 'ror' && fk > 1 ? '。流れ込み式は定格までしか出せない' : ''}</p>`;
     }
-    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
+    const turbTag = Gm.isHydroType(p.type) && p.turb && Gm.TURBINES[p.turb] ? `（${Gm.TURBINES[p.turb].short}）` : '';
+    return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${turbTag}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
   const subDayV = g.acRules && subs.length ? g.acDayV?.[id] : null;
@@ -818,6 +819,21 @@ function historyInnerHtml(n) {
   else if (n.year) rows.push(`<p class="small">${n.hydro ? `運転開始 ${n.year}年` : `${n.year}年`}</p>`);
   for (const f of J.nodeFacts(n.id)) rows.push(`<p class="small">${A.esc(f.text)}（出典 ${A.esc(f.src)}・確かめた）</p>`); // 1.15.0
   if (n.hydro) rows.push(`<p class="small">使える水の上限 ${kw(n.hydro)}：${n.limitBy === 'ゲーム' ? 'ゲームの値' : '今の最大出力（運転開始のころの値ではない。その川の力の目安）'}</p>`);
+  if (n.hH || n.hQ || n.hTurb || n.hUnits || n.hRpm) {
+    const hParts = [];
+    if (n.hH > 0) {
+      const hLbl = n.hHKind === '最大' ? '最大有効落差' : n.hHKind === '基準' ? '基準有効落差' : n.hHKind === '建設時' ? '有効落差（建設時）' : '有効落差';
+      hParts.push(`${hLbl} ${n.hH} m`);
+    }
+    if (n.hQ > 0) hParts.push(`最大使用水量 ${n.hQ} m³/s`);
+    if (n.hTurb) hParts.push(`${Gm.TURBINES[n.hTurb]?.name || n.hTurb}${n.hUnits > 0 ? ` ${n.hUnits} 台` : ''}`);
+    else if (n.hUnits > 0) hParts.push(`${n.hUnits} 台`);
+    if (n.hRpm) hParts.push(`回転数 ${n.hRpm} rpm`);
+    const meta = [n.hSrc ? `出典 ${n.hSrc}` : '', n.hConf || ''].filter(Boolean).join('・');
+    rows.push(`<p class="small">${A.esc(hParts.join('・'))}${meta ? `（${A.esc(meta)}）` : ''}</p>`);
+  }
+  if (n.hStart) rows.push(`<p class="small">${A.esc(n.hStart)}</p>`);
+  if (n.gone) rows.push('<p class="small">今は廃止</p>');
   const conf = confOf(n.conf);
   rows.push(`<p class="small gsrc">${n.src ? `出典 ${A.esc(n.src)}${conf ? `（${conf}）` : ''} ・ ` : ''}位置はおおよそ <button class="link" data-sources>出典の一覧</button></p>`);
   return rows.join('');

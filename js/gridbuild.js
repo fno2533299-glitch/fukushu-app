@@ -4,11 +4,11 @@
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
-  BLUEPRINTS, buildPrice, CABLE_C, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, distKm,
+  BLUEPRINTS, buildPrice, CABLE_C, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, defaultTurbine, distKm,
   dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isHydroType, isJapan, LINE_C, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
   OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, removeBack, RETRO_K, roundYen, routeInfo, seasonOf, SHUNT_MODES, SHUNT_SIZES, shuntMvar, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
-  SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, YEAR_DAYS,
+  SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, turbineAllowed, YEAR_DAYS,
 } from './griddata.js';
 import {
   assignSplitSides, capNow, evOn, fuelPrice, isSplitSite, lineCircuits, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantEff, plantReady, plantVNode, sideOfVNode,
@@ -193,7 +193,7 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
@@ -209,6 +209,8 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   const bp = D.blueprint || size[2]?.blueprint;
   if (bp && !lc.blueprint[bp]) return { ok: false, why: `設計図「${BLUEPRINTS[bp].name}」がない（試験レベルに正解するか、関係する外部試験で3割以上）`, blueprint: bp };
   const node = nodeOf(G, site);
+  if (isHydroType(type) && turb != null && turb !== '' && !turbineAllowed(type, turb)) return { ok: false, why: 'この種類で使えない水車' };
+  const resolvedTurb = isHydroType(type) ? (turb || defaultTurbine(type, node)) : null;
   if (node.hydro && !node.town) {
     const used = G.plants.filter((p) => p.site === site).reduce((a, p) => a + p.kw, 0);
     if (used + kw > node.hydro) return { ok: false, why: `この川で使える水は ${fmtKw(node.hydro)} まで（いま ${fmtKw(used)}）` };
@@ -226,13 +228,13 @@ export function quotePlant(G, lc, { type, kw, site, hz = null }) {
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(D.ac ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(D.ac ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };

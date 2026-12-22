@@ -719,6 +719,7 @@ export function pick(id) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     const fit = sizes.find((z) => Gm.quotePlant(g, lc, { type: U.B.type, kw: z[0], site: id }).ok) || sizes[0];
     if (!U.B.size || !sizes.some((z) => z[0] === U.B.size)) U.B.size = fit[0];
+    if (Gm.isHydroType(U.B.type)) U.B.turb = Gm.defaultTurbine(U.B.type, Gm.nodeOf(g, id));
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
     if (!U.B.from) U.B.from = id;
     else U.B.to = id;
@@ -848,7 +849,9 @@ export function renderBuildCardInto(sb) {
     const D = Gm.PLANTS[U.B.type];
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     U.B.gov ||= { mode: 'free', droop: 0.05 };
-    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz });
+    const isHydro = Gm.isHydroType(U.B.type);
+    if (isHydro && !Gm.turbineAllowed(U.B.type, U.B.turb)) U.B.turb = Gm.defaultTurbine(U.B.type, Gm.nodeOf(g, U.B.site));
+    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb });
     const eff = D.coal
       ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
@@ -861,7 +864,18 @@ export function renderBuildCardInto(sb) {
     const fk = D.fuel || 'coal';
     const haul = D.coal ? (Gm.FUELS[fk]?.haul ? haulText(g, U.B.site) : `${Gm.FUELS[fk]?.name || ''}：運び代 ×1.0${D.at === 'coast' ? '（海沿い・タンカーで直接）' : ''}`) : '';
     title = `${A.esc(Gm.nodeOf(g, U.B.site).name)}に<br>${D.name}`;
-    ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>`;
+    let turbCtrl = '';
+    if (isHydro) {
+      const sp = Gm.hydroSpec(g, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: q.freq || U.B.hz || g.hz || 50, turb: U.B.turb });
+      const picker = U.B.type === 'pumped'
+        ? '<p class="small">水車：<b>ポンプ水車（フランシス形）</b></p>'
+        : `<p class="small">水車</p><div class="gseg gsizes">${Gm.turbineChoices(U.B.type).map((tk) => `<button class="btn small ${tk === U.B.turb ? 'on' : ''}" data-bturb="${tk}">${Gm.TURBINES[tk].short}</button>`).join('')}</div>`;
+      const rpmLine = `${sp.hLabel} ${sp.H} m（${sp.hTag}）・1 台 ${kw(sp.pUnit)}（${sp.units}台） → 回転数 <b>${Math.round(sp.rpm)} rpm</b>（${sp.poles} 極）・比速度 <b>${sp.ns.toFixed(1)}</b>（この水車の上限 ${sp.nsLim.toFixed(1)}）${sp.histRpmText ? `・史実では ${A.esc(sp.histRpmText)} rpm` : ''}`;
+      const basisLine = sp.histTurb ? `史実では ${Gm.TURBINES[sp.histTurb]?.name || sp.histTurb}` : '落差からの目安（史実の記録なし）';
+      const nextNote = U.B.type !== 'pumped' ? '<p class="small">合わない水車の効き目（効率が下がる・キャビテーション）は次の版。いまは選んだ水車の絵と数字だけが変わる</p>' : '';
+      turbCtrl = `<div class="gturbpick">${picker}<p class="small">${rpmLine}</p>${sp.warn ? `<p class="small warn">${A.esc(sp.warn)}</p>` : ''}<p class="small">${A.esc(basisLine)}</p>${nextNote}</div>`;
+    }
+    ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
     if (q.hz === true) {
       price = '<p class="small">この網には、まだ交流の発電機がありません。先に周波数を決めます（この網の周波数になります）。</p><button class="btn primary gwide" data-hz>周波数を選ぶ</button>';
     } else {
@@ -909,7 +923,7 @@ export function renderBuildCardInto(sb) {
     notes = `${riverLine}${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
-    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov });
+    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb });
   } else if (U.B.kind === 'line') {
     const K = Gm.LINES[U.B.lk];
     if (U.B.lk === 'ac500' && U.B.run275 == null) U.B.run275 = !lc.blueprint?.line500 && !!lc.blueprint?.line275;
@@ -1061,6 +1075,7 @@ export function renderBuildCardInto(sb) {
   const on = (s, ev, fn) => sb.querySelectorAll(s).forEach((x) => x.addEventListener(ev, fn));
   on('[data-bquit]', 'click', exitBuild);
   on('[data-bsize]', 'click', (e) => ((U.B.size = Number(e.currentTarget.dataset.bsize)), syncSheet(true)));
+  on('[data-bturb]', 'click', (e) => ((U.B.turb = e.currentTarget.dataset.bturb), syncSheet(true)));
   on('[data-bmva]', 'click', (e) => ((U.B.mva = Number(e.currentTarget.dataset.bmva)), syncSheet(true)));
   on('[data-bckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bckw)), syncSheet(true)));
   on('[data-bfckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bfckw)), syncSheet(true)));

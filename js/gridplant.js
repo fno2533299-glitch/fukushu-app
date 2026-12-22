@@ -552,7 +552,15 @@ export function modsHtml(g, lc, vs, { payHtml = () => '', unitButtons = () => ''
 
 // ============================ 画面 ============================
 let active = null;
+let hydroCloser = null;
+let openSeq = 0;
 export function closePlantView() {
+  openSeq++;
+  if (hydroCloser) {
+    const c = hydroCloser;
+    hydroCloser = null;
+    c();
+  }
   if (!active) return;
   const a = active;
   active = null;
@@ -564,11 +572,21 @@ export function closePlantView() {
 }
 const thermalAt = (g, site) => (g.plants || []).filter((x) => x.site === site && Gm.plantViewable(x)).sort((a, b) => b.kw - a.kw);
 
-export function openPlantView({ getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, payHtml = null, onPayMod = null } = {}) {
+export function openPlantView(opts = {}) {
+  const { getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, payHtml = null, onPayMod = null } = opts;
   closePlantView();
   const g0 = getGrid();
   const p0 = (g0.plants || []).find((x) => x.id === plantId);
   if (!p0 || !Gm.plantViewable(p0)) return false;
+  if (Gm.HYDRO_VIEW[p0.type]) {
+    const seq = openSeq;
+    import('./gridhydro.js').then((m) => {
+      if (seq !== openSeq) return;
+      hydroCloser = m.closeHydroView;
+      m.openHydroView({ ...opts, onSwitchPlant: (nid) => openPlantView({ ...opts, plantId: nid }) });
+    });
+    return true;
+  }
   const S = { id: plantId, tab: Gm.PLANT_VIEW[p0.type].cyc ? 'ts' : 'chain', view: 'in', sel: null, seg: null, key: '', modOpen: new Set(), modKey: '' };
   const ov = document.createElement('div');
   ov.className = 'goverlay gmach gplant';
@@ -769,7 +787,10 @@ export function openPlantView({ getGrid, getLc, plantId, unitButtons = () => '',
     }
     const pk = t.closest('[data-gppick]');
     if (pk) {
-      S.id = pk.dataset.gppick;
+      const nid = pk.dataset.gppick;
+      const np = (getGrid().plants || []).find((x) => x.id === nid);
+      if (np && Gm.HYDRO_VIEW[np.type]) return openPlantView({ ...opts, plantId: nid });
+      S.id = nid;
       S.sel = null;
       S.seg = null;
       $('sheet').classList.remove('on');

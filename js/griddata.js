@@ -81,7 +81,116 @@ export const PLANT_VIEW = {
 };
 // 燃料を運ぶ船（1 隻の量 t。ゲームの値）
 export const FUEL_SHIP = { coal: { name: '石炭船', t: 3000 }, oil: { name: 'タンカー', t: 20000 }, lng: { name: 'LNG 船', t: 60000 } };
-export const plantViewable = (p) => !!PLANT_VIEW[typeof p === 'string' ? p : p?.type];
+// ---- 1.47.0 水力の発電所を見る：種類ごとの代表落差・水車・比速度・回転数 ----
+export const HYDRO_VIEW = {
+  ror: { H: 100, hLabel: '有効落差', W: 1100 },
+  pond: { H: 40, hLabel: '有効落差', W: 1100 },
+  dam: { H: 150, hLabel: '最大有効落差（貯水池の水位で変わる）', W: 1100 },
+  pumped: { H: 300, hLabel: '落差', W: 1100 },
+};
+export const HYDRO_LOSS_RATE = 0.05; // 損失落差＝有効落差の 5%（総落差＝有効落差 ÷ 0.95。ゲームの値）
+export const HYDRO_GEN_EFF = 0.97; // 発電機・電動機の効率（ゲームの値・見せるだけ）
+export const TURBINES = {
+  pelton: { name: 'ペルトン水車', short: 'ペルトン', types: ['ror', 'pond', 'dam'], eff: 0.88, nsMax: (H) => 4300 / (H + 200) + 14, nsMin: 12, impulse: true },
+  francis: { name: 'フランシス水車', short: 'フランシス', types: ['ror', 'pond', 'dam'], eff: 0.91, nsMax: (H) => 23000 / (H + 30) + 40 },
+  diag: { name: '斜流水車', short: '斜流', types: ['ror', 'pond', 'dam'], eff: 0.90, nsMax: (H) => 16000 / (H + 20) + 50 },
+  prop: { name: 'プロペラ水車（カプラン）', short: 'プロペラ', types: ['ror', 'pond', 'dam'], eff: 0.89, nsMax: (H) => 21000 / (H + 60) + 50 },
+  pumpt: { name: 'ポンプ水車（フランシス形）', short: 'ポンプ水車', types: ['pumped'], eff: 0.90, nsMax: (H) => 23000 / (H + 30) + 40 },
+};
+export const turbineChoices = (type) => Object.keys(TURBINES).filter((k) => TURBINES[k].types.includes(type));
+export const turbineAllowed = (type, turb) => !!TURBINES[turb]?.types?.includes(type);
+export function hydroRecTurbine(type, H) {
+  if (type === 'pumped') return 'pumpt';
+  const h = H ?? HYDRO_VIEW[type]?.H ?? 100;
+  return h >= 250 ? 'pelton' : h >= 20 ? 'francis' : 'prop';
+}
+export function defaultTurbine(type, node = null, H = null) {
+  if (type === 'pumped') return 'pumpt';
+  if (node?.hTurb && turbineAllowed(type, node.hTurb)) return node.hTurb;
+  return hydroRecTurbine(type, H ?? node?.hH ?? HYDRO_VIEW[type]?.H ?? 100);
+}
+export const peltonNozzles = (pUnitKw) => (pUnitKw <= 5000 ? 1 : pUnitKw <= 30000 ? 2 : pUnitKw <= 100000 ? 4 : 6);
+export function hydroUnits(kw, node = null) {
+  if (node?.hUnits > 0) {
+    const lim = node.pumped ? node.maxKw : node.hydro;
+    if (lim && Math.abs(kw - lim) < 1e-6) return node.hUnits;
+  }
+  return kw <= 2000 ? 1 : kw >= 300000 ? 4 : 2;
+}
+export const specificSpeed = (rpm, pKw, H) => (H > 0 && pKw > 0 ? (rpm * Math.sqrt(pKw)) / Math.pow(H, 1.25) : 0);
+export function turbineRpm(turbKey, H, pUnitKw, hz = 50) {
+  const T = TURBINES[turbKey] || TURBINES.francis;
+  const nozzles = turbKey === 'pelton' ? peltonNozzles(pUnitKw) : 1;
+  const pCalc = pUnitKw / nozzles;
+  const nsLim = T.nsMax(H);
+  let poles = 120, rpm = (120 * hz) / 120, ns = specificSpeed(rpm, pCalc, H), overPoles = true;
+  for (let p = 2; p <= 120; p += 2) {
+    const n = (120 * hz) / p;
+    const s = specificSpeed(n, pCalc, H);
+    if (s <= nsLim + 1e-9) {
+      poles = p;
+      rpm = n;
+      ns = s;
+      overPoles = false;
+      break;
+    }
+  }
+  const underNs = turbKey === 'pelton' && T.nsMin != null && ns < T.nsMin;
+  const warns = [];
+  if (overPoles) warns.push('回転が遅すぎて、発電機の極がとても多くなる');
+  if (underNs) warns.push('落差に対して水が少なすぎる');
+  return { rpm, poles, ns, nsLim, nozzles, pCalc, overPoles, underNs, warn: warns.join('。') };
+}
+export function hydroSpec(G, p, opts = {}) {
+  const type = p?.type;
+  const V = HYDRO_VIEW[type];
+  if (!V) return null;
+  const node = G && p.site ? nodeOf(G, p.site) : null;
+  const hasFactH = node?.hH > 0;
+  const H = hasFactH ? node.hH : V.H;
+  const hConf = hasFactH && (node.hConf === '確かめた' || /落差[^。]*確かめた/.test(node.hConf || ''));
+  const hTag = !hasFactH ? 'ゲームの値' : hConf ? '史実' : '史実・未確認';
+  const hLabel = node?.hHKind === '最大' ? '最大有効落差' : node?.hHKind === '基準' ? '基準有効落差' : node?.hHKind === '建設時' ? '有効落差（建設時）' : V.hLabel;
+  const hGross = H / (1 - HYDRO_LOSS_RATE);
+  const hLoss = hGross - H;
+  const turb = p.turb && turbineAllowed(type, p.turb) ? p.turb : defaultTurbine(type, node, H);
+  const T = TURBINES[turb];
+  const units = hydroUnits(p.kw || 0, node);
+  const pUnit = (p.kw || 0) / units;
+  const hz = p.hz || opts.hz || G?.hz || 50;
+  const rpmInfo = turbineRpm(turb, H, pUnit, hz);
+  const etaT = T.eff;
+  const etaG = HYDRO_GEN_EFF;
+  const eta = etaT * etaG;
+  const qOf = (outKw) => (outKw > 0 && H > 0 ? outKw / (9.8 * H * eta) : 0);
+  const qRated = qOf(p.kw || 0);
+  let histRpm = null, histRpmText = '';
+  if (node?.hRpm && node?.hTurb && turb === node.hTurb) {
+    histRpmText = String(node.hRpm);
+    const parts = histRpmText.split('/');
+    histRpm = hz === 60 && parts[1] ? Number(parts[1]) : Number(parts[0]);
+  }
+  let pump = null;
+  if (type === 'pumped') {
+    const roundTrip = opts.roundTrip ?? PUMPED_EFF[0];
+    const etaM = HYDRO_GEN_EFF;
+    const hPump = hGross + hLoss;
+    const headRatio = H / hPump;
+    const etaP = roundTrip / (etaT * etaG * etaM * headRatio);
+    const qPumpOf = (inKw) => (inKw > 0 && hPump > 0 ? (inKw * etaP * etaM) / (9.8 * hPump) : 0);
+    pump = { roundTrip, etaP, etaM, etaT, etaG, hPump, headRatio, qPumpOf };
+  }
+  return {
+    type, H, hGross, hLoss, hLabel, hTag, hasFactH, hConf, turb, T, units, pUnit, hz,
+    ...rpmInfo, etaT, etaG, eta, qRated, qOf,
+    histTurb: node?.hTurb || null, histQ: node?.hQ || null, histUnits: node?.hUnits || null,
+    histRpm, histRpmText, recTurb: hydroRecTurbine(type, H), pump,
+  };
+}
+export const plantViewable = (p) => {
+  const t = typeof p === 'string' ? p : p?.type;
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t];
+};
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
 export const H2_GEN = 0.99; // 水素冷却の発電機の効率（空気冷却 97.5%）
@@ -903,6 +1012,9 @@ export function upgrade(G, lc = null) {
     if (p.type === 'pond' || p.type === 'dam') {
       if (p.spill == null) p.spill = 0;
       if (p.store0 == null) p.store0 = p.store || 0;
+    }
+    if (isHydroType(p.type) && !turbineAllowed(p.type, p.turb)) {
+      p.turb = defaultTurbine(p.type, nodeOf(G, p.site));
     }
   }
   if (G.econCur) {
