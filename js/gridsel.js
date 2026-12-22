@@ -16,6 +16,8 @@ import { bindOutlook, capDialog, hvdcPanel, hzDialog, linePanel, nodePanel, remo
 import { incidentScreen, openPlantFromGrid, T, tutEv } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import { turbIconSvg } from './gridturbart.js';
+import { rxIconSvg } from './gridnuke.js';
+import { info } from './help.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
 // ---- 1.5.2 地点のメニュー（SAO 風）：地点の横に丸いボタンを縦に並べ、「建設」「線を引く」「撤去」はさらに横へ枝分かれ ----
@@ -720,6 +722,7 @@ export function pick(id) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     const fit = sizes.find((z) => Gm.quotePlant(g, lc, { type: U.B.type, kw: z[0], site: id }).ok) || sizes[0];
     if (!U.B.size || !sizes.some((z) => z[0] === U.B.size)) U.B.size = fit[0];
+    U.B.rxPick = false; // 1.52.0 地点を変えたら、炉型はその地点の史実の型から
     if (Gm.isHydroType(U.B.type)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, id));
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
     if (!U.B.from) U.B.from = id;
@@ -840,6 +843,12 @@ export const haulShort = (g, siteId) => (Gm.isJapan(g) ? `×${Gm.fuelHaul(g, sit
 function drawBuildCard() {
   if (sheetMode === 'bcard' || U.B) syncSheet(true);
 }
+// 1.52.0 炉型の 1 行の説明
+const RX_LINE = {
+  bwr: '炉で作った蒸気を、そのままタービンへ送る。タービン側も検査に手間がかかる',
+  pwr: '炉の熱を蒸気発生器で別の水へ渡す。装置が増えるが、タービン側はきれい',
+  gcr: '黒鉛の中の天然ウランを、炭酸ガスで冷やす。大きくしにくい',
+};
 export function renderBuildCardInto(sb) {
   const g = G(), lc = learningNow();
   let title = '', ctrl = '', price = '', notes = '', optsHtml = '', perf = '';
@@ -852,9 +861,14 @@ export function renderBuildCardInto(sb) {
     U.B.gov ||= { mode: 'free', droop: 0.05 };
     const isHydro = Gm.isHydroType(U.B.type);
     if (isHydro && (!Gm.turbineAllowed(U.B.type, U.B.turb) || !Gm.turbOpenState(g, lc, U.B.turb).ok)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, U.B.site));
-    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb });
+    // 1.52.0 炉型：自分で選ぶまでは、地点の史実の型（入らない大きさなら沸騰水型）
+    const isNuc = U.B.type === 'nuclear', nucNode = isNuc ? Gm.nodeOf(g, U.B.site) : null;
+    if (isNuc && !(U.B.rxPick && Gm.rxFits(U.B.rx, U.B.size))) U.B.rx = Gm.defaultRx(nucNode, U.B.size);
+    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx });
+    const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}) };
+    const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
     const eff = D.coal
-      ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
+      ? `熱効率 ${pct1(Gm.plantLo(asP))}〜${pct1(Gm.plantTop(asP))}%（いま ${(Gm.plantEff(asP, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.nucInspDays(asP)}日停止${Mn.realText(Gm.nucInspDays(asP) * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
         : U.B.type === 'dam'
@@ -890,6 +904,13 @@ export function renderBuildCardInto(sb) {
       const basisLine = sp.histTurb ? `史実では ${Gm.TURBINES[sp.histTurb]?.name || sp.histTurb}` : '落差からの目安（史実の記録なし）';
       const nextNote = U.B.type !== 'pumped' ? '<p class="small">落差に合わない水車は効率が下がる。高すぎる落差ではキャビテーションで故障しやすい</p>' : '';
       turbCtrl = `<div class="gturbpick">${picker}<p class="small">${rpmLine}</p>${sp.warn ? `<p class="small warn">${A.esc(sp.warn)}</p>` : ''}<p class="small">${A.esc(basisLine)}</p>${nextNote}</div>`;
+    }
+    if (isNuc) {
+      const btns = Object.entries(Gm.REACTORS).map(([k, R]) => {
+        const ok = Gm.rxFits(k, U.B.size);
+        return `<button type="button" class="gturbbtn${k === U.B.rx ? ' on' : ''}" data-brx="${k}"${ok ? '' : ' disabled'}>${rxIconSvg(k)}<b>${R.short}</b><small>建設費 ×${R.cost.toFixed(2)}</small><small>定検 ${R.insp} 日</small>${ok ? '' : `<small class="gt-why">${R.maxKw / 10000} 万 kW まで</small>`}</button>`;
+      }).join('');
+      turbCtrl = `<div class="gturbpick"><p class="small">炉型${info('reactor')}（建てたあとは変えられない）</p><div class="gturbgrid grxgrid">${btns}</div><p class="small">${RX_LINE[U.B.rx]}</p>${nucNode?.hRx ? `<p class="small">史実では ${Gm.REACTORS[nucNode.hRx].short}（${nucNode.year} 年）</p>` : ''}</div>`;
     }
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
     if (q.hz === true) {
@@ -939,7 +960,7 @@ export function renderBuildCardInto(sb) {
     notes = `${riverLine}${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
-    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb });
+    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb, rx: U.B.rx });
   } else if (U.B.kind === 'line') {
     const K = Gm.LINES[U.B.lk];
     if (U.B.lk === 'ac500' && U.B.run275 == null) U.B.run275 = !lc.blueprint?.line500 && !!lc.blueprint?.line275;
@@ -1091,6 +1112,7 @@ export function renderBuildCardInto(sb) {
   const on = (s, ev, fn) => sb.querySelectorAll(s).forEach((x) => x.addEventListener(ev, fn));
   on('[data-bquit]', 'click', exitBuild);
   on('[data-bsize]', 'click', (e) => ((U.B.size = Number(e.currentTarget.dataset.bsize)), syncSheet(true)));
+  on('[data-brx]', 'click', (e) => ((U.B.rx = e.currentTarget.dataset.brx), (U.B.rxPick = true), syncSheet(true)));
   on('[data-bturb]', 'click', (e) => ((U.B.turb = e.currentTarget.dataset.bturb), syncSheet(true)));
   on('[data-bmva]', 'click', (e) => ((U.B.mva = Number(e.currentTarget.dataset.bmva)), syncSheet(true)));
   on('[data-bckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bckw)), syncSheet(true)));

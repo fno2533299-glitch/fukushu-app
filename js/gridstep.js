@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DAM_HOURS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, hydroTurbK, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  NUC_INSPECT_DAYS, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
+  nucInspDays, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, POND_HOURS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, flowFactor, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pumpedEff, RESTRICT_TYPES,
@@ -164,10 +164,10 @@ export function step(G, lc) {
       p.onAt = null;
       p.offAt = null;
       const sn = SEASONS[p.inspectSeason ?? 0];
-      note(G, `${nodeOf(G, p.site).name}の原子力が定期検査に入った（${NUC_INSPECT_DAYS}日間）`);
+      note(G, `${nodeOf(G, p.site).name}の原子力が定期検査に入った（${nucInspDays(p)}日間）`);
       addReport(G, {
         title: '原子力発電所の定期検査',
-        what: `${nodeOf(G, p.site).name}の原子力発電所（${fmtKw(p.kw)}）が${sn}の定期検査に入った（${NUC_INSPECT_DAYS}日間停止、修理費はかからない）。検査の時期は発電所の詳細から変えられる。`,
+        what: `${nodeOf(G, p.site).name}の原子力発電所（${fmtKw(p.kw)}）が${sn}の定期検査に入った（${nucInspDays(p)}日間停止、修理費はかからない）。検査の時期は発電所の詳細から変えられる。`,
         units: ['generation-U09', 'denken3-denryoku-U03'],
       });
     }

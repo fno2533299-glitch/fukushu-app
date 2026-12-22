@@ -2365,6 +2365,7 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gp-pick .btn.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 .gp-band { margin-bottom: 6px; }
 .gp-pane { min-height: 226px; }
+.gp-pane.gn-low { min-height: 96px; }
 .gp-ts { display: block; width: 100%; height: auto; }
 .gp-ts .gp-grid { stroke: var(--line); stroke-width: .5; }
 .gp-ts .gp-ax { fill: var(--muted); font-size: 8px; }
@@ -2394,7 +2395,7 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gp-vtog button.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 700; }
 .gp-body > .gp-scene { margin: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #cfe3f1; }
 .gp-sc { display: block; height: 300px; width: 960px; }
-.gp-hint, .gplant p.gp-hint { font-size: 0.74rem; color: var(--muted); margin-top: 4px; margin-bottom: 8px; line-height: 1.45; }
+.gp-hint, .gplant p.gp-hint { font-size: 0.74rem; color: var(--muted); margin: 4px 12px 8px; line-height: 1.45; }
 .gp-sec { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; margin-bottom: 8px; }
 .gp-sec > summary { list-style: none; padding: 9px 0; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; font-size: 0.9rem; }
 .gp-sec > summary::-webkit-details-marker { display: none; }
@@ -2656,6 +2657,12 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 /* 1.48.0 水車の効き目と取り替え工事（gridturbart.js・gridsel.js・gridhydro.js） */
 .gt-ico { display: block; width: 46px; height: 40px; flex: none; }
 .gturbgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+.grxgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gn-walls { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
+.gn-walls .btn { margin: 0; min-height: 40px; }
+.gn-walls .btn.on { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+.gplant .gp-sec p.gn-walld { min-height: 3.1em; border-left: 3px solid #ffb020; padding: 2px 8px; }
+.gp-sc.gp-stop .gp-wave { animation: none; }
 .gturbbtn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 6px 7px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); text-align: center; font-size: 0.78rem; line-height: 1.3; min-height: 86px; }
 .gturbbtn b { font-size: 0.84rem; }
 .gturbbtn small { font-size: 0.68rem; color: var(--muted); }

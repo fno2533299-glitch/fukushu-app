@@ -3,7 +3,7 @@
 
 import {
   convEff, convsAt, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
-  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, NUC_INSPECT_DAYS, optOn, plantFuel, plantGov, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
+  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, nucInspDays, optOn, plantFuel, plantGov, plantLo, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -16,18 +16,18 @@ import { lampLoadFactor } from './gridlight.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
-// 1.12.0 原子力の定期検査：選んだ季節（初期値 0＝春）の最初の 84 日間停止（修理費なし）
+// 1.12.0 原子力の定期検査：選んだ季節（初期値 0＝春）の最初の 84 日間停止（修理費なし。1.52.0 日数は炉型ごと）
 export function nucInspecting(p, t) {
   if (p?.type !== 'nuclear' || p.readyAt > t) return false;
   const s = p.inspectSeason ?? 0;
   if (seasonOf(t) !== s) return false;
   const dayInSeason = Math.floor((t % (24 * SEASON_DAYS)) / 24);
-  return dayInSeason < NUC_INSPECT_DAYS;
+  return dayInSeason < nucInspDays(p);
 }
 export function nucInspectUntil(p, t) {
   if (!nucInspecting(p, t)) return 0;
   const seasonStart = Math.floor(t / (24 * SEASON_DAYS)) * 24 * SEASON_DAYS;
-  return seasonStart + 24 * NUC_INSPECT_DAYS;
+  return seasonStart + 24 * nucInspDays(p);
 }
 export function setInspectSeason(G, plantId, season) {
   const p = G.plants.find((x) => x.id === plantId);
@@ -69,7 +69,7 @@ export function plantStatus(G, lc, p) {
 // 1.8.2：性能は perfNow（学習で決まる性能 ×（1 ＋ 研究開発の段 × 0.04）。1 を超えない）。G がなければ学習の分だけ
 // 1.36.0 上限は効率の鎖（改造で伸びる。改造していなければ eff[1] のまま）
 export function plantEff(p, lc, G = null) {
-  const lo = P(p).eff[0];
+  const lo = plantLo(p);
   const hi = plantTop(p);
   return p.proto ? lo : lo + (hi - lo) * perfNow(G, lc, P(p).perf);
 }

@@ -240,9 +240,25 @@ export function hydroSpec(G, p, opts = {}) {
     histRpm, histRpmText, recTurb: hydroRecTurbine(type, H), pump,
   };
 }
+// 1.52.0 原子力の炉型（建てるときに選ぶ。値はゲーム用に決めた差）。p.rx のない機は、前からの値（31〜34%・84 日）のまま
+export const REACTORS = {
+  bwr: { name: '沸騰水型（BWR）', short: '沸騰水型', cost: 1.0, eff: [0.315, 0.345], insp: 88 },
+  pwr: { name: '加圧水型（PWR）', short: '加圧水型', cost: 1.03, eff: [0.31, 0.34], insp: 84 },
+  gcr: { name: 'ガス冷却炉（GCR）', short: 'ガス冷却炉', cost: 1.0, eff: [0.26, 0.29], insp: 72, maxKw: 166000 },
+};
+export const rxOf = (p) => (p?.type === 'nuclear' && REACTORS[p.rx]) || null;
+export const rxFits = (rx, kw) => !!REACTORS[rx] && !(kw > (REACTORS[rx].maxKw || Infinity));
+// 初めに選ぶ型・型のない機の絵：地点の史実の型。入らない大きさと、記録のない地点は沸騰水型
+export const defaultRx = (node, kw) => (rxFits(node?.hRx, kw) ? node.hRx : 'bwr');
+// 発電所を見る（gridnuke.js）：cyc＝熱サイクルの効率、T-s の点（ts 沸騰の温度・sg 飽和蒸気・sf 飽和水・m 高圧タービンの出口）。検算_原子力の熱サイクル_v1.py
+export const NUC_VIEW = {
+  bwr: { cyc: 0.369, gen: 0.985, P: 6.9, ts: 286, sg: 5.815, sf: 3.122, m: 5.927 },
+  pwr: { cyc: 0.362, gen: 0.985, P: 6.0, ts: 277, sg: 5.882, sf: 3.037, m: 6.057 },
+  gcr: null,
+};
 export const plantViewable = (p) => {
   const t = typeof p === 'string' ? p : p?.type;
-  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t];
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear';
 };
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
@@ -277,7 +293,8 @@ export function plantChain(p) {
   return { cycKey, boiler, cyc, gen, aux, top, fuel };
 }
 // 送電端の効率の上限（plantEff の hi。改造していなければ表の eff[1]。毎時の計算で何度も呼ぶので、改造なしは鎖を作らない）
-export const plantTop = (p) => (plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : PLANTS[p.type].eff[1]);
+export const plantTop = (p) => (plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : (rxOf(p) || PLANTS[p.type]).eff[1]);
+export const plantLo = (p) => (rxOf(p) || PLANTS[p.type]).eff[0]; // 下限（1.52.0 原子力は炉型ごと）
 // 1 時間に燃やす燃料 B ＝ 3600P ÷（η_発電端 × H）（t/h）。effSend：いまの送電端効率（plantEff）。η_発電端 ＝ effSend ÷（1 − 所内率）
 export function plantFuelTph(p, kw, effSend) {
   const type = typeof p === 'string' ? p : p?.type;
@@ -292,6 +309,7 @@ export const DAM_HOURS = 480; // 1.11.0 貯水池式：池＝出力の20日分�
 export const PUMPED_HOURS = 8; // 1.12.0 揚水：池＝出力の8時間分（くみ上げ量 kWh）。往復効率 0.66〜0.72
 export const PUMPED_EFF = [0.66, 0.72];
 export const NUC_INSPECT_DAYS = 84; // 1.12.0 原子力の定期検査：1年（672日）に1回、84日停止（設備利用率の上限 87.5%）
+export const nucInspDays = (p) => rxOf(p)?.insp ?? NUC_INSPECT_DAYS; // 1.52.0 炉型ごとの日数
 // 1.23.0 発電所の調速機（ガバナ）の運転設定：原子力は負荷制限固定、それ以外の交流発電所はガバナフリー（調定率 3・4・5%）／負荷制限を選べる
 export const GOV_DROOPS = [0.03, 0.04, 0.05];
 export const GOV_MODES = { free: 'ガバナフリー', limit: '負荷制限' };

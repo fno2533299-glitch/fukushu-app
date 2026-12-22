@@ -85,7 +85,7 @@ export function plantViewState(g, lc, p) {
   const running = Gm.plantReady(p, t) && out > 1e-6;
   const load = p.kw > 0 ? Math.min(1, out / p.kw) : 0;
   const eff = Gm.plantEff(p, lc, g);
-  const lo = D.eff[0];
+  const lo = Gm.plantLo(p);
   const hi = Gm.plantTop(p);
   const perf = hi > lo ? Math.max(0, Math.min(1, (eff - lo) / (hi - lo))) : 1;
   const fuel = Gm.plantFuel(p);
@@ -553,13 +553,13 @@ export function modsHtml(g, lc, vs, { payHtml = () => '', unitButtons = () => ''
 
 // ============================ 画面 ============================
 let active = null;
-let hydroCloser = null;
+let otherCloser = null;
 let openSeq = 0;
 export function closePlantView() {
   openSeq++;
-  if (hydroCloser) {
-    const c = hydroCloser;
-    hydroCloser = null;
+  if (otherCloser) {
+    const c = otherCloser;
+    otherCloser = null;
     c();
   }
   if (!active) return;
@@ -579,12 +579,14 @@ export function openPlantView(opts = {}) {
   const g0 = getGrid();
   const p0 = (g0.plants || []).find((x) => x.id === plantId);
   if (!p0 || !Gm.plantViewable(p0)) return false;
-  if (Gm.HYDRO_VIEW[p0.type]) {
+  if (!Gm.PLANT_VIEW[p0.type]) {
+    // 水力（gridhydro.js）・原子力（gridnuke.js、1.52.0）は別の画面。同じ地点の切り替えで行き来する
     const seq = openSeq;
-    import('./gridhydro.js').then((m) => {
+    const nuc = p0.type === 'nuclear';
+    (nuc ? import('./gridnuke.js') : import('./gridhydro.js')).then((m) => {
       if (seq !== openSeq) return;
-      hydroCloser = m.closeHydroView;
-      m.openHydroView({ ...opts, onSwitchPlant: (nid) => openPlantView({ ...opts, plantId: nid }) });
+      otherCloser = nuc ? m.closeNukeView : m.closeHydroView;
+      (nuc ? m.openNukeView : m.openHydroView)({ ...opts, onSwitchPlant: (nid) => openPlantView({ ...opts, plantId: nid }) });
     });
     return true;
   }
@@ -790,7 +792,7 @@ export function openPlantView(opts = {}) {
     if (pk) {
       const nid = pk.dataset.gppick;
       const np = (getGrid().plants || []).find((x) => x.id === nid);
-      if (np && Gm.HYDRO_VIEW[np.type]) return openPlantView({ ...opts, plantId: nid });
+      if (np && !Gm.PLANT_VIEW[np.type]) return openPlantView({ ...opts, plantId: nid });
       S.id = nid;
       S.sel = null;
       S.seg = null;

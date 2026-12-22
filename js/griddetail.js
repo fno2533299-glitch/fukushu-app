@@ -294,7 +294,7 @@ export function nodePanel(g, lc, id) {
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
     const inspLine = p.type === 'nuclear'
-      ? `<p class="small">定期検査の時期（年1回・${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
+      ? `<p class="small">定期検査の時期（年1回・${Gm.nucInspDays(p)}日停止${Mn.realText(Gm.nucInspDays(p) * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
       : '';
     let govLine = '';
     if (D.ac && lc.gate.freq) {
@@ -368,7 +368,7 @@ export function nodePanel(g, lc, id) {
         p.turbWork && p.turbWork.until > t ? `水車の取り替え中 ${p.turbWork.n + 1}/${p.turbWork.units} 台` : '',
       ].filter(Boolean);
       return `（${parts.join('・')}）`;
-    })() : '';
+    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : '';
     return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${turbTag}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];
