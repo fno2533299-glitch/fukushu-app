@@ -7,6 +7,7 @@ import { act } from './gridfx.js';
 import { haulShort, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf } from './gridpanels.js';
 import { openUcSheet } from './griduc.js';
+import { info } from './help.js';
 
 const CHART_COLS = ['#2563eb', '#d97706', '#059669', '#dc2626', '#7c3aed', '#0891b2'];
 
@@ -307,7 +308,10 @@ export function plantDetailEconHtml(g, lc, p) {
       : `効率 定格 ${(eff0 * 100).toFixed(1)}%（出力 0%）`;
     html += `<p class="small">${effLine} ・ 燃料費（${fName}）定格で ${cost.toFixed(1)} 円/kWh${haul}（定着で最大 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）</p>`;
     if (D.start > 0) {
-      html += `<p class="small">起動 ${D.start}時間${D.ac ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : ''}・止めたら ${D.start}時間は起動できない</p>`;
+      const si = Gm.startInfo(g, lc, p);
+      html += si.dss
+        ? `<p class="small">起動 ${si.h[0]}〜${si.h[1]} 時間（止めていた長さで変わる）${info('dss')}・起動費 ${yen(si.cost[0])}〜${yen(si.cost[1])}</p>${si.off != null ? `<p class="small">止めて ${si.off} 時間。いま起動すると ${si.nowH} 時間・${yen(si.now)}</p>` : ''}`
+        : `<p class="small">起動 ${D.start}時間${D.ac ? `・起動費 ${yen(si.now)}` : ''}・止めたら ${D.start}時間は起動できない</p>`;
     }
     if (out > 1e-6 && x < 0.5) {
       html += `<p class="small gconv">${A.esc(Gm.PART_WHY)}</p>${unitButtons(Gm.ED_UNITS)}`;

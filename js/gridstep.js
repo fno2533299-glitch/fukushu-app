@@ -16,7 +16,7 @@ import {
 } from './gridevents.js';
 import { bustleAll, bustleRateK, deficitAdvice, econEstimate, finishDualHz, finishUpgradeLines, INVEST_REP, investK, perfNow, rebuildWhy, researchHour, tapWatchTown } from './gridbuild.js';
 import { ctrlFinish, ctrlHour, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
-import { evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
+import { dssOn, evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } from './gridecon.js';
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
@@ -687,11 +687,13 @@ export function step(G, lc) {
       fuelEntries.push({ fk: plantFuel(st.p), pf: st.cost });
       ec.startCost = (ec.startCost || 0) + st.cost;
       ec.starts = (ec.starts || 0) + 1;
+      if (dssOn(G, st.p)) ec.dssCost = (ec.dssCost || 0) + st.cost;
       const ep = (ec.plants[st.p.id] ||= { gen: 0, fuel: 0, waste: 0, startCost: 0, starts: 0 });
       ep.fuel += st.cost;
       ep.startCost = (ep.startCost || 0) + st.cost;
       ep.starts = (ep.starts || 0) + 1;
     }
+    if (r.dssOff > 0) ec.dssOff = (ec.dssOff || 0) + r.dssOff;
     for (const u of r.ucSaved || []) {
       ec.ucSave = (ec.ucSave || 0) + u.save;
       ec.ucKept = (ec.ucKept || 0) + 1;

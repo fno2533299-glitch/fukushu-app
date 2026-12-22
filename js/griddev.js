@@ -99,6 +99,7 @@ export function advance(G, lc, n, money = null) {
     G.era = lc.era; // 開発者モードでは時代を戻せる
   }
   Gm.applyLearning(G, lc);
+  if (lc.allTechs && G.era >= 6 && !G.tech?.dss) (G.tech ||= {}).dss = { t: G.t, migrated: true }; // 1.51.0 「研究を無視」のときは毎日の起動停止も使える
   for (let i = 0; i < n; i++) {
     const a = G.acc;
     const b = { rev: a.rev, fuel: a.fuel, maint: a.maint, repair: a.repair, loan: a.loan };

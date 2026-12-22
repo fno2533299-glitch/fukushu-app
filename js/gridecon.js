@@ -24,23 +24,58 @@ export const ED_UNITS = ['power-system-U05'];
 export const HYDRO_TH_UNITS = ['power-system-U06'];
 export const START_K = 0.25; // ゲームの値：交流火力の起動費＝定格燃料費/h × (start × 0.25)
 export const START_WHY = '火力はボイラやタービンを少しずつ温めてから動かすので、起動のたびに燃料がかかる。止めてすぐは温度の差が大きく、動かせない';
+// 1.51.0 毎日の起動停止を研究したあとの文
+export const startWhy = (G) => (G?.tech?.dss ? `${START_WHY.split('。')[0]}。大型・重油・LNG は、止めて 10 時間までは温かいので、短い時間と半分の燃料で動かせる` : START_WHY);
 export const UC_UNITS = ['power-system-U06'];
 
 // 起動費（円）：交流火力（P(p).ac && P(p).coal && start > 0）だけ。直流火力・水力・揚水は 0
-export function plantStartCost(G, lc, p, t = G.t) {
+// 1.51.0 毎日の起動停止（DSS）の機は、止めてからの長さで 0.5〜1 倍（cool＝冷え具合を渡すと、その値で計算する）
+export function plantStartCost(G, lc, p, t = G.t, cool = null) {
   const D = P(p);
   if (!D?.ac || !D?.coal || !(D.start > 0)) return 0;
-  return plantFuelCost(G, lc, p, p.kw, t) * D.start * START_K;
+  const full = plantFuelCost(G, lc, p, p.kw, t) * D.start * START_K;
+  return dssOn(G, p) ? full * (0.5 + 0.5 * (cool ?? (p.on ? 0 : coolOf(G, p, t)))) : full;
+}
+
+// 1.51.0 毎日の起動停止（DSS）：研究すると、大型・重油・LNG の火力は、止めて 10 時間までは温かく、48 時間で冷えきる（ゲームの値）
+export const DSS_TYPES = ['bigCoal', 'oilFire', 'lngFire'];
+export const DSS_WARM_H = 10, DSS_COLD_H = 48;
+export const dssOn = (G, p) => DSS_TYPES.includes(p?.type) && !!G?.tech?.dss;
+// 止めてからの時間 → 冷え具合（0＝温かい、1＝冷えている）
+export const coolAt = (h) => Math.max(0, Math.min(1, (h - DSS_WARM_H) / (DSS_COLD_H - DSS_WARM_H)));
+export const coolOf = (G, p, t = G.t) => (!dssOn(G, p) || p.offAt == null ? 1 : coolAt(t - p.offAt));
+const hotStart = (s) => Math.ceil(s / 3);
+const startAtCool = (s, cool) => Math.ceil(hotStart(s) + (s - hotStart(s)) * cool);
+// 起動にかかる時間。運転中の DSS の機は「いま止めたら」の値
+export function startH(G, p, t = G.t) {
+  const s = P(p)?.start || 0;
+  return dssOn(G, p) ? startAtCool(s, p.on ? 0 : coolOf(G, p, t)) : s;
+}
+// off に止めた DSS の機を tReady に動かすとき、起動を始める時刻の冷え具合
+function planCool(p, off, tReady) {
+  if (off == null) return 1;
+  const s = P(p)?.start || 0;
+  for (let x = tReady - hotStart(s); x > Math.max(off, tReady - s); x--) if (x + startAtCool(s, coolAt(x - off)) <= tReady) return coolAt(x - off);
+  return coolAt(Math.max(off, tReady - s) - off);
+}
+// 画面に出す起動の時間と費用
+export function startInfo(G, lc, p, t = G.t) {
+  const s = P(p)?.start || 0, dss = dssOn(G, p);
+  return {
+    dss, h: dss ? [hotStart(s), s] : [s, s],
+    cost: dss ? [plantStartCost(G, lc, p, t, 0), plantStartCost(G, lc, p, t, 1)] : [plantStartCost(G, lc, p, t), plantStartCost(G, lc, p, t)],
+    off: dss && !p.on && p.onAt == null && p.offAt != null ? t - p.offAt : null, nowH: startH(G, p, t), now: plantStartCost(G, lc, p, t),
+  };
 }
 
 // 1.26.0 最小停止 0 の火力：直流の石炭火力・石炭火力（汽力）だけ。止めてから起動時間 × 1 で動かせる（毎日止める運転〔DSS〕は 1970 年代後半からで、大型火力は連続運転だった）
 export const MIN_DOWN0_TYPES = ['dcCoal', 'acCoal'];
-export const minDownH = (p) => (MIN_DOWN0_TYPES.includes(p?.type) ? 0 : P(p)?.start || 0);
+export const minDownH = (G, p) => (MIN_DOWN0_TYPES.includes(p?.type) || dssOn(G, p) ? 0 : P(p)?.start || 0);
 
 // 最小停止時間の残り（時間）：火力で、通常停止 p.offAt から最小停止（＝起動時間。1.26.0 から dcCoal・acCoal は 0）以内なら残りを返す
-export function minDownLeft(p, t) {
+export function minDownLeft(G, p, t) {
   const D = P(p);
-  if (!D?.coal || !(D.start > 0) || p.offAt == null || !(minDownH(p) > 0)) return 0;
+  if (!D?.coal || !(D.start > 0) || p.offAt == null || !(minDownH(G, p) > 0)) return 0;
   return t < p.offAt + D.start ? p.offAt + D.start - t : 0;
 }
 
@@ -706,9 +741,11 @@ export function ucForecast24(G, lc, day = ucTargetDay(G)) {
 // セルの「起動できない」判定（最小停止時間・起動時間が間に合わない）。1.26.0 最小停止は minDownH（石炭火力・直流は 0）
 export function ucCellLockWhy(G, p, row, day = ucTargetDay(G)) {
   const t0 = day * 24;
-  const start = P(p)?.start || 0;
-  const md = minDownH(p);
-  const readyBy = p.on ? G.t : p.onAt != null ? p.onAt : Math.max(G.t, p.offAt != null ? p.offAt + md : G.t) + start;
+  const dss = dssOn(G, p);
+  const start = dss ? hotStart(P(p).start) : P(p)?.start || 0; // 計画の中で止めた機は、まだ温かい
+  const start0 = startH(G, p, G.t);
+  const md = minDownH(G, p);
+  const readyBy = p.on ? G.t : p.onAt != null ? p.onAt : Math.max(G.t, p.offAt != null ? p.offAt + md : G.t) + start0;
   const stops = [];
   if (p.on && row[0] === 0) stops.push(t0);
   for (let c = 1; c < 12; c++) {
@@ -716,7 +753,7 @@ export function ucCellLockWhy(G, p, row, day = ucTargetDay(G)) {
   }
   return Array.from({ length: 12 }, (_, c) => {
     const tCol = t0 + c * 2;
-    if (tCol < readyBy) return { k: 'ready', until: readyBy - t0, start, md };
+    if (tCol < readyBy) return { k: 'ready', until: readyBy - t0, start: start0, md };
     const ts = stops.find((x) => tCol > x && tCol < x + md + start);
     return ts != null ? { k: 'stop', at: ts - t0, until: Math.min(24, ts - t0 + md + start), start, md } : null;
   });
@@ -863,10 +900,13 @@ export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
   let startCost = 0, addStart = 0, nextStart = 0;
   for (const p of targets) {
     const row = eff[p.id];
+    const dss = dssOn(G, p);
+    let off = p.on || p.onAt != null ? null : p.offAt ?? null; // 1.51.0 DSS の機：計画の中で止めた時刻から冷え具合を数える
     for (let c = 0; c < 12; c++) {
       const prev = c === 0 ? (p.on || p.onAt != null) : row[c - 1] === 1;
+      if (prev && row[c] !== 1) off = ctx.t0 + c * 2;
       if (!prev && row[c] === 1) {
-        const sc = plantStartCost(G, lc, p, ctx.t0 + c * 2);
+        const sc = plantStartCost(G, lc, p, ctx.t0 + c * 2, dss ? planCool(p, off, ctx.t0 + c * 2) : null);
         if (added[p.id][c]) addStart += sc;
         else startCost += sc;
       }
@@ -874,7 +914,12 @@ export function ucEvalPlan(G, lc, day, rows, ctx = null, { res = null } = {}) {
   }
   // 翌朝：指令所の手順で翌日も選ばれる火力を 24 時に止めていれば、翌朝の起動費を足す
   const nextIds = ucNextDayPick(G, lc, day, ctx, R);
-  for (const p of targets) if (eff[p.id][11] !== 1 && nextIds.has(p.id)) nextStart += plantStartCost(G, lc, p, ctx.t0 + 24);
+  for (const p of targets) {
+    if (eff[p.id][11] === 1 || !nextIds.has(p.id)) continue;
+    const last = eff[p.id].lastIndexOf(1);
+    const off = last >= 0 ? ctx.t0 + (last + 1) * 2 : p.on || p.onAt != null ? ctx.t0 : p.offAt;
+    nextStart += plantStartCost(G, lc, p, ctx.t0 + 24, dssOn(G, p) ? (off == null ? 1 : coolAt(ctx.t0 + 24 - off)) : null);
+  }
   const tariff = ucTariff(G);
   const lost = lostKwh * tariff;
   const totalFuel = runFuel + startCost + addFuel + addStart;

@@ -427,12 +427,15 @@ export function econSummaryHtml(g, lc) {
       ${stage >= 5 ? `<div class="gsbar"><span>総合自動給電</span><div class="t"><i style="width:${Math.max(0, (ed.yesterdayUc / sm) * 100).toFixed(1)}%"></i></div><b>${ed.yesterdayUc >= 0.5 ? yen(ed.yesterdayUc) : '0 円'}</b></div>` : ''}
       ${ed.yesterdayEd < 0.5 ? '<p class="small note">昨日は同じ網で火力が 2 機以上同時に動いた時間がなかったので 0 円。2 機以上動くと、増分燃料費（λ）をそろえて節約します。</p>' : ''}
       <p class="small note">${ed.hasHydroData ? `ピークの火力 ${peakTxt} ・ ` : ''}起動費 ${yen(s.startCost)}（${startsTxt}回）</p>
-      <p class="small note">${A.esc(Gm.START_WHY)}</p>`;
+      <p class="small note">${A.esc(Gm.startWhy(g))}</p>`;
     saveSub = subSec('sup-e-save', '給電で得した分', `昨日 ${fmtSave(yTot)}`, body);
   }
   const startFallback = stage < 4 && (s.startCost > 0.5 || hasAcTh)
-    ? `<p class="small">起動費 <b>${yen(s.startCost)}</b>（${startsTxt}回）<br><small>${A.esc(Gm.START_WHY)}</small></p>`
+    ? `<p class="small">起動費 <b>${yen(s.startCost)}</b>（${startsTxt}回）<br><small>${A.esc(Gm.startWhy(g))}</small></p>`
     : '';
+
+  const nOff = s.dssOff >= 1 ? s.dssOff.toFixed(1).replace(/\.0$/, '') : s.dssOff.toFixed(1);
+  const dssRow = s.dssOff > 0 ? `<p class="small">毎日の起動停止${info('dss')}：${nOff} 台止めた・起動費 ${yen(s.dssCost)}</p>` : '';
 
   const pRows = g.plants
     .map((p) => {
@@ -454,6 +457,7 @@ export function econSummaryHtml(g, lc) {
     <p class="spread grow"><span>差し引き（1日あたり）</span><b class="${netCls}">${netText}</b></p>
     ${mBars}
     ${startFallback}
+    ${dssRow}
     ${subSec('sup-e-power', '電力の行き先', `発電 ${kwh(s.gen)}・売れた ${pPct(s.served)}`, pBar + perKwh)}
     ${saveSub}
     ${g.plants.length ? subSec('sup-e-plants', '発電所ごとの燃料費', `安い順に並べた図${hasWaste ? '・捨てた分あり' : ''}`, plantsBody) : ''}

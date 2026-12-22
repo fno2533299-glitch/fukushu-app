@@ -854,7 +854,7 @@ export function renderBuildCardInto(sb) {
     if (isHydro && (!Gm.turbineAllowed(U.B.type, U.B.turb) || !Gm.turbOpenState(g, lc, U.B.turb).ok)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, U.B.site));
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb });
     const eff = D.coal
-      ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
+      ? `熱効率 ${(D.eff[0] * 100).toFixed(0)}〜${(D.eff[1] * 100).toFixed(0)}%（いま ${(Gm.plantEff({ type: U.B.type, proto: q.proto }, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.NUC_INSPECT_DAYS}日停止${Mn.realText(Gm.NUC_INSPECT_DAYS * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
         : U.B.type === 'dam'

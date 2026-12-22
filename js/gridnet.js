@@ -8,7 +8,7 @@ import {
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
-import { applyEconDispatch, edEnabled, incCost, isEdThermal, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, ucTariff } from './gridecon.js';
+import { applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
@@ -803,9 +803,12 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   };
   const reserveCut = Math.min(needBare(0) * reserve * 0.5, helpRes);
   const committed = [];
+  const dssWasOn = o.dry || o.assume ? [] : ready.filter((p) => p.on && dssOn(G, p)); // 1.51.0 この時間に止めた台数を数える
   const stage5 = ctrlStage(G, t) >= 5 && !!o.ctrlReach;
-  const need24 = stage5 ? Array.from({ length: 25 }, (_, k) => need(k)) : null;
-  const acc24 = stage5 ? new Float64Array(25) : null;
+  const dssAny = !net.dc && ready.some((p) => dssOn(G, p)); // 1.51.0 毎日の起動停止の機があるときは、指令所の段に関係なく、止めるか回すかを費用で比べる
+  const track = stage5 || dssAny;
+  const need24 = track ? Array.from({ length: 25 }, (_, k) => need(k)) : null;
+  const acc24 = track ? new Float64Array(25) : null;
   const addCommitted = (pObj, cap, at) => {
     committed.push({ p: pObj, cap, at });
     if (acc24) {
@@ -814,7 +817,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     }
   };
   const accAt = (k) => (acc24 && k <= 24 ? acc24[k] : committed.reduce((a, c) => a + (c.at <= t + k ? c.cap : 0), 0));
-  const histLam = stage5 ? (G.lamHist || []).filter((x) => x && x.lam > 0).slice(-1)[0]?.lam ?? null : null;
+  const histLam = track ? (G.lamHist || []).filter((x) => x && x.lam > 0).slice(-1)[0]?.lam ?? null : null;
   const ucPlan = !net.dc && !o.assume && !o.noUcPlan && G.ucPlan?.rows ? G.ucPlan : null;
   const dayNow = Math.floor(t / 24);
   const ucActiveDay = !!ucPlan && dayNow === ucPlan.day;
@@ -852,6 +855,15 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   };
   // 1.26.0 採用した日：つながっていない火力は見込み（外れなし）でしか動かない
   const errK = ucActiveDay && o.ucErrK > 0 ? o.ucErrK : 1;
+  // 1.51.0 止めたばかりで温かい DSS の機が間に合うなら、その分を数えに入れて、起動の遅い冷えた機を先に起動しない（朝に入れ替わって起動費が二重にかかるのを防ぐ）
+  const noHot = () => 0;
+  const hotCap = (p, start) => {
+    if (!dssAny || o.assume || p.on || p.onAt != null) return noHot;
+    const q = orderedReady
+      .filter((x) => x !== p && !x.on && x.onAt == null && x.offAt != null && dssOn(G, x) && startH(G, x, t) < start && !committed.some((c) => c.p === x))
+      .map((x) => [startH(G, x, t), capNow(G, x, t, true, lc)]);
+    return q.length ? (k) => q.reduce((a, [k0, cap]) => a + (k >= k0 ? cap : 0), 0) : noHot;
+  };
   // 1.42.0 最低出力の余りを見る：運転を決めた火力の最低出力（k 時間後）と、それで出る余り・周波数の上がり
   const f0n = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
   const minOfC = (pp) => (P(pp).coal ? Math.min(plantMin(pp) * pp.kw, capNow(G, pp, t, true, lc)) : 0);
@@ -878,7 +890,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   // 1.41.1 電圧崩壊で網の需要を止めている間（2 時間）は、回っている発電機を止めない（戻したときにすぐ送れるように）
   const vNetCut = !!G.acRules && !net.dc && net.nodes.some((n) => G.vCut?.[n]?.net && G.vCut[n].until > t);
   for (const p of orderedReady) {
-    const D = P(p);
+    const D = dssOn(G, p) ? { ...P(p), start: startH(G, p, t) } : P(p);
     const cap = capNow(G, p, t, true, lc);
     let want = false, keep = false, wantShort = false, keepShort = false, ucKeep = false, rough = false;
     const row = ucPlan && (ucActiveDay || ucPreDay) ? ucPlan.rows[p.id] : null;
@@ -890,7 +902,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
       const next0 = (dayNow + 1) * 24;
       const selToday = roughSetOf(dayNow).has(p.id);
       const useTomorrow = !(row && ucPreDay);
-      const selTomorrow = useTomorrow && roughSetOf(dayNow + 1).has(p.id) && t + D.start + minDownH(p) >= next0;
+      const selTomorrow = useTomorrow && roughSetOf(dayNow + 1).has(p.id) && t + D.start + minDownH(G, p) >= next0;
       const busy = !!p.on || p.onAt != null;
       if (selToday || (selTomorrow && (busy || t + D.start >= next0))) (want = true), (keep = true);
       if (row && ucPreDay && D.start > 0) {
@@ -912,8 +924,9 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
       if (!planOn) ucPlannedOff.push({ p, D, cap, wasOn: !!p.on, wasStarting: p.onAt != null, prevOnAt: p.onAt });
     } else {
       const kU = errK !== 1 && !ctrlLinked(G, 'plant', p, o.ctrlReach) ? errK : 1; // つながっていない火力は見込みで決める
+      const hot = ucActiveDay ? noHot : hotCap(p, D.start);
       for (let k = 0; k <= D.start + 4; k++) {
-        if (need(k) / kU <= accAt(k) + 1e-9) continue;
+        if (need(k) / kU <= accAt(k) + hot(k) + 1e-9) continue;
         keep = true;
         const bare = needBare(k) / kU > accAt(k) + 1e-9;
         if (bare) keepShort = true;
@@ -931,7 +944,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         if (!p.on && p.onAt != null && Math.floor(p.onAt / 24) === ucPlan.day && row[Math.floor((p.onAt % 24) / 2)]) keep = true;
       }
       const wasOn = !!p.on, wasStarting = p.onAt != null;
-      if (wasOn && !keep && !o.assume && stage5 && isEdThermal(p) && ctrlLinked5(G, 'plant', p, o.ctrlReach)) {
+      if (wasOn && !keep && !o.assume && track && isEdThermal(p) && ((!ucActiveDay && dssOn(G, p)) || (stage5 && ctrlLinked5(G, 'plant', p, o.ctrlReach)))) {
         let kHit = -1;
         for (let k = 0; k <= 24; k++) {
           if (need24[k] > acc24[k] + 1e-9) {
@@ -953,7 +966,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
           if (keepExtra < sc) {
             keep = true;
             ucKeep = true;
-            if (!o.dry && !p._ucKept) {
+            if (!o.dry && !p._ucKept && stage5) {
               ucSaved.push({ p, save: sc - keepExtra });
               p._ucKept = true;
             }
@@ -963,7 +976,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     }
     const wasOn = !!p.on, wasStarting = p.onAt != null;
     if (!ucKeep && !o.dry && p._ucKept) p._ucKept = false;
-    const md = !wasOn && !wasStarting ? minDownLeft(p, t) : 0;
+    const md = !wasOn && !wasStarting ? minDownLeft(G, p, t) : 0;
     commit.set(p.id, { want, keep, wantShort, keepShort, minDown: md, ucKeep, ...(rough ? { rough: true } : {}) });
     let on = p.on, onAt = p.onAt, offAt = p.offAt ?? null;
     if (o.assume) on = true;
@@ -989,11 +1002,14 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   if (addList.length && !o.assume) {
     let addedHere = false;
     const offOrdered = [...addList].sort((a, b) => (Number(b.wasOn) - Number(a.wasOn)) || (Number(b.wasStarting) - Number(a.wasStarting)));
-    for (const { p, D, cap, wasOn, wasStarting, prevOnAt, uc } of offOrdered) {
+    for (const { p, D: D0, cap, wasOn, wasStarting, prevOnAt, uc } of offOrdered) {
       if (p.on || p.onAt != null) continue;
+      const dss = dssOn(G, p);
+      const D = dss ? { ...D0, start: startH(G, p, t) } : D0;
+      const hot = ucActiveDay || wasOn || wasStarting ? noHot : hotCap(p, D.start);
       let needMore = false, wantMore = false, bareMore = false, wantBare = false;
       for (let k = 0; k <= D.start + 4; k++) {
-        if (need(k) <= accAt(k) + 1e-9) continue;
+        if (need(k) <= accAt(k) + hot(k) + 1e-9) continue;
         needMore = true;
         const bare = needBare(k) > accAt(k) + 1e-9;
         if (bare) bareMore = true;
@@ -1013,15 +1029,15 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         continue;
       }
       if (!uc && !wantMore) continue; // 大まかな自動：起動は間に合う時刻に（今の自動と同じ決め方）
-      const md = minDownLeft(p, t);
+      const md = minDownLeft(G, p, t);
       if (md > 0) {
         if (!uc) commit.set(p.id, { ...commit.get(p.id), want: true, wantShort: wantBare, minDown: md });
         continue;
       }
       const onNow = D.start === 0;
       const onAtNew = onNow ? null : t + D.start;
-      if (!o.dry) (p.on = onNow), (p.onAt = onAtNew), (p.offAt = null);
       const sc = plantStartCost(G, lc, p, t);
+      if (!o.dry) (p.on = onNow), (p.onAt = onAtNew), (p.offAt = dss ? p.offAt : null);
       if (sc > 0) started.push({ p, cost: sc });
       addCommitted(p, cap, onNow ? t : onAtNew);
       if (onNow) online.push(p);
@@ -1039,7 +1055,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
     if (sumMin > nb0 + 1e-6) {
       const ordIdx = new Map(orderedReady.map((pp, i) => [pp.id, i]));
       const cands = online
-        .filter((pp) => P(pp).coal && P(pp).ac && minDownH(pp) === 0 && minOfC(pp) > 0 && !commit.get(pp.id)?.ucKeep && !(G.acRules && (pp.noStop || vNetCut)) && !o.trip?.has(pp.id))
+        .filter((pp) => P(pp).coal && P(pp).ac && minDownH(G, pp) === 0 && minOfC(pp) > 0 && !commit.get(pp.id)?.ucKeep && !(G.acRules && (pp.noStop || vNetCut)) && !o.trip?.has(pp.id))
         .sort((a, b) => minOfC(b) - minOfC(a) || (ordIdx.get(b.id) ?? 0) - (ordIdx.get(a.id) ?? 0));
       for (const pp of cands) {
         if (!(sumMin > nb0 + 1e-6)) break;
@@ -1047,8 +1063,23 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         if (ci < 0) continue;
         const cap = committed[ci].cap;
         let ok = true;
-        for (let k = 0; k <= P(pp).start; k++) if (need(k) + iron > accAt(k) - cap + 1e-9) (ok = false);
+        for (let k = 0; k <= startH(G, pp, t); k++) if (need(k) + iron > accAt(k) - cap + 1e-9) (ok = false);
         if (!ok) continue;
+        // 1.51.0 DSS の機は、減る無駄（売れない最低出力の燃料と、0.2 Hz を超える時間の値引き）が、また動かす起動費に届くときだけ止める
+        if (dssOn(G, pp)) {
+          const mk = minOfC(pp), mkFuel = plantFuelCost(G, lc, pp, mk, t);
+          let save = 0;
+          for (let k = 0; k <= 10; k++) {
+            const nb = needBare(k) + iron;
+            let sMin = 0, kG = 0;
+            for (const c of committed) if (c.at <= t + k) (sMin += minOfC(c.p)), (kG += kGovOf(c.p));
+            const w = sMin - nb;
+            if (!(w > 0)) break;
+            save += (Math.min(mk, w) / mk) * mkFuel;
+            if (w / Math.max(kG + KL * nb, 1e-9) > FREQ.ok) save += nb * ucTariff(G) * 0.05;
+          }
+          if (save < plantStartCost(G, lc, pp, t)) continue;
+        }
         committed.splice(ci, 1);
         if (acc24) for (let k = 0; k <= 24; k++) acc24[k] -= cap;
         online.splice(online.indexOf(pp), 1);
@@ -1061,7 +1092,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   for (const p of net.plants) if (!o.dry && p._wsOff && (p.on || p.onAt != null)) delete p._wsOff;
   for (const p of net.plants) if (!o.dry && !ready.includes(p) && !(p.hold > t)) (p.on = false), (p.onAt = null), (p.offAt = null), (p._ucKept = false);
   const readyCap = ready.reduce((s, p) => s + capNow(G, p, t, false, lc), 0);
-  return { ready, orderedReady, online, commit, readyCap, reserveCut, started, ucSaved };
+  return { ready, orderedReady, online, commit, readyCap, reserveCut, started, ucSaved, dssOff: dssWasOn.filter((p) => !p.on).length };
 }
 
 function runNet(G, lc, t, net, dem, fc, o) {
@@ -1084,6 +1115,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   res.reserveCut = cm.reserveCut || 0;
   res.started = cm.started || [];
   res.ucSaved = cm.ucSaved || [];
+  res.dssOff = cm.dssOff || 0;
   const reserve = net.dc ? Math.min(G.reserve, 0.1) : G.reserve;
   const fcOut = o.fcOut || 0;
   const fcIn = o.fcIn || 0;
@@ -1986,8 +2018,8 @@ function plantWhy(G, p, r, t) {
     if ((!r || (!(r.load > 1e-6) && !(r.fcOut > 1e-6))) && !hasContract) return { k: 'noDemand' };
     const shortNow = r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999)));
     if (c?.minDown > 0 && (c.want || c.wantShort || shortNow)) return { k: 'minDown', h: c.minDown };
-    if (!shortNow && (c?.wasteOff || p._wsOff)) return { k: 'wasteOff', h: P(p).start }; // 1.42.0 余りの出る時間に止めた
-    return { k: shortNow ? 'late' : 'enough', h: P(p).start };
+    if (!shortNow && (c?.wasteOff || p._wsOff)) return { k: 'wasteOff', h: startH(G, p, t) }; // 1.42.0 余りの出る時間に止めた
+    return { k: shortNow ? 'late' : 'enough', h: startH(G, p, t) };
   }
   const out = r?.out.get(p.id) || 0;
   const cap = capNow(G, p, t);
@@ -1997,7 +2029,7 @@ function plantWhy(G, p, r, t) {
   if (out >= cap - 1e-6) return { k: 'water', cap };
   const min = Math.min(plantMin(p) * p.kw, cap);
   if (G.acRules && p.noStop && out <= min + 1e-6) return { k: 'noStop' };
-  if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep' };
+  if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep', ...(ctrlStage(G, t) < 5 ? { dss: true } : {}) };
   if (c?.rough && c.keep && !c.keepShort && out <= min + 1e-6) return { k: 'rough' };
   if (min > 0 && out <= min + 1e-6 && r.waste > 0) return { k: 'min' };
   if (c && !c.keepShort && out <= min + 1e-6) return { k: 'reserve' };
@@ -2183,7 +2215,7 @@ export function plantWhyText(G, p, w) {
     case 'noLoad': return 'いまは需要がない時間';
     case 'min': return '最低出力で運転中（需要が少なく、余りが出ている。交流の網では余りが周波数を上げる）';
     case 'noStop': return '電圧のために止めない指定で運転中';
-    case 'ucKeep': return '起動費より安いので、最低出力で回している（総合自動給電）';
+    case 'ucKeep': return `起動費より安いので、最低出力で回している（${w.dss ? '毎日の起動停止' : '総合自動給電'}）`;
     case 'reserve': return '予備力の目標のために、最低出力で運転中';
     case 'rough': return '指令所の手順：その日のピークに要る台数＋1台は、1日通して動かす（夜も止めない）';
     case 'demand': return `つながった町の需要と損失の分だけ出している${to ? `（${to}）` : ''}`;

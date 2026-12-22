@@ -107,7 +107,7 @@ export function plantViewState(g, lc, p) {
     flow: running ? 2 - k : 0, // 流れ 1 周の秒数（定格 1 秒・最低出力 2 秒）
     flame: running ? 0.6 + 0.4 * load : 0,
     gov: D.ac ? Gm.plantGov(p) : null,
-    startCost: D.ac && D.start > 0 ? Gm.plantStartCost(g, lc, p) : 0,
+    start: Gm.startInfo(g, lc, p), startWhy: Gm.startWhy(g),
     haul: Gm.fuelHaul(g, p.site, fuel),
     fuelPlan: g.fuelPlan === 'spot' ? 'スポット' : '契約',
     unitPrice: Gm.fuelPrice(g, t, null, fuel),
@@ -646,7 +646,7 @@ export function openPlantView(opts = {}) {
     const fName = Gm.FUELS[vs.fuel]?.name || '石炭';
     const sendKw = c ? vs.out * (1 - c.aux) : vs.out;
     $('run').innerHTML = `<p><b>発電端と送電端</b>：${c ? `発電機の出力 ${Gm.fmtKw(vs.out)} のうち、所内（ポンプ・送風機${vs.fuel === 'coal' ? '・微粉炭機' : ''}など）で ${pct(c.aux, 1)} を使い、送り出すのは ${Gm.fmtKw(sendKw)}。効率も同じで、送電端 ＝ 発電端 ×（1 − 所内率）。需給の計算には、所内率を入れていません。` : '直流の発電所は内訳を出さない。'}</p>
-      ${D.start > 0 ? `<p><b>起動</b>：${D.start} 時間${D.ac ? `・起動費 ${yenTxt(vs.startCost)}` : ''}。${esc(Gm.START_WHY)}。</p>` : ''}
+      ${D.start > 0 ? `<p><b>起動</b>：${vs.start.dss ? `${vs.start.h[0]}〜${vs.start.h[1]} 時間（止めていた長さで変わる）・起動費 ${yenTxt(vs.start.cost[0])}〜${yenTxt(vs.start.cost[1])}` : `${D.start} 時間${D.ac ? `・起動費 ${yenTxt(vs.start.now)}` : ''}`}。${esc(vs.startWhy)}。</p>` : ''}
       <p><b>最低出力</b>：定格の ${Math.round(vs.min * 100)}%${vs.min !== D.min ? '（石炭で燃やしているので上がった）' : ''}。${esc(Gm.PART_WHY)}。</p>
       <p><b>燃料の値段</b>：${fName}・${vs.fuelPlan} ${vs.unitPrice.toFixed(2)} 円/kWh（熱）${Gm.FUELS[vs.fuel]?.haul ? `・運び代 ×${vs.haul.k.toFixed(2)}${vs.haul.reason ? `（${esc(vs.haul.reason)}）` : ''}` : '・船で直接届く'}。これを送電端の効率 ${pct(vs.eff)} で割ると、燃料費 ${vs.cost.toFixed(2)} 円/kWh。</p>`;
     $('units').innerHTML = unitButtons(vs.ts ? PLANT_UNITS : unitsOf(UN.g5, UN.dc1, UN.dcr));

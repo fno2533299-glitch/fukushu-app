@@ -184,7 +184,7 @@ export function runPanel(g, lc) {
     const siteName = Gm.nodeOf(g, p.site)?.name || p.site;
     const fk = Gm.plantFuel(p);
     const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
-    const scStr = D.ac && D.coal && D.start > 0 ? `・起動費 ${yen(Gm.plantStartCost(g, lc, p))}` : '';
+    const scStr = D.ac && D.coal && D.start > 0 ? ((si) => `・起動費 ${si.dss ? `${yen(si.cost[0])}〜${yen(si.cost[1])}` : yen(si.now)}`)(Gm.startInfo(g, lc, p)) : '';
     const gov = Gm.plantGov(p);
     const govText = `調速機 ${Gm.GOV_MODES[gov.mode]}${gov.mode === 'free' ? ` ${Math.round(gov.droop * 100)}%` : ''}`;
     const govStr = gov.dc ? '' : p.type !== 'nuclear' && lc.gate.freq ? `・<button type="button" class="link grun-gov" data-rungov="${p.id}">${A.esc(govText)}</button>` : `・${A.esc(govText)}`;

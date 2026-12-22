@@ -102,7 +102,7 @@ export function openUcSheet() {
     if (sNew.length) h += `<p class="note">予備力が足りなくなった時間：${sNew.map(hh).join('・')}。止めた火力から自動で足します（斜線）。</p>`;
     if (!to) {
       const w = Gm.ucCellLockWhy(g, p, cur[p.id], day).map((x, k) => (x?.k === 'stop' && x.at === 2 * c ? k : -1)).filter((k) => k >= 0);
-      if (w.length) h += `<p class="note">止めたので、${2 * w[0]}〜${2 * w[w.length - 1] + 2}時は起動できません（${Gm.minDownH(p) > 0 ? `最小停止 ${Gm.minDownH(p)} 時間＋` : ''}起動 ${Gm.PLANTS[p.type].start} 時間）。</p>`;
+      if (w.length) h += `<p class="note">止めたので、${2 * w[0]}〜${2 * w[w.length - 1] + 2}時は起動できません（${Gm.minDownH(g, p) > 0 ? `最小停止 ${Gm.minDownH(g, p)} 時間＋` : ''}起動 ${Gm.startInfo(g, lc, p).h[0]} 時間）。</p>`;
     }
     return h;
   };
@@ -127,9 +127,9 @@ export function openUcSheet() {
 
     const rowsHtml = targets.map((p) => {
       const D = Gm.PLANTS[p.type];
-      const md = Gm.minDownH(p);
+      const md = Gm.minDownH(g, p), si = Gm.startInfo(g, lc, p, day * 24);
       const why = Gm.ucCellLockWhy(g, p, cur[p.id], day);
-      let r = `<div class="guccols gucrow2"><button type="button" class="guclab" data-ucinfo="${p.id}"><span class="dot" style="background:${color.get(p.id)}"></span>${A.esc(nameOf(p))} ${kw(p.kw)}<small>起動 ${D.start}h・最小停止 ${md}h</small></button>`;
+      let r = `<div class="guccols gucrow2"><button type="button" class="guclab" data-ucinfo="${p.id}"><span class="dot" style="background:${color.get(p.id)}"></span>${A.esc(nameOf(p))} ${kw(p.kw)}<small>${si.dss ? `起動 ${si.h[0]}〜${si.h[1]}h` : `起動 ${D.start}h・最小停止 ${md}h`}</small></button>`;
       for (let c = 0; c < 12; c++) {
         const on = cur[p.id][c] === 1, add = ev.added[p.id][c], lock = !!why[c];
         const cls = ['guccell2', lock ? 'lock' : '', add ? 'add' : '', sel?.id === p.id && sel.c === c ? 'sel' : ''].filter(Boolean).join(' ');
@@ -218,7 +218,7 @@ export function openUcSheet() {
         const t0 = day * 24;
         info = info?.id === p.id && !info.lock ? null : {
           id: p.id,
-          html: `最低出力 ${kw(D.min * p.kw)}・起動 ${D.start} 時間・最小停止 ${Gm.minDownH(p)} 時間・起動費 ${man(Gm.plantStartCost(g, lc, p, t0))}。<br>全出力で 1 時間動かすと燃料 ${man(Gm.plantFuelCost(g, lc, p, p.kw, t0))}、最低出力なら ${man(Gm.plantFuelCost(g, lc, p, D.min * p.kw, t0))}。`,
+          html: `最低出力 ${kw(D.min * p.kw)}・${((si) => (si.dss ? `起動 ${si.h[0]}〜${si.h[1]} 時間・起動費 ${man(si.cost[0])}〜${man(si.cost[1])}（止めていた長さで変わる）` : `起動 ${D.start} 時間・最小停止 ${Gm.minDownH(g, p)} 時間・起動費 ${man(si.now)}`))(Gm.startInfo(g, lc, p, t0))}。<br>全出力で 1 時間動かすと燃料 ${man(Gm.plantFuelCost(g, lc, p, p.kw, t0))}、最低出力なら ${man(Gm.plantFuelCost(g, lc, p, D.min * p.kw, t0))}。`,
         };
         rerender();
       });
