@@ -99,9 +99,9 @@ export function yearResultBodyHtml(y, { prev = null, grid = null, unitBtnFn = un
   const modeName = Gm.MODES[modeKey]?.name || '史実モード';
   const legacy = y.outKw == null && y.fH == null && y.genKwh == null;
   const midNotice = y.v45From != null
-    ? `<p class="small gresnote">この版から数え始めた（${y.v45From}日目から）</p>`
+    ? `<p class="small gresnote">この年は ${y.v45From}日目から数えています</p>`
     : legacy
-      ? '<p class="small gresnote">この年は 1.45.0 より前の記録のため、新しく数える項目はありません。</p>'
+      ? '<p class="small gresnote">この年は記録のない項目があります。</p>'
       : '';
 
   // 2.2 停電の少なさ + 参考：日本の実際

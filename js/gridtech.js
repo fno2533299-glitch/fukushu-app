@@ -156,7 +156,7 @@ export const TECHS = [
   },
   { // 1.43.0 負荷時タップ切換器（OLTC）
     id: 'sub_oltc', era: 5, year: 1954, conf: false,
-    yearText: '1954 年度（需要が急に増えた年。国内で最初の年は未確認）',
+    yearText: '1954 年度（需要が急に増えた年）',
     name: '負荷時タップ切換',
     gates: ['tap'], k: 25, days: 12,
     opens: [{ subOpt: 'oltc' }],
@@ -486,9 +486,9 @@ export function finishTechRecord(G, t, { report = true, lc = null } = {}) {
   ((G.rd ||= {}).lastTech ||= {})[t.id] = { t: G.t, name: t.name, opensText: t.opensText, year: t.year, conf: t.conf };
   syncCtrlTechStage(G);
   if (report) {
-    const yr = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `史実 ${t.yearText}（年は未確認）` : '年未確認';
+    const yr = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `史実 ${t.yearText}（参考）` : '';
     note(G, `「${t.name}」の研究が終わった（${t.opensText}が使える）`);
-    addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が${techVerb(t)}ようになった（${yr}）。`, units: [], ok: true });
+    addReport(G, { title: `技術の研究：${t.name}`, what: `${t.opensText}が${techVerb(t)}ようになった${yr ? `（${yr}）` : ''}。`, units: [], ok: true });
   }
   if (t.id === 'vector') askDriveOnTech(G); // 1.34.0 研究を終えた日に抄紙機の駆動の相談を 1 件
   if (lc) tryAdvanceEra(G, lc);
@@ -539,7 +539,7 @@ export function tryAdvanceEra(G, lc) {
   if (ms.length) note(G, `新しいミッション：${ms.map((m) => m.name).join('・')}`);
   addReport(G, {
     title: `時代が進んだ：${E.name}（${E.year}）`,
-    what: `新しい設備と需要が登場する。${opened.length ? `建てられる範囲が広がった（${opened.join('・')}）。` : ''}${facts.length ? `史実：${facts.join('。')}（確かめた）。` : ''}${ms.length ? `新しいミッション：${ms.map((m) => m.name).join('・')}（一覧の「ミッション」）。` : ''}`,
+    what: `新しい設備と需要が登場する。${opened.length ? `建てられる範囲が広がった（${opened.join('・')}）。` : ''}${facts.length ? `史実：${facts.join('。')}。` : ''}${ms.length ? `新しいミッション：${ms.map((m) => m.name).join('・')}（一覧の「ミッション」）。` : ''}`,
     units: [],
   });
   return true;

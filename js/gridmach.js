@@ -2,6 +2,7 @@
 // 計算式は電気機器学1 第5・6回（L 形等価回路）、V/f は電気機器学2 第6回。
 // 設計・相談・型番・3D・機器の世代の広まりは版②・③。このファイルは入口側から動的 import('./gridmach.js') で読み込む。
 import * as Gm from './grid.js';
+import { info } from './help.js';
 
 export const MOTOR_BASE = {
   Vl: 200,
@@ -443,7 +444,7 @@ export function trainModelsTableHtml(grid, { interactive = false } = {}) {
     return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-tcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.yenDay)}</td><td class="num">×${ev.avg.toFixed(2)}</td><td class="num">${pay}</td></tr>`;
   }).join('');
   return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>設備費</th><th>電気代/日</th><th>電力</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="gm-note">1 編成あたり（抵抗制御で 1 日 ${Gm.TRAIN_BASE_KWH.toLocaleString('ja-JP')} kWh・${Gm.LOADS.tram.rate} 円/kWh。ゲームの値）。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い型番を選ぶ。</p>`;
+    <p class="gm-note">1 編成あたり（抵抗制御で 1 日 ${Gm.TRAIN_BASE_KWH.toLocaleString('ja-JP')} kWh・${Gm.LOADS.tram.rate} 円/kWh）。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い型番を選ぶ。</p>`;
 }
 
 // 1.32.0 売り場の照明の型番の表（元が取れる年数は今の売り場＝白熱・直接・暗い・年 1 回と比べる）
@@ -457,7 +458,7 @@ export function lightModelsTableHtml(grid, { interactive = false } = {}) {
     return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-lcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${ev.N} 灯</td><td class="num">${ev.kW.toFixed(2)} kW</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.yenYear)}</td><td class="num">×${ev.k.toFixed(3)}</td><td class="num">${py == null ? '—' : `${py.toFixed(1)} 年`}</td></tr>`;
   }).join('');
   return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>灯数</th><th>電力</th><th>設備費</th><th>電気代/年</th><th>町の電灯</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="gm-note">売り場 1 つ（${Gm.LIGHT_ROOM.X} m × ${Gm.LIGHT_ROOM.Y} m・1 日 5 時間点灯・${Gm.LOADS.lamp.rate} 円/kWh。ゲームの値）。元が取れる年数は今の売り場（白熱・直接形・暗い・年 1 回 ${Gm.LIGHT_BASE_KW.toFixed(2)} kW）と比べる。寿命は実際 8〜10 年（未確認）、ゲームでは工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い ○ の型番を選ぶ。</p>`;
+    <p class="gm-note">売り場 1 つ（${Gm.LIGHT_ROOM.X} m × ${Gm.LIGHT_ROOM.Y} m・1 日 5 時間点灯・${Gm.LOADS.lamp.rate} 円/kWh）。元が取れる年数は今の売り場（白熱・直接形・暗い・年 1 回 ${Gm.LIGHT_BASE_KW.toFixed(2)} kW）と比べる。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用がいちばん安い ○ の型番を選ぶ。</p>`;
 }
 
 // 1.34.0 抄紙機の駆動の型番の表（元が取れる年数は おまかせ＝直流・速度発電機と比べる）
@@ -472,7 +473,7 @@ export function driveModelsTableHtml(grid, { interactive = false } = {}) {
     return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-dcload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${usage.byModel[x.id] || 0} 件</td><td class="num">${fmtYen(ev.cost)}</td><td class="num">${fmtYen(ev.upkeep)}</td><td class="num">${ev.pf.toFixed(2)}</td><td class="num">${base ? '基準' : py == null ? '—' : `${py.toFixed(1)} 年`}</td></tr>`;
   }).join('');
   return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>使用</th><th>設備費</th><th>保守/年</th><th>力率</th><th>元が取れる</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="gm-note">抄紙機の区画 1 つ（100 kW 級。費用はゲームの値）。電力はどれも同じ。元が取れる年数は おまかせ（直流・速度発電機 ${fmtYen(Gm.driveCost(Gm.DRIVE_STD_DESIGN))}・保守 ${fmtYen(Gm.driveUpkeep(Gm.DRIVE_STD_DESIGN))}/年）と比べる。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用（設備費＋保守費）がいちばん安い ○ の型番を選ぶ（ベクトル制御は研究の後）。</p>`;
+    <p class="gm-note">抄紙機の区画 1 つ（100 kW 級）。電力はどれも同じ。元が取れる年数は おまかせ（直流・速度発電機 ${fmtYen(Gm.driveCost(Gm.DRIVE_STD_DESIGN))}・保守 ${fmtYen(Gm.driveUpkeep(Gm.DRIVE_STD_DESIGN))}/年）と比べる。寿命は工場と同じ 5 年。入れ替えでは 15 年分の総費用（設備費＋保守費）がいちばん安い ○ の型番を選ぶ（ベクトル制御は研究の後）。</p>`;
 }
 
 function renderModelsTableHtml(grid, { fNet = 50, townId = null, reverse = false, interactiveLoad = false, showStandardCol = true } = {}) {
@@ -816,7 +817,7 @@ export function openMotorSheet({ grid = null, townId = null, startMode = 'now', 
     const flicker = dip > 0.03;
     const bulbFill = bright > 0.9 ? 'var(--mlampon)' : 'var(--mlampoff)';
     const townLbl = ctx.sample ? '町の電灯' : '同じ町の電灯';
-    $('lamp').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10" r="6.5" fill="${bulbFill}" opacity="${(0.35 + 0.65 * bright).toFixed(2)}" stroke="var(--muted)" stroke-width="1.2"/><path d="M9.5 16.5h5M10 19.5h4" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round"/></svg><span class="${flicker ? 'warn' : ''}">${flicker ? `${townLbl}がちらつく（電圧 −${(dip * 100).toFixed(1)}%・ゲームの目安）` : `${townLbl}：ふつう（電圧 −${(dip * 100).toFixed(1)}%・ゲームの目安）`}</span>`;
+    $('lamp').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10" r="6.5" fill="${bulbFill}" opacity="${(0.35 + 0.65 * bright).toFixed(2)}" stroke="var(--muted)" stroke-width="1.2"/><path d="M9.5 16.5h5M10 19.5h4" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round"/></svg><span class="${flicker ? 'warn' : ''}">${flicker ? `${townLbl}がちらつく（電圧 −${(dip * 100).toFixed(1)}%・目安）` : `${townLbl}：ふつう（電圧 −${(dip * 100).toFixed(1)}%・目安）`}</span>`;
 
     // 始動の線電流（時間）
     const W = 340;
@@ -1294,7 +1295,7 @@ export function openConsultSheet({
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>${esc(townName)}の工場の相談</b><small>冷却水の循環ポンプ（三相 ${Gm.MACH_BASE.Vl} V・${fNet} Hz・${opts.e5 ? 'E5〜' : 'E3〜E4b'}）</small></div>
+      <div class="gm-title"><b>${esc(townName)}の工場の相談${info('values')}</b><small>冷却水の循環ポンプ（三相 ${Gm.MACH_BASE.Vl} V・${fNet} Hz・${opts.e5 ? 'E5〜' : 'E3〜E4b'}）</small></div>
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-gm="mini" viewBox="0 0 110 110" role="img" aria-label="回転磁界と回転子（小さく）"></svg>
@@ -1312,7 +1313,7 @@ export function openConsultSheet({
         <p class="small gc-lead">新しい循環ポンプ（${R.nr.toLocaleString('ja-JP')} min⁻¹ で約 4.2 kW）の電動機を選ぶ</p>
         <ul class="gc-req">
           <li>昼 12 時間：全量で送る（回転数 ${R.nr.toLocaleString('ja-JP')} min⁻¹ の ±5% 以内）</li>
-          <li>夜 12 時間：流量を半分にする（弁で絞る夜の動力 7 割はゲームの値）</li>
+          <li>夜 12 時間：流量を半分にする（弁で絞ると、夜の動力は 7 割）</li>
           ${opts.checkStart ? `<li>始動のたび電灯がちらつかないよう、線の電流 ${R.startMax} A 以下</li>` : ''}
           <li>過熱しない（昼の電流 ≦ 定格電流）。費用と電気代はできるだけ安く</li>
         </ul>
@@ -1355,7 +1356,7 @@ export function openConsultSheet({
       </section>
 
       ${unitButtonsHtml ? `<div class="gm-units">${unitButtonsHtml}</div>` : ''}
-      <p class="gm-note">前提（ゲームの値）：5.5 kW 形・銅は拡大図と同じ定数。容量 k 倍で抵抗・リアクタンス 1/k、励磁アドミタンス k 倍。弁で絞る夜の動力 7 割と設備費はゲームの値。</p>
+      <p class="gm-note">前提：5.5 kW 形・銅は拡大図と同じ定数。容量 k 倍で抵抗・リアクタンス 1/k、励磁アドミタンス k 倍。弁で絞る夜の動力は 7 割。</p>
     </div>
     <div class="gc-toast" data-gc="toast" hidden role="status"></div>
     <nav class="gm-barbot" aria-label="運転">
@@ -1616,7 +1617,7 @@ export function openConsultSheet({
           <div class="gc-segbox"><div class="gm-seg gc-seg" data-gckey="${c.key}">${c.opts.map(([v, t]) => `<button type="button" data-gcv="${v}" class="${String(D[c.key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>${c.note ? `<small class="gc-lock">${c.note}</small>` : ''}</div></div>`,
         )
         .join('') +
-      `<p class="gc-hint"><b>${c0.label}：</b>${esc(c0.hint())}</p><p class="gc-kv">設備費（工場負担・ゲームの値） <b>${fmtYen(S.E.cost)}</b></p>`;
+      `<p class="gc-hint"><b>${c0.label}：</b>${esc(c0.hint())}</p><p class="gc-kv">設備費（工場負担） <b>${fmtYen(S.E.cost)}</b></p>`;
 
     $c('design').querySelectorAll('[data-gckey]').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>

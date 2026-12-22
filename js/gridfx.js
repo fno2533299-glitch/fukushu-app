@@ -200,7 +200,7 @@ function acGraceSheet() {
   const left = Gm.acGraceLeft(g);
   sheet(
     `<h2>電圧の決まりの猶予（あと ${Math.ceil(left / 24)} 日）</h2>
-    <p class="small">交流の網の電圧と無効電力の決まりを、本番の系統にも入れた。はじめのゲームの ${Gm.AC_GRACE_H / 24} 日は猶予で、電圧が外れたときの影響は効かない。</p>
+    <p class="small">交流の網には、電圧と無効電力の決まりがあります。はじめのゲームの ${Gm.AC_GRACE_H / 24} 日は猶予で、電圧が外れたときの影響は効かない。</p>
     <p class="small"><b>いまも出るもの</b>：町と線の電圧（色）・需給のパネルの電圧外れの数（黄・赤）・発電所の送り出し電圧・変電所のタップ・調相設備の操作</p>
     <p class="small"><b>猶予が終わると効くもの</b>：0.95〜1.05 pu の外で品質の低下（料金 ×0.95）・0.90 pu 未満で需要の一部を ${Gm.AC_VCUT_HOLD_H} 時間止める・電圧崩壊で網の需要を ${Gm.AC_NET_CUT_H} 時間止める（3.3 kV の枝はその枝だけ）・1.10 pu 超で変電所の故障が 3 倍起きやすい</p>
     <p class="small">猶予の間は、影響が出るはずだった網ごとに 1 日 1 回「電圧の決まりの猶予：お知らせ」を出す（その日いちばん重いもの）。</p>
@@ -648,7 +648,7 @@ export function drainFreshLit(g) {
     const path = typeof it === 'object' && it?.path?.length ? it.path : Gm.litPathLines(g, townId, g.t);
     for (const lid of path) mark(lid, 'firstline');
     mark(townId, 'firsttown');
-    const yr = Gm.isJapan(g) && n.year && !n.campus && confOf(n.conf) === '確かめた' ? `（史実 ${n.year}年）` : '';
+    const yr = Gm.isJapan(g) && n.year && !n.campus && confOf(n.conf) === 'ok' ? `（史実 ${n.year}年）` : '';
     band(`${n.name}に初めて電気が届いた${yr}`);
   }
   if (changed) {

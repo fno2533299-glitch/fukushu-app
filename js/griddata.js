@@ -198,7 +198,7 @@ export function hydroSpec(G, p, opts = {}) {
   const hasFactH = node?.hH > 0;
   const H = hasFactH ? node.hH : V.H;
   const hConf = hasFactH && (node.hConf === '確かめた' || /落差[^。]*確かめた/.test(node.hConf || ''));
-  const hTag = !hasFactH ? 'ゲームの値' : hConf ? '史実' : '史実・未確認';
+  const hTag = !hasFactH ? '' : hConf ? '史実' : '参考';
   const hLabel = node?.hHKind === '最大' ? '最大有効落差' : node?.hHKind === '基準' ? '基準有効落差' : node?.hHKind === '建設時' ? '有効落差（建設時）' : V.hLabel;
   const hGross = H / (1 - HYDRO_LOSS_RATE);
   const hLoss = hGross - H;

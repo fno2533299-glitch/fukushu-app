@@ -21,6 +21,7 @@ import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js'
 import { openPlantFromGrid, T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
+import { info } from './help.js';
 
 const govDraft = new Map();
 const VAR_UNITS = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
@@ -503,7 +504,7 @@ export function nodePanel(g, lc, id) {
   // 畳める見出し：史実と出典
   if (Gm.isJapan(g)) {
     const hLabel = n.campus || n.id === 'tk-kanda' ? '史実（大学）と出典' : '史実と出典';
-    const hSum = n.game ? 'ゲームの地点' : confOf(n.conf) || '';
+    const hSum = n.game ? '架空の地点' : refTag(n.conf);
     h += dSec('hist', hLabel, hSum, historyInnerHtml(n));
   }
 
@@ -818,14 +819,18 @@ function hzConvDialog(id) {
 }
 
 // ---- 1.6.0 史実の表示：地点の史実の年と1行・出典・確かめたかどうか・位置はおおよそ。ゲームの値は「ゲーム」と分ける ----
-export const confOf = (c) => (/^確認済み/.test(c || '') ? '確かめた' : c === 'ゲームの地点' ? '' : '未確認');
+// 'ok'＝出典で確かめた／'ref'＝参考（確かめきれていない）／''＝ゲームの地点
+export const confOf = (c) => (/^確認済み/.test(c || '') ? 'ok' : c === 'ゲームの地点' ? '' : 'ref');
+const refTag = (c) => (confOf(c) === 'ref' ? '参考' : '');
+// 水力の諸元の印：「出力は確かめた。水量は未確認」→「水量は参考」。全部確かめたものは何も付けない
+export const hydroRef = (c) => (c || '').split('。').filter((x) => /未確認/.test(x)).map((x) => x.replace('未確認', '参考')).join('。');
 function historyInnerHtml(n) {
   const rows = [];
-  if (n.game) rows.push('<p class="small">ゲームの地点（実在の川の名前を使った、史実ではない地点）</p>');
+  if (n.game) rows.push('<p class="small">架空の地点（川の名前は実在）</p>');
   else if (n.fact) rows.push(`<p class="small">${n.year && !n.fact.startsWith(String(n.year)) ? `${n.year}年 ` : ''}${A.esc(n.fact)}</p>`);
   else if (n.year) rows.push(`<p class="small">${n.hydro ? `運転開始 ${n.year}年` : `${n.year}年`}</p>`);
-  for (const f of J.nodeFacts(n.id)) rows.push(`<p class="small">${A.esc(f.text)}（出典 ${A.esc(f.src)}・確かめた）</p>`); // 1.15.0
-  if (n.hydro) rows.push(`<p class="small">使える水の上限 ${kw(n.hydro)}：${n.limitBy === 'ゲーム' ? 'ゲームの値' : '今の最大出力（運転開始のころの値ではない。その川の力の目安）'}</p>`);
+  for (const f of J.nodeFacts(n.id)) rows.push(`<p class="small">${A.esc(f.text)}（出典 ${A.esc(f.src)}）</p>`); // 1.15.0
+  if (n.hydro) rows.push(`<p class="small">使える水の上限 ${kw(n.hydro)}：${n.limitBy === 'ゲーム' ? 'ゲーム用に決めた値' : '今の最大出力（運転開始のころとは違う）'}</p>`);
   if (n.hH || n.hQ || n.hTurb || n.hUnits || n.hRpm) {
     const hParts = [];
     if (n.hH > 0) {
@@ -836,13 +841,13 @@ function historyInnerHtml(n) {
     if (n.hTurb) hParts.push(`${Gm.TURBINES[n.hTurb]?.name || n.hTurb}${n.hUnits > 0 ? ` ${n.hUnits} 台` : ''}`);
     else if (n.hUnits > 0) hParts.push(`${n.hUnits} 台`);
     if (n.hRpm) hParts.push(`回転数 ${n.hRpm} rpm`);
-    const meta = [n.hSrc ? `出典 ${n.hSrc}` : '', n.hConf || ''].filter(Boolean).join('・');
+    const meta = [n.hSrc ? `出典 ${n.hSrc}` : '', hydroRef(n.hConf)].filter(Boolean).join('・');
     rows.push(`<p class="small">${A.esc(hParts.join('・'))}${meta ? `（${A.esc(meta)}）` : ''}</p>`);
   }
   if (n.hStart) rows.push(`<p class="small">${A.esc(n.hStart)}</p>`);
   if (n.gone) rows.push('<p class="small">今は廃止</p>');
-  const conf = confOf(n.conf);
-  rows.push(`<p class="small gsrc">${n.src ? `出典 ${A.esc(n.src)}${conf ? `（${conf}）` : ''} ・ ` : ''}位置はおおよそ <button class="link" data-sources>出典の一覧</button></p>`);
+  const conf = refTag(n.conf);
+  rows.push(`<p class="small gsrc">${n.src ? `出典 ${A.esc(n.src)}${conf ? `（${conf}）` : ''} ・ ` : ''}位置はおおよそ ${info('values')} <button class="link" data-sources>出典の一覧</button></p>`);
   return rows.join('');
 }
 function historyHtml(n) {
@@ -851,7 +856,7 @@ function historyHtml(n) {
 export function sourcesSheet() {
   sheet(
     `<h2>出典の一覧</h2>
-    <p class="small">史実の値は、出典で確かめたものだけを「確かめた」としています。Gemini の調査（G1・G2）だけのものは「未確認」です。ゲームのために決めた値（発電所の大きさ・費用・需要など）は史実ではありません。</p>
+    <p class="small">「参考」は、出典で確かめきれていない年や値です。発電所の大きさ・費用・需要などは、ゲーム用に決めた値です。</p>
     <ul class="gsources">${J.SOURCES.map(([k, name, url]) => `<li><b>${k}</b> ${A.esc(name)}${url ? `<br><small>${A.esc(url)}</small>` : ''}</li>`).join('')}</ul>
     <p class="small">地図：海岸線・川・湖は「地球地図日本」（国土地理院、第2.2版ベクタ・1:100万）を加工して作成（国土地理院コンテンツ利用規約）。ダム湖は今のものなので描いていません。県境は Natural Earth（1:10m。パブリックドメイン）で、今のもの（明治の細かな違いは描き分けていません）。主な島だけを描いています。標高の塗り分け：NOAA ETOPO 2022（米国政府のデータ）。地形・景色（田畑・林・市街地）は見た目だけで、建てられる場所や費用には使っていません。市街地の広がりは、その町に届いている需要から決めた絵です。地点の位置はおおよそです。</p>
     <p class="small"><small>出典：国土地理院ウェブサイト（https://www.gsi.go.jp/kankyochiri/gm_jpn.html）</small></p>`,
@@ -867,7 +872,7 @@ export function hzDialog(after) {
       <button class="btn big" data-hz="50">ドイツ製<small>50 Hz</small></button>
       <button class="btn big" data-hz="60">アメリカ製<small>60 Hz</small></button>
     </div>
-    <p class="small">史実：1895年、東京の浅草の火力がドイツ製の 50 Hz、1897年、大阪の幸町がアメリカ製の 60 Hz の発電機を入れたことが、今の東西の周波数の違いの始まり（S1・S2。確かめた）。どちらを選んでも性能は同じで、違いが効くのは網どうしをつなぐとき。</p>`,
+    <p class="small">史実：1895年、東京の浅草の火力がドイツ製の 50 Hz、1897年、大阪の幸町がアメリカ製の 60 Hz の発電機を入れたことが、今の東西の周波数の違いの始まり（S1・S2）。どちらを選んでも性能は同じで、違いが効くのは網どうしをつなぐとき。</p>`,
     ({ onAll, close }) =>
       onAll('[data-hz]', 'click', async (e) => {
         if (U.B?.kind === 'plant') U.B.hz = Number(e.currentTarget.dataset.hz);
@@ -1039,10 +1044,10 @@ export function linePanel(g, lc, id) {
       ${alertHtml}
       ${Cu.lineCtrlLine(g, l)}
       <div class="gsrow2">${actBtns.join('')}</div>
-      ${dSec('lstat', '状態と設備', stTxt, statBody)}
-      ${loopBody ? dSec('lloop', '流れの分かれ方と相差角', f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
+      ${dSec('lstat', `状態と設備${info('util')}`, stTxt, statBody)}
+      ${loopBody ? dSec('lloop', `流れの分かれ方と相差角${info('angle')}`, f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
-      ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}・${J.confText(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
+      ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}${J.confTail(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
     bind: ({ $, onAll }) => {
       onAll('[data-circ]', 'click', () => circuitDialog(id));
@@ -1333,7 +1338,7 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const modeTxt = g.acRules ? '電圧の決まり・線の損失の置き換えが効いている。' : 'この系統は見るだけ（遊びの決まりは変わらない）。';
   if (av.collapse) {
     const overLine = av.why === 'high' ? overNetLine(g, av.over || av.ac?.over) : '';
-    return dSec('lacv', '電圧と無効電力', '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p>${overLine}<p class="small">P-V 曲線：いまこの網は電圧が保てないので、曲線は出せない</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
+    return dSec('lacv', `電圧と無効電力${info('volt')}`, '保てない', `<p class="small gneg">この網は${acCollapseText(av.why, !!g.acRules)}</p>${overLine}<p class="small">P-V 曲線：いまこの網は電圧が保てないので、曲線は出せない</p><p class="small">${modeTxt}</p>${unitButtons(units)}`);
   }
   const x = av.f;
   if (!x) return '';
@@ -1373,7 +1378,7 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
     <p class="small">充電容量：${varTxt(x.charge)}（線の対地静電容量が出す無効電力。長い線・ケーブルほど大きい）</p>
     ${more}
     ${unitButtons(units)}`;
-  return dSec('lacv', '電圧と無効電力', `${Math.min(av.va, av.vb).toFixed(3)} pu`, body);
+  return dSec('lacv', `電圧と無効電力${info('volt')}`, `${Math.min(av.va, av.vb).toFixed(3)} pu`, body);
 }
 
 // ---- 1.14.0 直流送電の詳細（下シート）：送る量と向き・つまみ・損失の内訳・畳める見出し ----
@@ -1446,7 +1451,7 @@ export function hvdcPanel(g, lc, id) {
       ${canOpt ? '<div class="gsrow2"><button class="btn" data-haddopt>対策を足す<small>後から（費用は割増）</small></button></div>' : ''}
       ${knob}
       ${dSec('facil', '設備と損失', `${kw(h.kw)}`, facilBody)}
-      ${Gm.isHokuhon(h.a, h.b) ? dSec('hist', '史実と出典', '確かめた', '<p class="small gfact">史実の線路は約 167 km（うちケーブル約 43 km）。1979年12月に直流 15万 kW で運転開始（出典 S11・S28・S43） <button class="link" data-sources>出典の一覧</button></p>') : ''}
+      ${Gm.isHokuhon(h.a, h.b) ? dSec('hist', '史実と出典', '', '<p class="small gfact">史実の線路は約 167 km（うちケーブル約 43 km）。1979年12月に直流 15万 kW で運転開始（出典 S11・S28・S43） <button class="link" data-sources>出典の一覧</button></p>') : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>直流送電を撤去</button>')}`,
     bind: ({ $, onAll }) => {
       onAll('[data-sources]', 'click', sourcesSheet);

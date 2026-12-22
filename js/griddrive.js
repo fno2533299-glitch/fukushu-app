@@ -47,7 +47,7 @@ export const DRIVE_TRIGGERS = { app: '新しい工場の接続', tech: 'ベク�
 export const DRIVE_ASK_P = 0.3; // 工場の申し込み（ポンプの相談が来なかったとき）・入れ替えのときに相談が届く割合
 export const DRIVE_UNITS = ['machinery-2-U03', 'machinery-2-U05', 'machinery-2-U07', 'machinery-2-U08', 'denken3-kikai-U06', 'denken2-kikai-U06'];
 export const DRIVE_MOTOR = { p: 2, M: 0.2, L2: 0.25, r2: 0.5, r2hot: 0.65, phi2: 0.4, idelta: 10 }; // 電気機器学2 Q42 と同じ電動機
-export const DRIVE_WHY = '史実：1979 年に東芝が製紙プラント（500 kW）、安川電機が製鉄プラントにすべり周波数形ベクトル制御を適用して初めて動いた（電気学会「でんきの礎」第 9 回）。サイリスタレオナードの力率は 6 相で 80% 前後（日立評論 1966）。条件・費用・トルクの遅れはゲームの値';
+export const DRIVE_WHY = '史実：1979 年に東芝が製紙プラント（500 kW）、安川電機が製鉄プラントにすべり周波数形ベクトル制御を適用して初めて動いた（電気学会「でんきの礎」第 9 回）。サイリスタレオナードの力率は 6 相で 80% 前後（日立評論 1966）';
 export const DRIVE_NO_SENSORLESS = '間接形は回転の速さ ω_m に ω_st* を足して位相を作るので、速さの検出が要る。速さのセンサなしのベクトル制御は 1980 年代から';
 
 export const driveOpen = (G) => (G?.era || 1) >= DRIVE_ERA;

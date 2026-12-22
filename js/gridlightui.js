@@ -2,6 +2,7 @@
 // 上の帯：売り場の断面（天井・壁・台）に器具を並べ、直接形は下へ、半間接形は天井で反射してから台へ届く光の線。台の上に照度
 // その下：掃除の回数で照度が日数で下がって掃除で戻るのこぎり形（平均が保守率 M）
 import * as Gm from './grid.js';
+import { info } from './help.js';
 import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, isActiveSheet, lightModelsTableHtml, syncConsultBadge } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -30,7 +31,7 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>相談：${esc(townName)}の商店街から（売り場の照明）</b><small>光束法で灯数を決める（値はゲームの値）</small></div>
+      <div class="gm-title"><b>相談：${esc(townName)}の商店街から（売り場の照明）${info('values')}</b><small>光束法で灯数を決める</small></div>
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-lc="mini" viewBox="0 0 110 110" role="img" aria-label="光源"></svg>
@@ -46,7 +47,7 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
         <ul class="gc-req">
           <li>売り場：間口 X = ${R.X} m・奥行 Y = ${R.Y} m（A = ${Gm.LIGHT_A} m²）、作業面（台）から器具まで H = ${R.H} m</li>
           <li>室指数 K = XY ÷ {H(X+Y)} = ${Gm.LIGHT_A} ÷ (${R.H} × ${R.X + R.Y}) = <b>${num(Gm.LIGHT_K, 1)}</b></li>
-          <li>平均照度 ${R.E} lx 以上（ゲームの値）・品物の色が自然に見える・まぶしくない</li>
+          <li>平均照度 ${R.E} lx 以上・品物の色が自然に見える・まぶしくない</li>
           <li>電力（電気代）はできるだけ少なく。器具と工事の費用は商店街が払う</li>
         </ul>
         <p class="gm-note gc-reward" data-lc="reward"></p>
@@ -93,7 +94,7 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       ROWS.map((c) => `<div class="gc-row"><span class="gc-lbl">${c.label}</span><div class="gc-segbox"><div class="gm-seg gc-seg" data-lckey="${c.key}">${c.opts.map(([v, t]) => `<button type="button" data-lcv="${v}" class="${D[c.key] === v ? 'on' : ''}">${esc(t)}</button>`).join('')}</div></div></div>`).join('') +
       `<p class="gc-hint"><b>${esc(row.label)}：</b>${esc(row.hint(D))}</p>
       <p class="gc-kv">照明率 U <b>${E.U.toFixed(2)}</b>（K = ${num(Gm.LIGHT_K, 1)}・${esc(Gm.LIGHT_FIX[D.fix].name)}・内装 ${esc(Gm.LIGHT_ROOMC[D.room].short)}）・保守率 M <b>${E.M.toFixed(2)}</b>・光束 F <b>${num(E.F)} lm</b>／灯</p>
-      <p class="gc-kv">設備費（商店街の負担・ゲームの値） <b>${fmtYen(E.cost)}</b></p>`;
+      <p class="gc-kv">設備費（商店街の負担） <b>${fmtYen(E.cost)}</b></p>`;
     $('design').querySelectorAll('[data-lckey]').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>
         b.addEventListener('click', () => {
@@ -247,7 +248,7 @@ export function openLightConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       <text x="${x1}" y="${yv(E.Eg) - 3}" text-anchor="end" class="mut">平均 ${num(E.Eg)} lx（新品の ${E.M.toFixed(2)} 倍）</text>
       <circle cx="${xd(day).toFixed(1)}" cy="${yv(now).toFixed(1)}" r="3.5" fill="#2f9e6a"/>`;
     $('saw').innerHTML = s;
-    $('sawNote').textContent = `掃除 ${Gm.LIGHT_CLEAN[D.clean].name}：掃除のすぐあとは ${num(E0)} lx、次の掃除の前は ${num(E0 * (2 * E.M - 1))} lx まで下がる。平均が保守率 M = ${E.M.toFixed(2)} 倍になるよう灯数を多めにする（下がり方はゲームの絵）`;
+    $('sawNote').textContent = `掃除 ${Gm.LIGHT_CLEAN[D.clean].name}：掃除のすぐあとは ${num(E0)} lx、次の掃除の前は ${num(E0 * (2 * E.M - 1))} lx まで下がる。平均が保守率 M = ${E.M.toFixed(2)} 倍になるよう灯数を多めにする`;
     $('vals').innerHTML = `<p><span>灯数</span><b>${E.N} 灯</b></p><p><span>電力</span><b>${E.kW.toFixed(1)} kW</b></p><p><span>台の照度</span><b>${num(now)} lx</b></p>`;
   }
 

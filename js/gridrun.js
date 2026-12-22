@@ -10,6 +10,7 @@ import { goUnit, haulShort, openSel, plantState, plantWhy, unitButtons } from '.
 import { removeDialog } from './griddetail.js';
 import { kwh, tariffLineHtml } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
+import { info } from './help.js';
 
 let fuelKind = 'coal';
 
@@ -309,12 +310,12 @@ export function runPanel(g, lc) {
     html: `<div class="grun">
       ${oilShockOn ? `<div class="gev"><p class="gevrow">${pic('oilShock', 'mini')}<span><b>石油危機が起きている</b><small>${Gm.OILSHOCK_HINT}。</small></span></p>${unitButtons(Gm.OILSHOCK_UNITS)}</div>` : ''}
       <div class="gschips">${chips.join('')}</div>
-      ${sec('run-plants', '発電所と給電の順', plantsSum, plantsBody, concernNames.length ? 'ng' : '')}
-      ${sec('run-reserve', '予備力の目標', resvSum, resvBody, resv.short > 0.5 || !resv.n1Ok ? 'ng' : '')}
+      ${sec('run-plants', `発電所と給電の順${info('order')}`, plantsSum, plantsBody, concernNames.length ? 'ng' : '')}
+      ${sec('run-reserve', `予備力の目標${info('reserve')}`, resvSum, resvBody, resv.short > 0.5 || !resv.n1Ok ? 'ng' : '')}
       ${sec('run-maint', '点検の方針', g.maint === 'defer' ? '延ばす' : 'ふつう', maintBody)}
       ${sec('run-fuel', `燃料の買い方（${fuelNames}）`, g.fuelPlan === 'spot' ? 'スポット' : '長期契約', fuelBody)}
       ${sec('run-ctrl', '給電指令所', ctrlSum, ctrlBody)}
-      ${sec('run-restrict', '使用制限', restSum, restBody, restCls)}
+      ${sec('run-restrict', `使用制限${info('restrict')}`, restSum, restBody, restCls)}
     </div>`,
     bind: (ctx) => {
       const { $, onAll, g: gg } = ctx;

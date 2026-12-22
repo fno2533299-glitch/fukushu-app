@@ -875,18 +875,18 @@ export function renderBuildCardInto(sb) {
         const choices = Gm.turbineChoices(U.B.type);
         const fits = choices.filter((tk) => Gm.turbOff(tk, sp.H) === 0);
         const fitLine = fits.length
-          ? `この地点の有効落差 ${sp.H} m（${sp.hTag}）。合う水車：${fits.map((tk) => Gm.TURBINES[tk].short).join('・')}`
-          : `この地点の有効落差 ${sp.H} m（${sp.hTag}）。合う水車なし（いちばん近いのは ${Gm.TURBINES[sp.recTurb]?.short || ''}）`;
+          ? `この地点の有効落差 ${sp.H} m${sp.hTag ? `（${sp.hTag}）` : ''}。合う水車：${fits.map((tk) => Gm.TURBINES[tk].short).join('・')}`
+          : `この地点の有効落差 ${sp.H} m${sp.hTag ? `（${sp.hTag}）` : ''}。合う水車なし（いちばん近いのは ${Gm.TURBINES[sp.recTurb]?.short || ''}）`;
         const btns = choices.map((tk) => {
           const T = Gm.TURBINES[tk];
           const st = Gm.turbOpenState(g, lc, tk);
           const on = tk === U.B.turb && st.ok;
-          const rng = `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（ゲームの値）' : ''}`;
+          const rng = `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（目安）' : ''}`;
           return `<button type="button" class="gturbbtn${on ? ' on' : ''}" data-bturb="${tk}"${st.ok ? '' : ' disabled'}>${turbIconSvg(tk)}<b>${T.short}</b><small>${rng}</small>${st.ok ? '' : `<small class="gt-why">${A.esc(st.why)}</small>`}</button>`;
         }).join('');
         picker = `<p class="small">${A.esc(fitLine)}</p><div class="gturbgrid">${btns}</div>`;
       }
-      const rpmLine = `${sp.hLabel} ${sp.H} m（${sp.hTag}）・1 台 ${kw(sp.pUnit)}（${sp.units}台） → 回転数 <b>${Math.round(sp.rpm)} rpm</b>（${sp.poles} 極）・比速度 <b>${sp.ns.toFixed(1)}</b>（この水車の上限 ${sp.nsLim.toFixed(1)}）${sp.histRpmText ? `・史実では ${A.esc(sp.histRpmText)} rpm` : ''}`;
+      const rpmLine = `${sp.hLabel} ${sp.H} m${sp.hTag ? `（${sp.hTag}）` : ''}・1 台 ${kw(sp.pUnit)}（${sp.units}台） → 回転数 <b>${Math.round(sp.rpm)} rpm</b>（${sp.poles} 極）・比速度 <b>${sp.ns.toFixed(1)}</b>（この水車の上限 ${sp.nsLim.toFixed(1)}）${sp.histRpmText ? `・史実では ${A.esc(sp.histRpmText)} rpm` : ''}`;
       const basisLine = sp.histTurb ? `史実では ${Gm.TURBINES[sp.histTurb]?.name || sp.histTurb}` : '落差からの目安（史実の記録なし）';
       const nextNote = U.B.type !== 'pumped' ? '<p class="small">落差に合わない水車は効率が下がる。高すぎる落差ではキャビテーションで故障しやすい</p>' : '';
       turbCtrl = `<div class="gturbpick">${picker}<p class="small">${rpmLine}</p>${sp.warn ? `<p class="small warn">${A.esc(sp.warn)}</p>` : ''}<p class="small">${A.esc(basisLine)}</p>${nextNote}</div>`;
@@ -1149,7 +1149,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
     mark(r.line.id, 'work');
     // 1.6.0：史実と同じ2地点を結んだら、史実の1行を出す（答え合わせ）
     const fact = Gm.isJapan(G()) && J.lineFact(r.line.a, r.line.b);
-    if (fact) band(`史実：${fact.text}（${J.confText(fact.conf)}）`);
+    if (fact) band(J.factText(fact));
     if (fact && !DEV.tut && !DEV.demo) Mn.recordFact(G(), fact); // 1.6.4 再現した史実の年表に残す（チュートリアル・デモでは残さない）
   }
   else if (kind === 'sub') act('buildSub', r.sub), mark(r.sub.town, 'work');

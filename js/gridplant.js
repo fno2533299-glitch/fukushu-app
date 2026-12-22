@@ -4,6 +4,7 @@
 // 効率の鎖・燃料の量は griddata.js の PLANT_VIEW・plantChain・plantFuelTph、蒸気の値は gridplantts.js（生成物。手で直さない）
 import * as Gm from './grid.js';
 import { PLANT_TS, SAT_LIQ, SAT_VAP } from './gridplantts.js';
+import { info } from './help.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -385,14 +386,14 @@ const perfLine = (vs) => `いまは${vs.p.proto ? '試作なので下限のま�
 export function chainTabHtml(vs) {
   const c = vs.chain;
   if (!c) {
-    return `<p class="gp-note">直流の石炭火力は、蒸気機関で直流発電機を回す。石炭の熱のうち電気になるのは 1 割ほど（送電端の上限 ${pct(vs.hi, 0)}・ゲームの値）。この版では内訳を出さない。</p><p class="gp-big">${perfLine(vs)}</p>`;
+    return `<p class="gp-note">直流の石炭火力は、蒸気機関で直流発電機を回す。石炭の熱のうち電気になるのは 1 割ほど（送電端の上限 ${pct(vs.hi, 0)}）。</p><p class="gp-big">${perfLine(vs)}</p>`;
   }
   const row = (nm, v) => `<div class="gp-crow"><span>${nm}</span><span class="gp-cbar"><i style="width:${(v * 100).toFixed(1)}%"></i></span><b>${pct(v)}</b></div>`;
   return `<p class="gp-note">送電端の熱効率 ＝ ボイラ × 熱サイクル × 発電機 ×（1 − 所内率）</p>
     ${row('ボイラ', c.boiler)}${row('熱サイクル', c.cyc)}${row('発電機', c.gen)}${row('1 − 所内率', 1 - c.aux)}
     <p class="gp-big">${pct(c.boiler)} × ${pct(c.cyc)} × ${pct(c.gen)} × ${pct(1 - c.aux, 1)} ＝ <b>${pct(c.top)}</b>（この方式の上限）</p>
     <p class="gp-note">${perfLine(vs)}</p>
-    <p class="gp-note">熱サイクルは T-s 線図の方式（${esc(vs.ts.name)}・タービン 85%）。ボイラ効率は建てたときの上限から逆算したゲームの値。${vs.fuel !== vs.D.fuel ? `燃料を${Gm.FUELS[vs.fuel].name}に替えたので、ボイラ・所内率は${vs.fuel === 'coal' ? '重油のときよりボイラ −2 ポイント・所内率 +2 ポイント' : '石炭のときよりボイラ +2 ポイント・所内率 −2 ポイント'}（石炭は補機の動力が多い）。` : ''}${vs.h2 ? '発電機は水素冷却（97.5% → 99%）。' : ''}</p>`;
+    <p class="gp-note">熱サイクルは T-s 線図の方式（${esc(vs.ts.name)}・タービン 85%）。ボイラ効率は建てたときの上限から逆算した値。${vs.fuel !== vs.D.fuel ? `燃料を${Gm.FUELS[vs.fuel].name}に替えたので、ボイラ・所内率は${vs.fuel === 'coal' ? '重油のときよりボイラ −2 ポイント・所内率 +2 ポイント' : '石炭のときよりボイラ +2 ポイント・所内率 −2 ポイント'}（石炭は補機の動力が多い）。` : ''}${vs.h2 ? '発電機は水素冷却（97.5% → 99%）。' : ''}</p>`;
 }
 export function fuelTabHtml(vs) {
   const fName = Gm.FUELS[vs.fuel]?.name || '石炭';
@@ -407,7 +408,7 @@ export function fuelTabHtml(vs) {
   const shipN = day / ship.t;
   return `<p class="gp-big">1 時間に燃やす${fName}の量 <i>B</i> ＝ 3600<i>P</i> ÷（<i>η</i> × <i>H</i>）</p>
     <p class="gp-big">＝ 3600 × ${num(P)} kW ÷（${pct(etaG)} × ${num(H)} kJ/kg）＝ <b>${B.toFixed(1)} t/h</b>${use ? '' : '（止まっているので定格なら）'}</p>
-    <p class="gp-note"><i>η</i> は発電端の熱効率（送電端 ${pct(vs.eff)} ÷（1 − 所内率 ${pct(aux, 1)}））${vs.ts ? '' : '（直流は所内率を出さない）'}、<i>H</i> は${fName}の発熱量（ゲームの値）。1 日で約 ${num(day)} t、${ship.name}（${num(ship.t)} t）なら ${shipN >= 0.1 ? shipN.toFixed(1) : shipN.toFixed(2)} 隻分。燃料費 ${vs.cost.toFixed(2)} 円/kWh（燃料の値段 ÷ 送電端の効率）。</p>`;
+    <p class="gp-note"><i>η</i> は発電端の熱効率（送電端 ${pct(vs.eff)} ÷（1 − 所内率 ${pct(aux, 1)}））${vs.ts ? '' : '（直流は所内率を出さない）'}、<i>H</i> は${fName}の発熱量。1 日で約 ${num(day)} t、${ship.name}（${num(ship.t)} t）なら ${shipN >= 0.1 ? shipN.toFixed(1) : shipN.toFixed(2)} 隻分。燃料費 ${vs.cost.toFixed(2)} 円/kWh（燃料の値段 ÷ 送電端の効率）。</p>`;
 }
 
 // ============================ 部品の説明 ============================
@@ -455,7 +456,7 @@ export function partInfo(vs, k) {
     // 直流の石炭火力
     kikan: { t: '汽缶室', d: 'ボイラ（汽缶）を置いた部屋。石炭を手でくべて火をたき、水を沸かして蒸気をつくる。', u: [UN.g5], go: true },
     engineB: { t: '機関室', d: '蒸気機関と直流発電機を置いた部屋。はずみ車からベルトで発電機を回す。', u: [UN.dc1], go: true },
-    dcboiler: { t: 'ボイラ（炉筒煙管ボイラ）', d: '横向きの筒の中を炎と煙の管が通り、まわりの水を沸かす。低い圧力の蒸気しか作れない（ゲームの絵）。', u: [UN.g5] },
+    dcboiler: { t: 'ボイラ（炉筒煙管ボイラ）', d: '横向きの筒の中を炎と煙の管が通り、まわりの水を沸かす。低い圧力の蒸気しか作れない。', u: [UN.g5] },
     engine: { t: '蒸気機関', d: 'ピストンが蒸気に押されて行ったり来たりし、クランクで回転に変える。はずみ車で回転をなめらかにする。使い終わった蒸気は外へ捨てる。', u: [UN.g5] },
     dcgen: { t: '直流発電機', d: 'ベルトで回す直流発電機。整流子とブラシで直流を取り出す。電圧は 200 V ほどなので、遠くへは送れない。', v: [['いまの出力', Gm.fmtKw(vs.out)]], u: [UN.dc1, UN.dcr] },
     dcline: { t: '直流の配電線', d: '直流 200 V の配電線。電圧が低くて損失が大きいので、町の中にしか届かない。', u: [UN.dcr] },
@@ -468,10 +469,10 @@ export function partInfo(vs, k) {
 // ============================ 1.36.0 改造 ============================
 // 見本：試作 v2 の「改造」の欄。選ぶ前は材料だけ（改造したあとの蒸気の値・燃料の性質）。前後の表と取り戻せる日数は工事が終わってから
 export const MOD_TEXT = {
-  regen: { what: 'タービンの途中から蒸気を少し抜き出し（抽気、0.15 MPa）、ボイラに入る給水を温める（給水加熱器）。', hist: '史実の年は未確認（ゲームの値で大正から）', u: [UN.g6] },
-  reheat: { what: '主蒸気を 4 MPa・400℃ → 10 MPa・538℃ に上げ、高圧タービンを出た蒸気を 2.5 MPa で 538℃ まで温め直す（再熱器）。給水加熱器は 2.5・0.4 MPa の 2 段。', hist: '高温高圧・再熱の火力は 1950 年代半ばから（中部電力 三重火力 1955。年は未確認）', u: [UN.g6, UN.g5] },
+  regen: { what: 'タービンの途中から蒸気を少し抜き出し（抽気、0.15 MPa）、ボイラに入る給水を温める（給水加熱器）。', hist: '', u: [UN.g6] },
+  reheat: { what: '主蒸気を 4 MPa・400℃ → 10 MPa・538℃ に上げ、高圧タービンを出た蒸気を 2.5 MPa で 538℃ まで温め直す（再熱器）。給水加熱器は 2.5・0.4 MPa の 2 段。', hist: '高温高圧・再熱の火力は 1950 年代半ばから（中部電力 三重火力 1955。参考）', u: [UN.g6, UN.g5] },
   sc: { what: '主蒸気を水の臨界点（22.1 MPa・374℃）より上の 24.1 MPa に上げる。水と蒸気の区別がなくなるのでドラムがなくなり、貫流ボイラになる。再熱は 4 MPa で 566℃。', hist: '姫路第二 4 号（1968 年 3 月、45 万 kW）が超臨界圧で、初の 2 段再熱', u: [UN.g5, UN.g6] },
-  h2: { what: '発電機の中の空気を水素に替える。水素は空気より軽く、よく熱を運ぶので、回転の風損が減る。純度 90% 以上を保ち、軸のすき間は密封油でふさぐ。', hist: '史実の年は未確認（ゲームの値で戦後復興から）', u: [UN.g7] },
+  h2: { what: '発電機の中の空気を水素に替える。水素は空気より軽く、よく熱を運ぶので、回転の風損が減る。純度 90% 以上を保ち、軸のすき間は密封油でふさぐ。', hist: '', u: [UN.g7] },
   toOil: { what: 'バーナーを重油用に替え、重油タンクを建てる。灰がほとんど出ないので、集じん器と貯炭場は使わなくなる。', hist: '清水火力（中部電力）が 1951 年に石炭ボイラを改造して、国内初の重油専焼に', u: [UN.g6] },
   toCoal: { what: '石炭用のバーナーと微粉炭機に戻し、貯炭場・集じん器・灰の処理を置き直す。補機の動力が増え、石炭は火が安定する量に下限がある。', hist: '石油危機のあと、西条 1・2 号（四国電力）が 1981〜84 年に重油から石炭へ。1979 年に石油火力の新設を原則やめる国際合意', u: [UN.g6] },
 };
@@ -495,7 +496,7 @@ export function modMatHtml(g, vs, key) {
   const C = cAt('coal'), O = cAt('oil');
   const pr = (f) => Gm.fuelPrice(g, vs.t, null, f).toFixed(2);
   return `<p class="gp-note">材料（この発電所のボイラで燃やしたとき）</p><table class="gp-mt"><tr><th></th><th>石炭</th><th>重油</th></tr>
-    <tr><td>発熱量（ゲームの値）</td><td>${num(Gm.FUEL_H.coal)} kJ/kg</td><td>${num(Gm.FUEL_H.oil)} kJ/kg</td></tr>
+    <tr><td>発熱量</td><td>${num(Gm.FUEL_H.coal)} kJ/kg</td><td>${num(Gm.FUEL_H.oil)} kJ/kg</td></tr>
     <tr><td>燃料の値段（いま）</td><td>${pr('coal')} 円/kWh（熱）</td><td>${pr('oil')} 円/kWh（熱）</td></tr>
     <tr><td>運び代</td><td>${Gm.FUELS.coal.haul ? `×${Gm.fuelHaul(g, p.site, 'coal').k.toFixed(2)}` : '—'}</td><td>船で直接（×1.00）</td></tr>
     <tr><td>ボイラ効率</td><td>${pct(C.boiler)}</td><td>${pct(O.boiler)}</td></tr>
@@ -540,7 +541,7 @@ export function modsHtml(g, lc, vs, { payHtml = () => '', unitButtons = () => ''
     const q = s.st === 'can' ? Gm.quotePlantMod(g, lc, p.id, key) : null;
     const lab = MOD_LAB[s.st];
     h += `<details class="gp-mod" data-mod="${key}"${open.has(key) ? ' open' : ''}><summary><h3>${esc(M.name)}<span class="gp-st ${s.st}">${lab}</span></h3><p class="gp-why">${esc(s.why || T.what)}</p></summary>
-      ${s.why ? `<p>${esc(T.what)}</p>` : ''}<p class="gp-note">史実：${esc(T.hist)}</p>
+      ${s.why ? `<p>${esc(T.what)}</p>` : ''}${T.hist ? `<p class="gp-note">史実：${esc(T.hist)}</p>` : ''}
       ${s.st === 'done' ? '' : modMatHtml(g, vs, key)}
       ${unitButtons(unitsOf(...T.u))}
       ${q?.ok ? `<p class="gp-note">建設費の ${Math.round(M.costK * 100)}%${q.proto ? '（試作：3 倍）' : ''}・工事中は止まる</p>${payHtml(q)}` : ''}
@@ -594,7 +595,7 @@ export function openPlantView(opts = {}) {
   ov.setAttribute('aria-modal', 'true');
   ov.setAttribute('aria-label', '発電所を見る');
   ov.innerHTML = `<div class="gm-wrap">
-    <header class="gm-head"><button class="back gm-back" type="button" data-gpclose>‹ 戻る</button><div class="gm-title"><b>発電所を見る</b><small data-gp="sub"></small></div></header>
+    <header class="gm-head"><button class="back gm-back" type="button" data-gpclose>‹ 戻る</button><div class="gm-title"><b>発電所を見る${info('values')}</b><small data-gp="sub"></small></div></header>
     <div class="gm-body gp-body" data-gp="body">
       <div class="gp-chips" data-gp="chips"></div>
       <div class="gp-pick" data-gp="pick"></div>
@@ -644,7 +645,7 @@ export function openPlantView(opts = {}) {
     const D = vs.D, c = vs.chain;
     const fName = Gm.FUELS[vs.fuel]?.name || '石炭';
     const sendKw = c ? vs.out * (1 - c.aux) : vs.out;
-    $('run').innerHTML = `<p><b>発電端と送電端</b>：${c ? `発電機の出力 ${Gm.fmtKw(vs.out)} のうち、所内（ポンプ・送風機${vs.fuel === 'coal' ? '・微粉炭機' : ''}など）で ${pct(c.aux, 1)} を使い、送り出すのは ${Gm.fmtKw(sendKw)}。効率も同じで、送電端 ＝ 発電端 ×（1 − 所内率）。ゲームの需給は今のまま（所内率は見せるだけ）。` : '直流の発電所は内訳を出さない。'}</p>
+    $('run').innerHTML = `<p><b>発電端と送電端</b>：${c ? `発電機の出力 ${Gm.fmtKw(vs.out)} のうち、所内（ポンプ・送風機${vs.fuel === 'coal' ? '・微粉炭機' : ''}など）で ${pct(c.aux, 1)} を使い、送り出すのは ${Gm.fmtKw(sendKw)}。効率も同じで、送電端 ＝ 発電端 ×（1 − 所内率）。需給の計算には、所内率を入れていません。` : '直流の発電所は内訳を出さない。'}</p>
       ${D.start > 0 ? `<p><b>起動</b>：${D.start} 時間${D.ac ? `・起動費 ${yenTxt(vs.startCost)}` : ''}。${esc(Gm.START_WHY)}。</p>` : ''}
       <p><b>最低出力</b>：定格の ${Math.round(vs.min * 100)}%${vs.min !== D.min ? '（石炭で燃やしているので上がった）' : ''}。${esc(Gm.PART_WHY)}。</p>
       <p><b>燃料の値段</b>：${fName}・${vs.fuelPlan} ${vs.unitPrice.toFixed(2)} 円/kWh（熱）${Gm.FUELS[vs.fuel]?.haul ? `・運び代 ×${vs.haul.k.toFixed(2)}${vs.haul.reason ? `（${esc(vs.haul.reason)}）` : ''}` : '・船で直接届く'}。これを送電端の効率 ${pct(vs.eff)} で割ると、燃料費 ${vs.cost.toFixed(2)} 円/kWh。</p>`;

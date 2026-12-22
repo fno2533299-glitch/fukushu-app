@@ -2,6 +2,7 @@
 // 上の帯：チョッパのデューティ D と平均電圧 V＝D×E の波形・電流のリップル（抵抗制御はノッチで抵抗が減る段の図）。値は電圧・電流・速度
 // 下の帯：起動・惰行・ブレーキ（回生）・ラッシュ／昼
 import * as Gm from './grid.js';
+import { info } from './help.js';
 import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, isActiveSheet, syncConsultBadge, trainModelsTableHtml } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -14,7 +15,7 @@ const HINTS = {
     fch: '界磁チョッパ：界磁の電流だけをチョッパで加減し、回生ブレーキが使える。起動の抵抗は残る（力行 ×0.97）。1971 年 京王帝都 3100形〜',
     ach: '電機子チョッパ：電動機の電流そのものをチョッパで刻み、平均電圧 V＝D×E を変える。抵抗で捨てる分がない（力行 ×0.85）。1970 年 阪神 7000形・1971 年 営団 6000系〜',
   },
-  regen: '回生ブレーキ：ブレーキのとき電動機を発電機にして、架線へ電力を返す。返した電力は近くを走る電車が使う。使う電車がいないと返せない（回生失効）。ラッシュは 90%、昼・宵は 50%、ほかは 30% 受け取られる（ゲームの値）',
+  regen: '回生ブレーキ：ブレーキのとき電動機を発電機にして、架線へ電力を返す。返した電力は近くを走る電車が使う。使う電車がいないと返せない（回生失効）。ラッシュは 90%、昼・宵は 50%、ほかは 30% 受け取られる',
   fq: '刻む周波数を上げると電流の波打ちが小さくなる（ΔI＝E÷4fL）が、素子の切り替えの損失が増える（力行 +2%・装置 +150 万円）',
   fl: 'フィルタリアクトル L を大きくすると波打ちが小さくなるが、重く高い（+100 万円）',
 };
@@ -37,7 +38,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>相談：${esc(townName)}の電鉄から（新しい電車の制御装置）</b><small>架線 直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V（郊外電車・地下鉄。ゲームの値）</small></div>
+      <div class="gm-title"><b>相談：${esc(townName)}の電鉄から（新しい電車の制御装置）${info('values')}</b><small>架線 直流 ${Gm.TRAIN_E.toLocaleString('ja-JP')} V（郊外電車・地下鉄）</small></div>
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-tc="mini" viewBox="0 0 110 110" role="img" aria-label="電車の速度"></svg>
@@ -52,7 +53,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
         <p class="small gc-lead">新しい電車（1 編成）の制御装置を選ぶ</p>
         <ul class="gc-req">
           <li>加速度 ${Gm.TRAIN_ACCEL.toFixed(1)} km/h/s 以上・最高速度 ${Gm.TRAIN_VMAX} km/h</li>
-          <li>線路の信号回路を誤らせないよう、電流の波打ち ΔI ${Gm.TRAIN_RIPPLE_MAX} A 以下（ゲームの値）</li>
+          <li>線路の信号回路を誤らせないよう、電流の波打ち ΔI ${Gm.TRAIN_RIPPLE_MAX} A 以下</li>
           <li>電力（電気代）はできるだけ少なく。装置の費用は電鉄会社が払う</li>
         </ul>
         <p class="gm-note gc-reward" data-tc="reward"></p>
@@ -67,7 +68,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
       <h3 class="gc-h">電車の制御装置の型番</h3>
       <div data-tc="models"></div>
       ${unitButtonsHtml ? `<div class="gm-units">${unitButtonsHtml}</div>` : ''}
-      <p class="gm-note">${esc(Gm.TRAIN_WHY)}。電力の倍率・費用・波打ちの上限はゲームの値（三菱電機技報 1973 に「抵抗車に比べ約 47% 節減」の記載があるが条件は未確認。ゲームは控えめに 1 日平均 ×0.71）。</p>
+      <p class="gm-note">${esc(Gm.TRAIN_WHY)}。電力は抵抗制御の 1 日平均 ×0.71 とした（三菱電機技報 1973 には「抵抗車に比べ約 47% 節減」とある）。</p>
     </div>
     <div class="gc-toast" data-tc="toast" hidden role="status"></div>
     <nav class="gm-barbot" aria-label="運転">
@@ -110,7 +111,7 @@ export function openTrainConsultSheet({ grid, askId, unitButtonsHtml = '', onGoU
         .map((c) => `<div class="gc-row"><span class="gc-lbl">${c.label}</span><div class="gc-segbox"><div class="gm-seg gc-seg" data-tckey="${c.key}">${c.opts.map(([v, t]) => `<button type="button" data-tcv="${v}" class="${String(cur(c.key)) === v ? 'on' : ''}">${t}</button>`).join('')}</div></div></div>`)
         .join('') +
       (chop ? '' : '<p class="small gc-lock">回生ブレーキ・周波数・フィルタはチョッパのときだけ選べる</p>') +
-      `<p class="gc-hint"><b>${esc(rows.find((r) => r.key === S.lastKey)?.label || '制御方式')}：</b>${esc(hint)}</p><p class="gc-kv">設備費（電鉄会社の負担・ゲームの値） <b>${fmtYen(S.E.cost)}</b></p>`;
+      `<p class="gc-hint"><b>${esc(rows.find((r) => r.key === S.lastKey)?.label || '制御方式')}：</b>${esc(hint)}</p><p class="gc-kv">設備費（電鉄会社の負担） <b>${fmtYen(S.E.cost)}</b></p>`;
     $('design').querySelectorAll('[data-tckey]').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>
         b.addEventListener('click', () => {

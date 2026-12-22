@@ -416,7 +416,7 @@ export function startEvent(G, lc, key, o = {}) {
   const y = o.y1939 ? '1939' : o.y1951 ? '1951' : '';
   const rHint = key === 'drought' && G.era >= RESTRICT_ERA; // 1.10.0 渇水のとき、使用制限の案内
   note(G, `${E.name}（${E.text}）${y ? `・${y}年の渇水に準じる` : ''}`);
-  const tramNote1939 = o.y1939 && G.loads.some((l) => l.type === 'tram') ? '史実：1940年1月からの電力制限で、名古屋市電は約 25% の節電を迫られ、朝夕に急行運転をした（S27・確かめた）。' : '';
+  const tramNote1939 = o.y1939 && G.loads.some((l) => l.type === 'tram') ? '史実：1940年1月からの電力制限で、名古屋市電は約 25% の節電を迫られ、朝夕に急行運転をした（S27）。' : '';
   addReport(G, {
     title: y ? `${E.name}（${y}年の渇水に準じる）` : E.name,
     what: `${E.text}。${E.days}日間。${o.y1939 ? '史実モード：昭和前期に入ったあとの夏に、1939年の渇水に準じて決まって起きる。' : ''}${tramNote1939}${o.y1951 ? `史実モード：戦後復興に入ったあとの夏に、1951年の渇水に準じて決まって起きる。史実：${Y1951_FACT}（S17）。` : ''}${rHint ? `${RESTRICT_HINT}。` : ''}`,

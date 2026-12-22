@@ -2719,3 +2719,14 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 
 
 
+
+/* 1.49.0 言葉の説明（ⓘ）と使い方 */
+.ginfo { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 2px 0 6px; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font: italic 700 11px/1 Georgia, serif; vertical-align: 1px; cursor: pointer; }
+.ginfo::before { content: ''; position: absolute; inset: -13px; } /* 指で押せる大きさ（44px）にする */
+.helppop { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45); }
+.helpbox { width: 100%; max-width: 420px; max-height: 80vh; overflow-y: auto; padding: 16px; border-radius: 14px; background: var(--card); color: var(--text); }
+.helpbox h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.helpbox p, .helpbox dd { margin: 0 0 10px; font-size: 0.92rem; line-height: 1.65; }
+.helpbox dl { margin: 0; }
+.helpbox dt { font-weight: 700; font-size: 0.92rem; }
+.helpbox .btn { width: 100%; margin-top: 6px; }

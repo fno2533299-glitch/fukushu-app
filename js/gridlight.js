@@ -33,7 +33,7 @@ export const LIGHT_CLEAN = {
 export const LIGHT_STD_DESIGN = { src: 'inc', fix: 'direct', room: 'dark', clean: 'y1' }; // 今の売り場（おまかせ）
 export const LIGHT_TRIGGERS = { app: '新しい電灯の申し込み', life: '照明の入れ替え' };
 export const LIGHT_UNITS = ['denken3-kikai-U07', 'denken2-kikai-U07'];
-export const LIGHT_WHY = '300 lx・光束・照明率・保守率・値段・寿命はゲームの値（照度基準 JIS Z 9110 は 1958 年制定。当時の売り場の値は確かめていない）';
+export const LIGHT_WHY = '照度基準 JIS Z 9110 は 1958 年制定。300 lx はゲーム用に決めた目標';
 export const LIGHT_ASK_P = 0.3; // 電灯の申し込みを受けたとき・入れ替えのときに相談が届く割合
 
 export const lightOpen = (G) => (G?.era || 1) >= LIGHT_ERA;

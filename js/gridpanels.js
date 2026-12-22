@@ -361,7 +361,7 @@ export function listPanel(g, lc) {
         const dAsk = a.type === 'factory' ? Gm.driveAskForTown(gg, a.town) : null; // 1.34.0
         if (dAsk?.at === gg.t && dAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の製紙工場から相談が届いた（抄紙機の駆動）`, { label: '相談を見る', onClick: () => openConsultFromGrid(dAsk.id) });
         if (lAsk?.at === gg.t && lAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の商店街から相談が届いた（売り場の照明）`, { label: '相談を見る', onClick: () => openConsultFromGrid(lAsk.id) });
-        if (tf) band(`史実：${tf.text}（${J.confText(tf.conf)}）`);
+        if (tf) band(J.factText(tf));
         tutEv('app:accept');
       });
       // 保留：申し込みは残す（いつでも受けられる）。印を付けて、下に回すだけ
@@ -439,7 +439,7 @@ function missionCard(id) {
     ${a.year ? `<p class="gmyear">史実 ${a.year}年</p>` : a.physics ? '<p class="gmyear">物理</p>' : ''}
     <p>${A.esc(a.text)}</p>
     ${a.extra ? `<p class="gmextra">${A.esc(a.extra)}</p>` : ''}
-    <p class="small">出典 ${A.esc(a.src)}（${J.confText(a.conf)}）${a.physics ? ' ・ 物理の説明つき' : ''} <button class="link" data-sources>出典の一覧</button></p>
+    <p class="small">出典 ${A.esc(a.src)}${J.confTail(a.conf)}${a.physics ? ' ・ 物理の説明つき' : ''} <button class="link" data-sources>出典の一覧</button></p>
     ${d ? `<p class="small">${A.esc(doneWhen(g, id))}${d.reward ? ` ・ ご褒美 収益 +${yen(d.reward)}` : ''}</p>` : ''}
     ${unitButtons(m.units)}
     <button class="btn primary gwide" data-mclose>閉じる</button></div>`;

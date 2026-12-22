@@ -20,6 +20,7 @@ import { openTownView } from './gridmap.js';
 import { kwh, perfUnitsOf } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
 import { openResultView } from './gridresult.js';
+import { info } from './help.js';
 
 let townTab = 'invest'; // 町への投資・記念の建物セクションの切り替え：invest | decor
 
@@ -159,7 +160,7 @@ function decorFx(id) {
 // 1.6.4 この系統で再現した史実（史実と同じ区間を結んだもの）。まだ再現していないものは出さない（答えを先に見せない）
 function factsHtml(g) {
   const rows = Mn.factTimeline(g);
-  return `<h4>この系統で再現した史実</h4>${rows.length ? `<ul class="gnotes gfacts">${rows.map((r) => `<li><b>${r.year}年</b> ${A.esc(r.text)}<small>（ゲームの ${A.esc(r.game)}${r.conf === true ? '' : `・史実は${J.confText(r.conf)}`}）</small></li>`).join('')}</ul>` : '<p class="small">まだありません。史実と同じ区間を線で結ぶと、ここに残ります。</p>'}`;
+  return `<h4>この系統で再現した史実</h4>${rows.length ? `<ul class="gnotes gfacts">${rows.map((r) => `<li><b>${r.year}年</b> ${A.esc(r.text)}<small>（ゲームの ${A.esc(r.game)}${r.conf === true ? '' : J.confTail(r.conf)}）</small></li>`).join('')}</ul>` : '<p class="small">まだありません。史実と同じ区間を線で結ぶと、ここに残ります。</p>'}`;
 }
 
 // 直近 30 日の日ごとの利益を取り出す（ご褒美が入った日を区別する）
@@ -309,7 +310,7 @@ export function managePanel(g, lc) {
           const doing = Gm.isTechDoing(g, t.id);
           const q = done ? null : Gm.quoteTech(g, lc, t.id);
           const cost = q?.cost != null ? q.cost : Gm.techCost(g, lc, t);
-          const yrTag = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `${t.yearText}（未確認）` : '年未確認';
+          const yrTag = t.conf && t.year ? `史実 ${t.year}年` : t.yearText ? `${t.yearText}・参考` : ''; // 年のないものは何も出さない
           const stTag = done
             ? '<span class="mtag ok">研究済み</span>'
             : doing
@@ -322,7 +323,7 @@ export function managePanel(g, lc) {
           const lt = g.rd?.lastTech?.[t.id];
           const units = t.gates.flatMap((k) => T.gate[k] || Gm.GATES[k] || []);
           return `<div class="rdrow${done ? ' is-done' : ''}" data-techrow="${t.id}">
-            <p class="spread"><b>${A.esc(t.name)}</b><span class="mtags">${t.opt ? '<span class="mtag mut">任意</span>' : ''}<span class="mtag mut">${yrTag}</span>${stTag}</span></p>
+            <p class="spread"><b>${A.esc(t.name)}</b><span class="mtags">${t.opt ? '<span class="mtag mut">任意</span>' : ''}${yrTag ? `<span class="mtag mut">${yrTag}</span>` : ''}${stTag}</span></p>
             <p class="small muted">開く：${A.esc(t.opensText)}${reqSet.has(t.id) ? ' ・ 次の時代への条件' : t.opt ? ' ・ 任意（次の時代への条件には入らない）' : ''}</p>
             ${!done ? `<p class="small">${yen(cost)} ・ ${t.days}日${t.master ? ' ・ 定着が要る' : ''}</p>` : ''}
             ${lt ? `<div class="res ok"><p class="small"><b>完了</b>：${A.esc(lt.opensText || t.opensText)}が${Gm.techVerb(t)}ようになった</p></div>` : ''}
@@ -456,7 +457,7 @@ export function managePanel(g, lc) {
       ${DEV.on ? '' : `<button class="btn small" data-album>絵のアルバム（${albCount}／${Rc.ALBUM.length}）</button>`}
       <button class="btn small" data-sources>出典の一覧</button>
     </div>
-    ${expl('mng-exp-rec', '日本列島で史実と同じ区間を線で結ぶと「再現した史実」に残ります。史実の年は確認できた出典だけを載せ、確かめられていないものは「年未確認」と出します。')}
+    ${expl('mng-exp-rec', '日本列島で史実と同じ区間を線で結ぶと「再現した史実」に残ります。「参考」と付いた年は、出典で確かめきれていないものです。')}
     ${unitsToggle('mng-q-rec', ['power-system-U01', 'generation-U01', 'transmission-1-U01'])}`;
 
   // ---- 7. モード・やり直し ----
@@ -480,11 +481,11 @@ export function managePanel(g, lc) {
   const html = `
     ${g.rebuild ? '<button class="btn primary gwide gwarn" data-rebuild2>経営再建：手放すか、借入れを選ぶ</button>' : ''}
     ${chips}
-    ${sec('mng-money', 'お金', moneySum, moneyBody, g.yen < 0 ? 'ng' : '')}
-    ${sec('mng-rd', '研究開発', `研究中 ${usedSlots}／${totalSlots}`, rdBody)}
+    ${sec('mng-money', `お金${info('values')}`, moneySum, moneyBody, g.yen < 0 ? 'ng' : '')}
+    ${sec('mng-rd', `研究開発${info('research')}`, `研究中 ${usedSlots}／${totalSlots}`, rdBody)}
     ${sec('mng-town', '町への投資・記念の建物', `投資 ${invSum}町・建物 ${decSum}`, townBody)}
     ${sec('mng-mach', '電気機器（型番）', `型番 ${modelsCount}／${Gm.MACH_MAX_MODELS}`, machBody)}
-    ${sec('mng-era', '時代と学習', `${eraName(g.era)}・Lv ${lc.level}`, eraBody)}
+    ${sec('mng-era', `時代と学習${info('era')}`, `${eraName(g.era)}・Lv ${lc.level}`, eraBody)}
     ${sec('mng-rec', '記録', recSum, recBody)}
     ${sec('mng-mode', 'モード・やり直し', Gm.MODES[Gm.modeOf(g)].name, modeBody)}
     ${sec('mng-etc', 'そのほか', '表示・チュートリアル・版', etcBody)}`;
@@ -612,7 +613,7 @@ function freeStartDialog() {
 
 // 1.6.0：始める町を選ぶボタン（史実の1行と「確かめた／未確認」。未確認の町は「年は未確認」とだけ出す）
 function startButtons(attr) {
-  return J.START_TOWNS.map((s) => `<button class="btn gwide gstartbtn" ${attr}="${s.id}"><b>${A.esc(s.label)}</b><small>${s.conf ? `${A.esc(s.fact)}（${A.esc(s.src)}・確かめた）` : '年は未確認（史実の調べが出典で確かめられていない）'}</small></button>`).join('');
+  return J.START_TOWNS.map((s) => `<button class="btn gwide gstartbtn" ${attr}="${s.id}"><b>${A.esc(s.label)}</b><small>${s.conf ? `${A.esc(s.fact)}（${A.esc(s.src)}）` : '開業の年は載せていません（出典で確かめきれていないため）'}</small></button>`).join('');
 }
 
 // 別の地方から始める（1.6.0）：日本列島の始める町を選ぶ。時代・技術・研究所・指令所は明治前期からリセット、学習・コインは残る

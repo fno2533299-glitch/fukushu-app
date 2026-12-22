@@ -169,7 +169,7 @@ export function linkPanel(g, lc, id) {
     html: `<div class="gchips-d">${dChip('長さ', `${k.km.toFixed(1)} km`)}${dChip('無人中継所', `${k.relays}か所`)}${dChip('状態', linkState(g, k))}</div>
       <p class="small">2 点を電波で直接結ぶ保安通信の回線。<b>送電線の事故・脱調・全域停電では止まらない</b>。止まるのはフェージングのときだけ（1 年に ${perYear.toFixed(1)} 回ほど${k.divers ? '・スペースダイバーシティで半分' : ''}・台風の間 ${Gm.FADE.typhoonK} 倍。止まると ${Gm.FADE.hours} 時間）。無人中継所は ${Gm.MICRO.relayKm} km ごと（費用に含め、地図には描かない）。</p>
       <p class="small">指令所：${linkedNow ? 'つながっている' : g.ctrl ? 'つながっていない（両端のどちらかが指令所から届くと、回線として使える）' : 'まだない'}</p>
-      ${hist ? '<p class="small gfact">史実：1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。羽山・霊山・五万堂山の無人中継所は国内初）（出典 S45・確かめた）</p>' : ''}
+      ${hist ? '<p class="small gfact">史実：1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。羽山・霊山・五万堂山の無人中継所は国内初）（出典 S45）</p>' : ''}
       ${unitButtons(Gm.INCIDENTS.fading.units)}
       ${sec('撤去', '', '<button class="btn small" data-rmlink>この回線を撤去</button>')}`,
     bind: ({ onAll }) => {

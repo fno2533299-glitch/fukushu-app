@@ -2,6 +2,7 @@
 // 上の帯：ロールの絵と値 3 つ（速さ・トルク・磁束）。動く図：三相 → α-β → γ-δ の座標変換（i_γ1・i_δ1 が直流の棒になる）と、紙を通したときの速さ
 // 下の帯：ふだん・紙を通す・温まる（温まるは間接形のときだけ）。動きを減らす設定では止まった絵だけ
 import * as Gm from './grid.js';
+import { info } from './help.js';
 import { attachOverlay, bindConsultBadge, closeMotorSheet, consultChecksHtml, driveModelsTableHtml, isActiveSheet, syncConsultBadge } from './gridmach.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,7 +37,7 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
   ov.innerHTML = `<div class="gm-wrap">
     <header class="gm-head">
       <button class="back gm-back" type="button" data-gmclose>‹ 戻る</button>
-      <div class="gm-title"><b>相談：${esc(townName)}の製紙工場から（抄紙機の区画の駆動）</b><small>条件・費用はゲームの値</small></div>
+      <div class="gm-title"><b>相談：${esc(townName)}の製紙工場から（抄紙機の区画の駆動）${info('values')}</b><small>直流か交流か、方式を選ぶ</small></div>
     </header>
     <div class="gm-top">
       <svg class="gm-mini" data-dc="mini" viewBox="0 0 110 96" role="img" aria-label="紙を送るロール"></svg>
@@ -116,7 +117,7 @@ export function openDriveConsultSheet({ grid, askId, vecOpen = false, unitButton
         .map((c) => `<div class="gc-row"><span class="gc-lbl">${c.label}</span><div class="gc-segbox"><div class="gm-seg gc-seg" data-dckey="${c.key}">${c.opts.map(([v, t, off]) => `<button type="button" data-dcv="${v}" class="${String(cur(c.key)) === v ? 'on' : ''}"${off ? ' disabled aria-disabled="true"' : ''}>${esc(t)}</button>`).join('')}</div></div></div>`)
         .join('') +
       locks.map((t) => `<p class="small gc-lock">${esc(t)}</p>`).join('') +
-      `<p class="gc-hint"><b>${esc(rows.find((r) => r.key === S.lastKey)?.label || '方式')}：</b>${esc(hint)}</p>${wst}<p class="gc-kv">設備費（工場の負担・ゲームの値） <b>${fmtYen(S.E.cost)}</b>・保守 <b>${fmtYen(S.E.upkeep)}/年</b></p>`;
+      `<p class="gc-hint"><b>${esc(rows.find((r) => r.key === S.lastKey)?.label || '方式')}：</b>${esc(hint)}</p>${wst}<p class="gc-kv">設備費（工場の負担） <b>${fmtYen(S.E.cost)}</b>・保守 <b>${fmtYen(S.E.upkeep)}/年</b></p>`;
     $('design').querySelectorAll('[data-dckey]').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>
         b.addEventListener('click', () => {

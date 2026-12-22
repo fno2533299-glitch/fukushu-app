@@ -23,7 +23,7 @@ export const TRAIN_STD_DESIGN = { ctrl: 'res', regen: false, fq: 'lo', fl: 's' }
 export const TRAIN_TRIGGERS = { app: '新しい電鉄の接続', convCap: '変換所の容量が足りない', life: '電車の入れ替え' };
 export const TRAIN_CONVCAP_H = 7; // 1 日のうち変換所の容量不足がこの時間（ラッシュの間ずっと）続いたら相談（1 回だけ）
 export const TRAIN_UNITS = ['machinery-2-U01', 'machinery-2-U02', 'machinery-2-U03', 'denken3-kikai-U05', 'denken2-kikai-U05', 'denken3-kikai-U06', 'denken2-kikai-U06'];
-export const TRAIN_WHY = '史実：電機子チョッパは 1966 年に営団で現車試験、1970 年に阪神 7000形が力行だけで営業、1971 年に営団 6000系が回生ブレーキつきで走った。界磁チョッパは 1971 年に京王帝都 3100形へ納められた（確かめた）';
+export const TRAIN_WHY = '史実：電機子チョッパは 1966 年に営団で現車試験、1970 年に阪神 7000形が力行だけで営業、1971 年に営団 6000系が回生ブレーキつきで走った。界磁チョッパは 1971 年に京王帝都 3100形へ納められた';
 export const INV_HARMONIC = 'インバータは電流がひずみ、系統に高調波が出る（交流リアクトルやフィルタで抑える）';
 
 export const trainOpen = (G) => (G?.era || 1) >= TRAIN_ERA;

@@ -2,6 +2,7 @@
 // 見本：試作/水力の発電所を見る_試作_v2.html。入口（gridplant.js）から動的 import('./gridhydro.js') で開く。計算は変えない（見せるだけ）
 import * as Gm from './grid.js';
 import { turbBandSvg, turbCutawayHtml, turbIconSvg } from './gridturbart.js';
+import { info } from './help.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -317,14 +318,14 @@ export function hydroEqTabHtml(vs) {
       <p class="gp-big">くみ上げる水量 <i>Q</i> ＝ ${num(pumpKw)} × ${pm.etaP.toFixed(2)} × ${pm.etaM.toFixed(2)} ÷（9.8 × ${fmtH(pm.hPump)}）＝ <b>${fmtQ(Q)} m³/s</b></p>
       <p class="gp-note">全揚程 <i>H</i><sub>p</sub> ＝ 総落差 ${fmtH(spec.hGross)} m ＋ 損失 ${fmtH(spec.hLoss)} m ＝ <b>${fmtH(pm.hPump)} m</b>（くみ上げ時は損失を足す）。</p>
       ${row('ポンプ', pm.etaP, 'pmp')}${row('電動機', pm.etaM, 'pmp')}${row('水車（戻り）', pm.etaT)}${row('発電機（戻り）', pm.etaG)}
-      <p class="gp-note">往復効率 ＝ ポンプ × 電動機 × 水車 × 発電機 × 落差の比（${pct(pm.headRatio)}）＝ <b>${pct(pm.roundTrip)}</b>（ゲームの往復効率）。</p>`;
+      <p class="gp-note">往復効率 ＝ ポンプ × 電動機 × 水車 × 発電機 × 落差の比（${pct(pm.headRatio)}）＝ <b>${pct(pm.roundTrip)}</b>。</p>`;
   }
   const use = running;
   const P = use ? out : vs.p.kw;
   const Q = spec.qOf(P);
   return `<p class="gp-big">出力 <i>P</i> ＝ 9.8 <i>Q</i> <i>H</i> <i>η</i>（kW）</p>
     <p class="gp-big">水量 <i>Q</i> ＝ ${num(P)} ÷（9.8 × ${fmtH(spec.H)} × ${spec.eta.toFixed(3)}）＝ <b>${fmtQ(Q)} m³/s</b>${use ? '' : '（止まっているので定格なら）'}</p>
-    <p class="gp-note">${esc(spec.hLabel)} <i>H</i> ＝ 総落差 ${fmtH(spec.hGross)} m − 損失落差 ${fmtH(spec.hLoss)} m ＝ <b>${fmtH(spec.H)} m</b>（${esc(spec.hTag)}・損失 5% はゲームの値）。</p>
+    <p class="gp-note">${esc(spec.hLabel)} <i>H</i> ＝ 総落差 ${fmtH(spec.hGross)} m − 損失落差 ${fmtH(spec.hLoss)} m ＝ <b>${fmtH(spec.H)} m</b>（${spec.hTag ? `${esc(spec.hTag)}・` : ''}損失 5% とする）。</p>
     ${row(`水車（${spec.T.short}）`, spec.etaT)}${row('発電機', spec.etaG)}
     <p class="gp-big">総合効率 <i>η</i> ＝ ${pct(spec.etaT)} × ${pct(spec.etaG)} ＝ <b>${pct(spec.eta)}</b></p>
     <p class="gp-note">火力（30% ほど）とちがい、熱のロスがないので水のエネルギーの 8〜9 割が電気になる。${spec.histQ ? `史実の最大使用水量は ${spec.histQ} m³/s。` : ''}${type === 'pumped' && spec.pump ? `揚水の往復効率は ${pct(spec.pump.roundTrip)}。` : ''}</p>`;
@@ -403,14 +404,14 @@ export function hydroNsTabHtml(vs, ui = {}) {
   const unitNote = spec.units > 1 ? `（${spec.units} 台なので 1 台あたり ${Gm.fmtKw(spec.pUnit)}）` : '';
   return `${nsSvg(spec)}
     <p class="gp-big"><i>n</i><sub>s</sub> ＝ <i>N</i> √<i>P</i> ÷ <i>H</i><sup>5/4</sup> ＝ ${Math.round(spec.rpm)} × √${num(spec.pCalc)} ÷ ${fmtH(spec.H)}<sup>5/4</sup> ＝ <b>${Math.round(spec.ns)}</b></p>
-    <p class="gp-note">同期回転数 <i>N</i> ＝ 120 × ${spec.hz} Hz ÷ ${spec.poles} 極 ＝ <b>${Math.round(spec.rpm)} rpm</b>（比速度の上限 ${Math.round(spec.nsLim)} 以内で最も速い回転数・ゲームの計算）${unitNote}${nozNote}。${spec.histRpm ? `史実の回転数は ${esc(spec.histRpmText)} rpm。` : ''}</p>
+    <p class="gp-note">同期回転数 <i>N</i> ＝ 120 × ${spec.hz} Hz ÷ ${spec.poles} 極 ＝ <b>${Math.round(spec.rpm)} rpm</b>（比速度の上限 ${Math.round(spec.nsLim)} 以内で最も速い回転数）${unitNote}${nozNote}。${spec.histRpm ? `史実の回転数は ${esc(spec.histRpmText)} rpm。` : ''}</p>
     <p class="gp-note">2018 年の規格では、技術の進歩で上限が少し緩くなった（例：フランシス 33000 ÷ (H ＋ 55) ＋ 30）。</p>
     <p class="gp-note"><b>${esc(spec.T.name)}</b>：${esc(TURB_DESC[spec.turb])}</p>
     ${spec.histTurb ? `<p class="gp-note">この地点の史実の水車：${esc(Gm.TURBINES[spec.histTurb]?.name || spec.histTurb)}。</p>` : ''}
     ${mismatch ? `<p class="gp-hwarn">この落差ではふつうは ${esc(Gm.TURBINES[spec.recTurb]?.name || '')}（いまの効率 ${pct(spec.etaT)}）。</p>` : ''}
     ${spec.warn ? `<p class="gp-hwarn">注意：${esc(spec.warn)}。</p>` : ''}
     ${turbBandSvg(spec, vs.siteName)}
-    <p class="gp-note">*斜流の範囲はゲームの値。赤い帯は反動水車でキャビテーションが起きやすい範囲（上限の 1.5 倍以上）。</p>
+    <p class="gp-note">*斜流の範囲は目安。赤い帯は反動水車でキャビテーションが起きやすい範囲（上限の 1.5 倍以上）。</p>
     ${turbCutawayHtml({ turb: ui.cutTurb || spec.turb, plan: !!ui.cutPlan, only: !!ui.cutOnly, part: ui.cutPart || null, isPumped: type === 'pumped', unitButtons: ui.unitButtons || (() => '') })}`;
 }
 
@@ -440,7 +441,7 @@ export function hydroPartInfo(vs, k) {
       t: spec.T.name,
       d: TURB_DESC[spec.turb],
       v: [
-        ['合う落差', `${spec.T.lo}〜${spec.T.hi} m${spec.turb === 'diag' ? '（ゲームの値）' : ''}`],
+        ['合う落差', `${spec.T.lo}〜${spec.T.hi} m${spec.turb === 'diag' ? '（目安）' : ''}`],
         ['いまの効率', pct(spec.etaT)],
         ['キャビテーション', spec.cavK > 1 ? `故障率 ×${spec.cavK}` : '起きにくい'],
         ['比速度 n_s', String(Math.round(spec.ns))],
@@ -448,7 +449,7 @@ export function hydroPartInfo(vs, k) {
       ],
       u: [UN.g3, UN.g4],
     },
-    nozzle: { t: 'ノズルとデフレクタ', d: 'ペルトン水車のノズルはニードル弁で水量を調整する。急停止のときはデフレクタで噴流をそらし、水圧鉄管の水撃作用を防ぐ。', v: [['ノズル数', `${spec.nozzles} 本（ゲームの値）`]], u: [UN.g3] },
+    nozzle: { t: 'ノズルとデフレクタ', d: 'ペルトン水車のノズルはニードル弁で水量を調整する。急停止のときはデフレクタで噴流をそらし、水圧鉄管の水撃作用を防ぐ。', v: [['ノズル数', `${spec.nozzles} 本`]], u: [UN.g3] },
     casing: { t: '渦巻ケーシング', d: '水車のまわりにカタツムリ状に巻いた管。案内羽根（ガイドベーン）を通して羽根車の全周から均等に水を流し込む。', u: [UN.g3] },
     draft: { t: '吸出し管（ドラフトチューブ）', d: '反動水車の出口から放水路へつながる広がった管。水車から放水面までの落差も有効に使い、出口の運動エネルギーを圧力に戻す。', u: [UN.g3] },
     gen: {
@@ -515,7 +516,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
   ov.setAttribute('aria-modal', 'true');
   ov.setAttribute('aria-label', '発電所を見る');
   ov.innerHTML = `<div class="gm-wrap">
-    <header class="gm-head"><button class="back gm-back" type="button" data-gpclose>‹ 戻る</button><div class="gm-title"><b>発電所を見る</b><small data-gp="sub"></small></div></header>
+    <header class="gm-head"><button class="back gm-back" type="button" data-gpclose>‹ 戻る</button><div class="gm-title"><b>発電所を見る${info('values')}</b><small data-gp="sub"></small></div></header>
     <div class="gm-body gp-body" data-gp="body">
       <div class="gp-chips" data-gp="chips"></div>
       <div class="gp-pick" data-gp="pick"></div>
@@ -550,7 +551,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       vs.pumping
         ? `<span class="gp-chip gp-hpumpc">くみ上げ <b>${Gm.fmtKw(vs.pumpKw)}／${Gm.fmtKw(vs.p.kw)}</b></span>`
         : chip('出力', `${Gm.fmtKw(vs.out)}／${Gm.fmtKw(vs.p.kw)}`),
-      `<span class="gp-chip">有効落差 <b>${fmtH(sp.H)} m</b> <small class="gp-htag">${esc(sp.hTag)}</small></span>`,
+      `<span class="gp-chip">有効落差 <b>${fmtH(sp.H)} m</b> ${sp.hTag ? `<small class="gp-htag">${esc(sp.hTag)}</small>` : ''}</span>`,
       chip('水量', `${fmtQ(vs.running || vs.pumping ? vs.qNow : sp.qRated)} m³/s${vs.running || vs.pumping ? '' : '（定格）'}`),
       chip('水車', `${esc(sp.T.short)}×${sp.units}${vs.type !== 'pumped' && sp.turbOff !== 0 ? `（落差に合っていない・効率 ${pct(sp.etaT)}）` : ''}`),
       vs.type !== 'pumped' ? chip('川の水', `${Math.round(vs.flowK * 100)}%`) : '',
@@ -641,7 +642,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       const isNow = st.st === 'now';
       const isSel = S.swPick === tk && st.st === 'can';
       const dis = st.st !== 'can' || !!w;
-      const sub = isNow ? 'いまの水車' : st.st === 'can' ? `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（ゲームの値）' : ''}` : st.why;
+      const sub = isNow ? 'いまの水車' : st.st === 'can' ? `合う落差 ${T.lo}〜${T.hi} m${tk === 'diag' ? '（目安）' : ''}` : st.why;
       return `<button type="button" class="gp-tbitem${isNow ? ' now' : ''}${isSel ? ' sel' : ''}" data-swpick="${tk}"${dis ? ' disabled' : ''}>${turbIconSvg(tk)}<b>${T.short}</b><small>${esc(sub)}</small></button>`;
     }).join('');
     html += `<div class="gp-tb">${btns}</div>`;
@@ -650,8 +651,8 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       if (q.ok) {
         const T = q.turb;
         html += `<div class="gp-swapbox"><div class="gp-swaphead"><b>${esc(Gm.TURBINES[q.from]?.short || q.from)} → ${esc(T.name)}</b></div>
-          <p class="gp-note">この地点の有効落差：<b>${fmtH(vs.spec.H)} m</b>（${esc(vs.spec.hTag)}）</p>
-          <p class="gp-note">合う落差：<b>${T.lo}〜${T.hi} m</b>${q.to === 'diag' ? '（ゲームの値）' : ''}</p>
+          <p class="gp-note">この地点の有効落差：<b>${fmtH(vs.spec.H)} m</b>${vs.spec.hTag ? `（${esc(vs.spec.hTag)}）` : ''}</p>
+          <p class="gp-note">合う落差：<b>${T.lo}〜${T.hi} m</b>${q.to === 'diag' ? '（目安）' : ''}</p>
           <p class="gp-note">進め方：${q.units <= 1 ? '1 台なので工事中は発電が止まる。' : `${q.units} 台を 1 台ずつ替え、残りの ${q.units - 1} 台で発電を続ける（1 台あたり ${q.per} 時間）。`}</p>
           ${paySwapHtml ? paySwapHtml(q) : ''}</div>`;
       } else {

@@ -59,7 +59,7 @@ export const MISSIONS = [
     id: 'M06', era: 3, name: '110 kV で東京へ', goal: '110 kV 以上の線で 150 km 以上送って届ける',
     cond: { kind: 'deliver', src: 'ac', kv: 110, km: 150 }, units: ['denken3-denryoku-U06', 'denken2-denryoku-U06'],
     hint: '大正の 110 kV（猪苗代の 115 kV を表す）。長い線は雷の多い山を通るかどうかも見ておく',
-    year: 1915, short: '110 kV の長距離送電', text: '1915年、猪苗代第一から東京へ 115 kV の長距離送電（年と電圧は確かめた。距離 約 227 km は未確認）',
+    year: 1915, short: '110 kV の長距離送電', text: '1915年、猪苗代第一から東京へ 115 kV の長距離送電（約 227 km。距離は参考）',
     src: 'S6・G2', conf: 'part',
   },
   {
@@ -276,7 +276,7 @@ export function answerOf(m, g) {
     if (start === J.TOKYO) return { ...base, year: 1887, text: '1887年11月、東京電燈の第二電灯局（茅場町）が開業（直流）。日本の電気事業の始まり', src: 'S1', conf: true };
     const s = J.startOf(start);
     if (s?.conf) return { ...base, year: s.year, text: s.fact, src: s.src, conf: true };
-    return { ...base, year: null, text: `${s?.label || 'この町'}の電気事業の始まり：年は未確認（史実の調べが出典で確かめられていない）。日本の電気事業の始まりは、1887年11月、東京電燈の第二電灯局（茅場町）の開業（直流）`, src: `${s?.src || 'G2'}・S1`, conf: false };
+    return { ...base, year: null, text: `${s?.label || 'この町'}の電気事業の始まりの年は、出典で確かめきれていないため載せていません。日本の電気事業の始まりは、1887年11月、東京電燈の第二電灯局（茅場町）の開業（直流）`, src: `${s?.src || 'G2'}・S1`, conf: false };
   }
   if (m.id === 'M03') {
     const info = g?.missions?.done?.M03?.info;

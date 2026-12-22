@@ -4,6 +4,7 @@ import * as L from './logic.js';
 import * as GU from './gridui.js';
 import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
+import { openGuide } from './help.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -2150,6 +2151,13 @@ async function checkUpdated() {
   await db.putKV('seenVersion', v);
 }
 
+// 1.49.0 はじめて開いたときだけ「使い方」を出す（記録のある人には出さない。あとからデータ管理の「使い方」で見られる）
+async function firstGuide() {
+  if (await db.getKV('guideSeen')) return;
+  await db.putKV('guideSeen', true);
+  if (!S.logs.length) openGuide();
+}
+
 function updateBandHtml() {
   const e = S.updateBand && entryOf(S.updateBand);
   if (!e) return '';
@@ -2334,10 +2342,11 @@ function dataScreen() {
     </section>
     ${has ? demoCard : ''}
     <p class="note center">記録 ${S.logs.length}件 ／ 復習状態 ${Object.keys(S.states).length}問 ／ 版 ${esc(window.APP_VERSION || '')}</p>
-    <p class="center"><button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
+    <p class="center"><button class="btn small" data-guide>使い方</button> <button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
     () => {
       bindA2hsBand();
       on('[data-a2hs]', 'click', a2hsSheet);
+      on('[data-guide]', 'click', openGuide);
       on('[data-back]', 'click', home);
       on('[data-import]', 'click', importFlow);
       on('[data-backup]', 'click', exportBackup);
@@ -2690,7 +2699,10 @@ try {
   await syncQuotaNow(); // 1.22.0 今日のノルマに達していれば宝箱を届ける
   await GU.sync(); // 閉じていた分だけ系統を進める（1.5.0）
   if (GU.wantsDemo(location.search)) await GU.enterDemo(); // 1.5.3：URL に ?demo（Gemini のリモートブラウザでのレビュー用）
-  else home();
+  else {
+    home();
+    await firstGuide();
+  }
 } catch (e) {
   app.innerHTML = `<p class="warn">データを読み込めませんでした：${esc(e.message)}</p>`;
 }

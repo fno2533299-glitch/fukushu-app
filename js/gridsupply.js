@@ -11,6 +11,7 @@ import { focusOn, netsHtml, nowSheet } from './gridfx.js';
 import { goUnit, plantState, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf, plantFuelText, tariffLineHtml } from './gridpanels.js';
 import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
+import { info } from './help.js';
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
 let moNet = null; // メリットオーダー図で選んでいる網のキー
@@ -152,10 +153,10 @@ export function supplyPanel(g, lc) {
       ${chips}
       ${subLine}
       ${nowBtn ? `<div style="margin-bottom:8px">${nowBtn}</div>` : ''}
-      ${sec('sup-chart', '需要と電源', chartSum, chartBody)}
-      ${sec('sup-nets', '網ごと（いま）', netsSum, netsBody, shortNets.length || totVRed > 0 ? 'ng' : '')}
-      ${sec('sup-freq', '周波数', freqSum, freqBody, freqClsSum)}
-      ${sec('sup-sys', '供給力と予備力', sysSum, sysBody, sysCls)}
+      ${sec('sup-chart', `需要と電源${info('chart')}`, chartSum, chartBody)}
+      ${sec('sup-nets', `網ごと（いま）${info('net')}`, netsSum, netsBody, shortNets.length || totVRed > 0 ? 'ng' : '')}
+      ${sec('sup-freq', `周波数${info('freq')}`, freqSum, freqBody, freqClsSum)}
+      ${sec('sup-sys', `供給力と予備力${info('reserve')}`, sysSum, sysBody, sysCls)}
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}
       ${riverSec}
       ${mixSec}
