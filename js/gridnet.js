@@ -17,6 +17,7 @@ import { SURPLUS_HYDRO } from './gridcell.js';
 import { hotKw } from './gridhot.js';
 import { acFlow } from './gridac.js';
 import { BESS_DROOP, bessAt, bessPlan, bessRun, bessShadow, bessUsable, isInv, storeMax } from './gridbess.js';
+import { inertiaBase, inertiaShort, plantH, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
 import { isKeep as isKeepVre, isVre, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
 // ---- 設備の状態 ----
@@ -840,6 +841,10 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
   };
   const reserveCut = Math.min(needBare(0) * reserve * 0.5, helpRes);
   const committed = [];
+  // 1.57.0 慣性を確保する運転：太陽光・風力の出ている時間に、1 台落ちても下がる速さが 2 Hz/s を超えない台数を回す
+  const inOn = !!G.inertiaRun && !!vreK && !o.assume;
+  const inF0 = inOn ? net.plants.find((p) => p.hz)?.hz || G.hz || 50 : 0;
+  const inShort = (k, skip = null) => inertiaShort(G, net, t, committed.filter((c) => c.at <= t + k && c.p !== skip).map((c) => ({ p: c.p, cap: c.cap, min: plantMin(c.p) * c.p.kw })), needBare(k), vreK(k), inF0);
   const dssWasOn = o.dry || o.assume ? [] : ready.filter((p) => p.on && dssOn(G, p)); // 1.51.0 この時間に止めた台数を数える
   const stage5 = ctrlStage(G, t) >= 5 && !!o.ctrlReach;
   const dssAny = !net.dc && ready.some((p) => dssOn(G, p)); // 1.51.0 毎日の起動停止の機があるときは、指令所の段に関係なく、止めるか回すかを費用で比べる
@@ -1011,6 +1016,13 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         }
       }
     }
+    if (inOn && !(row && ucActiveDay) && !(keep && want)) {
+      for (let k = 0; k <= D.start + 4 && !(keep && want); k++) {
+        if (!inShort(k)) continue;
+        keep = true;
+        if (k >= D.start && k <= D.start + 1) want = true;
+      }
+    }
     const wasOn = !!p.on, wasStarting = p.onAt != null;
     if (!ucKeep && !o.dry && p._ucKept) p._ucKept = false;
     const md = !wasOn && !wasStarting ? minDownLeft(G, p, t) : 0;
@@ -1101,6 +1113,7 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         const cap = committed[ci].cap;
         let ok = true;
         for (let k = 0; k <= startH(G, pp, t); k++) if (need(k) + iron > accAt(k) - cap + 1e-9) (ok = false);
+        if (ok && inOn) for (let k = 0; k <= startH(G, pp, t) && ok; k++) if (inShort(k, pp)) ok = false; // 1.57.0
         if (!ok) continue;
         // 1.51.0 DSS の機は、減る無駄（売れない最低出力の燃料と、0.2 Hz を超える時間の値引き）が、また動かす起動費に届くときだけ止める
         if (dssOn(G, pp)) {
@@ -1374,7 +1387,20 @@ function runNet(G, lc, t, net, dem, fc, o) {
   const out = new Map(alive.map((u) => [u.p.id, plan.out.get(u.p.id)]));
   // 1.54.0 見込みとの差：足りなければ抑えていた分を先に戻す。余れば、火力などを最低まで下げたあとの残りを、揚水 → 抑える の順で受ける
   if (bs && dP < 0) (bs.cut = Math.min(bs.use, -dP)), (bs.use -= bs.cut), (dP += bs.cut); // 1.56.0 見込みより余れば、蓄電池の放電から減らす
-  if (vre) {
+  // 1.57.0 慣性：発電機が落ちた直後に周波数の下がる速さが 2 Hz/s を超えると、太陽光・風力のインバータも運転を続けられずに止まる
+  if (vre && res.tripped.length && alive.length) {
+    const ids = new Set(alive.map((u) => u.p.id)), pumps = new Set([...vre.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
+    const M = sumM(inertiaBase(G, net, t, ids, pumps)) + alive.reduce((a, u) => a + plantH(u.p) * u.p.kw, 0);
+    const lost = res.trippedInfo.reduce((a, x) => a + x.out, 0);
+    res.M = M;
+    res.rocof = rocofOf(lost, M, f0);
+    if (res.rocof > ROCOF_MAX && vre.use > 1e-6) {
+      res.vreLost = vre.use; // 止まった太陽光・風力（kW）
+      res.vreTrip = vre.trip(); // くみ上げ・充電も外れるので、足りなくなるのは差し引きの分
+      dP += res.vreTrip;
+    }
+  }
+  if (vre && !res.vreLost) {
     if (dP > 0) dP -= vre.release(dP);
     else if (dP < 0) {
       const room = alive.reduce((a, u) => a + (isKeepVre(u.p.type) ? 0 : out.get(u.p.id) - Math.min(u.min, u.cap)), 0);
@@ -1671,6 +1697,11 @@ function runNet(G, lc, t, net, dem, fc, o) {
       if (!o.dry) (tgt.p.on = false), (tgt.p.onAt = null), (tgt.p.offAt = null);
       res.tripped.push(tgt.p.id);
     }
+  }
+  // 1.57.0 いま 1 台落ちたら、周波数がどれだけ速く下がるか（記録とグラフ用）
+  if (net.vre?.length && !net.dc && !res.black && alive.length) {
+    const pumps = new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
+    res.rocofN1 = rocofN1(alive.map((u) => ({ p: u.p, out: Math.max(0, out.get(u.p.id) || 0) })), sumM(inertiaBase(G, net, t, new Set(alive.map((u) => u.p.id)), pumps)), f0).r;
   }
   for (const n of towns) res.served.set(n, ratio);
   const pumpIds = new Set([...res.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
@@ -2095,7 +2126,13 @@ function solve0(G, lc, t, o = {}) {
       if (!alive.length) return ns.A + ns.estApprox - ns.planIn;
       const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
       const R = ns.A + ns.planOut - ns.planIn + ns.estApprox;
-      const dP = R - sumOut - (net.bess ? Math.max(0, (bessRun(net, t)?.able || 0) - bessAt(net.bp, 0)) : 0); // 1.56.0 応援より先に、蓄電池の残りを使う
+      let vreGone = 0; // 1.57.0 下がる速さが 2 Hz/s を超えるなら、太陽光・風力も止まる分まで応援を頼む
+      if (net.vre?.length && units.length > alive.length) {
+        const M = sumM(inertiaBase(G, net, t, new Set(alive.map((u) => u.p.id)))) + alive.reduce((a, u) => a + plantH(u.p) * u.p.kw, 0);
+        const lost = units.reduce((a, u) => a + (o.trip.has(u.p.id) ? plan.out.get(u.p.id) || 0 : 0), 0);
+        if (rocofOf(lost, M, ns.hz || 50) > ROCOF_MAX) vreGone = vreNetKw(G, net, t);
+      }
+      const dP = R + vreGone - sumOut - (net.bess ? Math.max(0, (bessRun(net, t)?.able || 0) - bessAt(net.bp, 0)) : 0); // 1.56.0 応援より先に、蓄電池の残りを使う
       if (dP <= 1e-6) return 0;
       for (const u of alive) u.head = Math.max(0, u.cap - plan.out.get(u.p.id));
       const fo = freqOutcome(alive, dP, ns.gross, ns.hz || 50);

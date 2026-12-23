@@ -23,6 +23,7 @@ import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
 import { info } from './help.js';
 import { bessDetailHtml } from './gridbessui.js';
+import { syncInertia } from './gridinertiaui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
 const govDraft = new Map();
@@ -436,7 +437,7 @@ export function nodePanel(g, lc, id) {
             vd.re ? `分路リアクトル ${mvarStr(Gm.shuntMvar(x, vd.re))}（${Gm.SHUNT_MODES[vd.re.mode] || '常に'}）` : '',
           ].filter(Boolean);
           const varRows = [];
-          if (vd.sync) varRows.push(`<p class="small"><b>同期調相機</b>：${vd.sync.mvar} Mvar（${vd.sync.readyAt > t ? `工事中 あと${Mn.hoursText(vd.sync.readyAt - t)}` : '1.000 pu を保つ'}）</p>`);
+          if (vd.sync) varRows.push(`<p class="small"><b>同期調相機</b>：${vd.sync.mvar} Mvar（${vd.sync.readyAt > t ? `工事中 あと${Mn.hoursText(vd.sync.readyAt - t)}` : '1.000 pu を保つ'}）</p>${syncInertia(g, vd.sync.mvar)}`);
           for (const kind of ['cap', 're']) {
             const it = vd[kind];
             if (!it) continue;

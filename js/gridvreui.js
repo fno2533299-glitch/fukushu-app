@@ -1,6 +1,7 @@
 // 1.54.0 太陽光・風力の画面：建てる画面の 1 日の出力、発電所の詳細、需給パネルの天気、運転パネルの「先に使う」の行、グラフの帯
 import * as Gm from './grid.js';
 import { batBands, batLegend, hBat } from './gridbessui.js';
+import { inertiaNote } from './gridinertiaui.js';
 import { info } from './help.js';
 
 const kw = (v) => Gm.fmtKw(v);
@@ -56,7 +57,6 @@ export function vreBuildHtml(g, type, site, size) {
   return `<div class="gvbuild">${head}${daySvg(g, type, site, day)}${many}</div>`;
 }
 
-export const INERTIA_TXT = '太陽光と風力は、網を支える回る重りを持たない。需要の 10% の電源が落ちた直後に周波数の下がる速さは、全部が同期機なら 0.50 Hz/s、同期機が 4 割なら 1.25 Hz/s（50 Hz・慣性定数 5 秒のとき）';
 // 発電所の詳細
 export function vreDetailHtml(g, p, ps) {
   const t = g.t, day = Math.floor(t / 24), h = t % 24, pv = p.type === 'pv';
@@ -69,7 +69,7 @@ export function vreDetailHtml(g, p, ps) {
   const able = y ? y.g + y.c : 0;
   const cut = y?.c > 1 ? `<p class="small">今年、抑えた量${info('curtail')}：${mwh(y.c)}（出せた分の ${p1(y.c / able)}）</p>` : '';
   return `<p class="small">${now}</p>${daySvg(g, p.type, p.site, day)}
-    <p class="small">設備利用率 ${cf7 != null ? `直近 7 日 <b>${p1(cf7)}</b>・` : ''}1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site))}</p>${cut}<p class="small note">${INERTIA_TXT}</p>`;
+    <p class="small">設備利用率 ${cf7 != null ? `直近 7 日 <b>${p1(cf7)}</b>・` : ''}1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site))}</p>${cut}<p class="small note">${inertiaNote(g)}</p>`;
 }
 
 // 需給パネル：天気と風、抑えた量
@@ -92,7 +92,7 @@ export function vreSupply(g) {
   return {
     sum: `あした ${regs.length ? Gm.SKY_NAME[Gm.skyOf(g, regs[0], day + 1)] : `風 ${windTxt(windRange(g, wsites[0], day + 1))}`}${cut > 1 ? `・今年 ${p1(cut / able)} 抑えた` : ''}`,
     html: `${line('pv', '太陽光')}${roofC > 0 ? `<p class="spread grow"><span>屋根の太陽光${info('reverse')}</span><b>${kw(Object.values(g.last?.roof || {}).reduce((a, b) => a + b, 0))}／${kw(roofC)}</b></p>` : ''}${line('wind', '風力')}<p class="small">きょう：${row(day)}<br>あした：<b>${row(day + 1)}</b></p>
-      <p class="small">抑えた量${info('curtail')}：${cutNow > 1 ? `いま ${kw(cutNow)}・` : ''}今年 ${cut > 1 ? `${mwh(cut)}（出せた分の ${p1(cut / able)}）` : 'なし'}</p><p class="small note">${INERTIA_TXT}</p>`,
+      <p class="small">抑えた量${info('curtail')}：${cutNow > 1 ? `いま ${kw(cutNow)}・` : ''}今年 ${cut > 1 ? `${mwh(cut)}（出せた分の ${p1(cut / able)}）` : 'なし'}</p><p class="small note">${inertiaNote(g)}</p>`,
   };
 }
 

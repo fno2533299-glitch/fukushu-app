@@ -153,6 +153,16 @@ export function vrePlan(G, net, t, units, ready, capOf) {
     S.use += g;
     return g;
   };
+  // 1.57.0 全部止まる（下がる速さが 2 Hz/s を超えたとき）。余りで動いていたくみ上げ・充電も一緒に外す。減った kW を返す
+  S.trip = () => {
+    const lost = S.use - S.X;
+    S.use = 0;
+    S.cut = 0;
+    S.X = 0;
+    S.pump.clear();
+    if (S.bat) S.bat.chg.clear(), (S.bat.chgSur = 0);
+    return lost;
+  };
   // 必要な電気 need（損失込み）に対して、発電機（同期機）に割り振る量を返す
   S.plan = (need) => {
     S.use = V;

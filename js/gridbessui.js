@@ -1,5 +1,6 @@
 // 1.56.0 蓄電池の画面：建てる画面の説明、発電所の詳細、需給パネルの節とグラフの帯、1 年のリザルト
 import * as Gm from './grid.js';
+import { bessInertia } from './gridinertiaui.js';
 import { info } from './help.js';
 
 const kw = (v) => Gm.fmtKw(v);
@@ -42,15 +43,14 @@ export function bessBuildHtml(g, size) {
   const c = cutDay(g);
   return `<div class="gvbuild"><p class="small">${kw(size)} で <b>${Gm.BESS_HOURS} 時間分</b>（${mwh(size * Gm.BESS_HOURS)}）・往復 <b>${p0(Gm.BESS_EFF)}</b>${info('bess')}</p>
     <p class="small">${c > 1 ? `いまの系統で抑えている量：1 日に <b>${mwh(c)}</b>。このうち、この電池に入るのは 1 日に ${mwh(Math.min(c, (size * Gm.BESS_HOURS) / Gm.BESS_EFF))} まで` : 'いまは余りがないので、夕方の山を削る働きだけ'}</p>
-    <p class="small">周波数を支える力：<b>${kw(size / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz</b>（調定率 2%。同じ大きさの火力は 5% で ${kw(size / (0.05 * (g.hz || 50)))}/Hz）</p></div>`;
+    <p class="small">周波数を支える力：<b>${kw(size / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz</b>（調定率 2%。同じ大きさの火力は 5% で ${kw(size / (0.05 * (g.hz || 50)))}/Hz）</p><p class="small">${bessInertia(g)}</p></div>`;
 }
-export const BESS_INERTIA = '電池は重りを持たないが、とても速く出力を変えられる';
 // 発電所の詳細
 export function bessDetailHtml(g, p) {
   if (p.readyAt > g.t) return `<p class="small">${Gm.BESS_HOURS} 時間分・往復 ${p0(Gm.BESS_EFF)}</p>`;
   const u = Gm.bessUsable(p), k = Math.min(1, u / (p.kw * Gm.BESS_HOURS));
   const b = p.bday?.d === Math.floor(Math.max(0, g.t - 1) / 24) ? p.bday : { i: 0, o: 0 };
-  const gov = u >= p.kw - 1e-6 ? `周波数を支えている（調定率 2%・${kw(p.kw / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz）。${BESS_INERTIA}` : '残りが 1 時間分より少ないので、周波数を支える働きは休み';
+  const gov = u >= p.kw - 1e-6 ? `周波数を支えている（調定率 2%・${kw(p.kw / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz）。${bessInertia(g)}` : '残りが 1 時間分より少ないので、周波数を支える働きは休み';
   return `<div class="gbatbar" role="img" aria-label="残り ${p0(k)}"><i style="width:${(k * 100).toFixed(1)}%"></i></div>
     <p class="small">残り <b>${p0(k)}</b>（全力で ${hrs(u / p.kw)} 時間分・${mwh(u)}）${info('bess')}</p>
     <p class="small">きょう 入れた ${mwh(b.i)} ・ 出した ${mwh(b.o)}</p><p class="small">${gov}</p>`;
@@ -64,7 +64,7 @@ export function bessSupply(g) {
   return {
     sum: `残り ${p0(s.k)}・${st}`,
     html: `<p class="spread grow"><span>蓄電池 ${s.n} か所${info('bess')}</span><b>${st}／${kw(s.kw)}</b></p><p class="small">残り ${p0(s.k)}（全力で ${hrs(s.use / s.kw)} 時間分）</p>${flowSvg(g.hist || [])}
-      ${y ? `<p class="small">今年：蓄電池から <b>${mwh(y.o || 0)}</b>（入れた ${mwh(y.i || 0)}）${y.sv > 1 ? `<br>抑えずに・捨てずに済んだ量 ${mwh(y.sv)}` : ''}</p>` : ''}<p class="small note">${BESS_INERTIA}</p>`,
+      ${y ? `<p class="small">今年：蓄電池から <b>${mwh(y.o || 0)}</b>（入れた ${mwh(y.i || 0)}）${y.sv > 1 ? `<br>抑えずに・捨てずに済んだ量 ${mwh(y.sv)}` : ''}</p>` : ''}<p class="small note">${bessInertia(g)}</p>`,
   };
 }
 // 運転パネル：優先順位の一覧の下の 1 行

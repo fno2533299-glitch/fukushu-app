@@ -12,6 +12,7 @@ import { kwh, tariffLineHtml } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
 import { info } from './help.js';
 import { bessRunHtml } from './gridbessui.js';
+import { inertiaRunHtml } from './gridinertiaui.js';
 import { vreRunHtml } from './gridvreui.js';
 
 let fuelKind = 'coal';
@@ -254,7 +255,7 @@ export function runPanel(g, lc) {
   const drLine = drTowns.length
     ? `<p class="small">需給調整契約：${drTowns.length} 町・調整できる ${kw(drTowns.reduce((a, n) => a + Gm.drAbleKw(g, n, g.t), 0))}（予備力が足りない時間に工場の需要を下げる。負荷遮断より先）</p>`
     : '';
-  const resvBody = `${resv.mainNet ? `<p class="small muted">対象：${A.esc(resv.mainNet.name)}（ピークは直近72時間）</p>` : ''}${drLine}${slider}${runChgBox(g, 'reserve', '予備力の目標を変えた')}${rv}${gg}${expl('run-exp-reserve', '予備力＝ピークより多めに動かしておく分。目標を上げると余裕が増える一方、火力を最低出力で余分に動かす分が増えることがあります。N−1＝いちばん大きい1台が止まってもピークに届くこと。')}${unitsToggle('run-q-reserve', resvUnits)}`;
+  const resvBody = `${resv.mainNet ? `<p class="small muted">対象：${A.esc(resv.mainNet.name)}（ピークは直近72時間）</p>` : ''}${drLine}${slider}${runChgBox(g, 'reserve', '予備力の目標を変えた')}${rv}${gg}${inertiaRunHtml(g)}${expl('run-exp-reserve', '予備力＝ピークより多めに動かしておく分。目標を上げると余裕が増える一方、火力を最低出力で余分に動かす分が増えることがあります。N−1＝いちばん大きい1台が止まってもピークに届くこと。')}${unitsToggle('run-q-reserve', resvUnits)}`;
 
   // 3. 点検の方針
   const mm = Gm.maintMaterialSummary(g, lc);
@@ -361,6 +362,13 @@ export function runPanel(g, lc) {
         await save();
         drawPanel(true);
         act('reserve', { value: gg.reserve });
+      });
+      onAll('[data-inertia]', 'click', async (e) => {
+        const on = e.currentTarget.dataset.inertia === '1';
+        if (!!gg.inertiaRun === on) return;
+        gg.inertiaRun = on;
+        await save();
+        drawPanel(true);
       });
       onAll('[data-maint]', 'click', async (e) => {
         const next = e.currentTarget.dataset.maint;

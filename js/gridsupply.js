@@ -13,6 +13,7 @@ import { kwh, perfUnitsOf, plantFuelText, tariffLineHtml } from './gridpanels.js
 import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
 import { info } from './help.js';
 import { bessSupply } from './gridbessui.js';
+import { inertiaSupply } from './gridinertiaui.js';
 import { hTop, vreBands, vreLegend, vreSupply } from './gridvreui.js';
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
@@ -142,6 +143,10 @@ export function supplyPanel(g, lc) {
   const bat = bessSupply(g);
   const batSec = bat ? sec('sup-bess', '蓄電池', bat.sum, bat.html) : '';
 
+  // 1.57.0 慣性（太陽光・風力のある網だけ）
+  const ine = inertiaSupply(g, lc);
+  const ineSec = ine ? sec('sup-inertia', `慣性${info('inertia')}`, ine.sum, ine.html, ine.ng ? 'ng' : '') : '';
+
   // 6. 今年の発電の割合
   const curMix = Mn.genMixOf(g.yr);
   const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
@@ -167,6 +172,7 @@ export function supplyPanel(g, lc) {
       ${sec('sup-chart', `需要と電源${info('chart')}`, chartSum, chartBody)}
       ${sec('sup-nets', `網ごと（いま）${info('net')}`, netsSum, netsBody, shortNets.length || totVRed > 0 ? 'ng' : '')}
       ${sec('sup-freq', `周波数${info('freq')}`, freqSum, freqBody, freqClsSum)}
+      ${ineSec}
       ${sec('sup-sys', `供給力と予備力${info('reserve')}`, sysSum, sysBody, sysCls)}
       ${sec('sup-econ', '収支', econSum, econBody, econCls)}
       ${riverSec}
@@ -209,8 +215,8 @@ export function supplyPanel(g, lc) {
         const rec = (g.fqLog || [])[Number(e.currentTarget.dataset.tripidx)];
         openOv('trip', rec || null);
       });
-      onAll('[data-whatif]', 'click', () => {
-        const rec = buildWhatIfRec(g, lc);
+      onAll('[data-whatif]', 'click', (e) => {
+        const rec = buildWhatIfRec(g, lc, e.currentTarget.dataset.whatif || null);
         if (!rec) return A.toast('いま交流で動いている発電機がありません');
         openOv('trip', rec);
       });

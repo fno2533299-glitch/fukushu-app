@@ -311,12 +311,13 @@ export const TECHS = [
   // 1.54.0 現代
   { id: 'windGen', era: 7, year: 1991, conf: true, name: '風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'wind' }], opensText: '風力発電所', src: 'ATOMICA 01-05-01-05（竜飛ウィンドパーク 1991）' },
   { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
+  { id: 'gfm', era: 7, year: null, yearText: '2020 年代（研究が進む）', conf: false, opt: true, after: 'bess', name: 'グリッドフォーミング', gates: ['bess'], k: 25, days: 12, opens: [{ gfm: true }], opensText: '蓄電池に慣性の働き（建ててある蓄電池にも効く）', src: '国の研究開発は 2022〜2026 年度（NEDO。原文は未確認）' }, // 1.57.0
   { id: 'bess', era: 7, year: 2015, conf: true, name: '大型の蓄電池', gates: ['bess'], k: 25, days: 12, opens: [{ plant: 'bess' }], opensText: '蓄電池', src: '南早来変電所の蓄電池 15 MW・60 MWh（2015 年 12 月。住友電工の資料）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 

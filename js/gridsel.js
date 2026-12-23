@@ -19,6 +19,7 @@ import { turbIconSvg } from './gridturbart.js';
 import { rxIconSvg } from './gridnuke.js';
 import { info } from './help.js';
 import { bessBuildHtml } from './gridbessui.js';
+import { syncInertia } from './gridinertiaui.js';
 import { vreBuildHtml } from './gridvreui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
@@ -420,7 +421,7 @@ export function subVarDialog(id) {
     <p><b>同期調相機</b><small>大正〜・その変電所の電圧を 1.000 pu に保つ（遅れ容量まで／進み ×0.5・損失 1.5%、定着で低減）。2〜50 Mvar から選ぶ。</small></p>
     ${syncCur ? `<p class="small">いま：${syncCur.mvar} Mvar${syncCur.readyAt > g.t ? `（工事中・あと${Mn.hoursText(syncCur.readyAt - g.t)}）` : '（運転中）'}</p>` : ''}
     <div class="gseg gvarsz">${syncQuotes.map(({ mvar, q }) => (syncCur?.mvar || 0) >= mvar ? `<span class="tag ok">${mvar} Mvar（済）</span>` : q.ok ? priceBtn(`data-addsubvar="sync:${mvar}"`, q, `${mvar} Mvar`) : mvar > s.mva ? '' : `<button class="btn small" disabled>${mvar} Mvar</button>`).join('')}</div>
-    ${estLines('sync', Gm.SYNC_COND_SIZES, syncCur?.mvar || 0)}
+    ${estLines('sync', Gm.SYNC_COND_SIZES, syncCur?.mvar || 0)}${syncInertia(g)}
     ${syncBig ? `<p class="small">変圧器（${s.mva} MVA）より大きい大きさは選べない。大きくするときは差の分だけ払う。</p>` : ''}
     ${syncFirstFail ? whyHtml(syncFirstFail) : ''}
   </div>`;

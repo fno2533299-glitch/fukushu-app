@@ -4,6 +4,7 @@ import * as Gm from './grid.js';
 import { hTop, vreBands, vreLegend } from './gridvreui.js';
 
 const H_INERTIA = 4; // 単位慣性定数 H（秒。全発電機一律のゲームの値）
+const VRE_TRIP_AT = 0.2; // 秒。下がる速さを測って、インバータが止まるまで（ゲームの値）
 const DT = 0.01;
 const T0 = -5;
 const T1 = 65;
@@ -16,7 +17,9 @@ export function simulateFreqEvent(rec) {
   const dP = Math.max(0, rec?.dP || 0);
   const units = Array.isArray(rec?.units) ? rec.units : [];
   const S = Math.max(1, units.reduce((a, [kw]) => a + (kw || 0), 0) || rec?.lostKw || L0);
-  const M = (2 * H_INERTIA * S) / f0;
+  const M = rec?.m > 0 ? (2 * rec.m) / f0 : (2 * H_INERTIA * S) / f0; // 1.57.0 太陽光・風力のある網は、種類ごとの H と同期調相機などを数えた慣性
+  const lateKw = Math.max(0, Math.min(rec?.vreTrip || 0, dP)); // 1.57.0 少し遅れて止まる太陽光・風力
+  const lostAt = (t) => (t < VRE_TRIP_AT ? dP - lateKw : dP);
   const wantS1 = (rec?.shed || 0) >= 0.09;
   const wantS2 = (rec?.shed || 0) >= 0.29;
   const wantBlack = !!rec?.black;
@@ -56,7 +59,7 @@ export function simulateFreqEvent(rec) {
       blackAt = t;
       const aCur = L0 * (1 - shedFrac);
       const pl = Math.max(0, aCur * (1 - Gm.KL * y));
-      pts.push([t, -y, Math.max(0, L0 - dP + govAt(y)), pl, L0 * shedFrac]);
+      pts.push([t, -y, Math.max(0, L0 - lostAt(t) + govAt(y)), pl, L0 * shedFrac]);
       if (-y < minF) {
         minF = -y;
         minT = t;
@@ -65,7 +68,7 @@ export function simulateFreqEvent(rec) {
     }
 
     const aCur = L0 * (1 - shedFrac);
-    const dPCur = dP - L0 * shedFrac;
+    const dPCur = lostAt(t) - L0 * shedFrac;
     if (i > 0) {
       const dy = ((dPCur - respAt(y, aCur)) / M) * DT;
       y = Math.max(0, y + dy);
@@ -74,7 +77,7 @@ export function simulateFreqEvent(rec) {
     const afcStart = Math.max(15, (s2At ?? s1At ?? 0) + 2);
     let yDisp = y;
     const plBase = Math.max(0, aCur * (1 - Gm.KL * y));
-    const pmBase = dPCur <= 0 && y <= 1e-5 ? plBase : Math.max(0, L0 - dP + govAt(y));
+    const pmBase = dPCur <= 0 && y <= 1e-5 ? plBase : Math.max(0, L0 - lostAt(t) + govAt(y));
     let plDisp = plBase;
     let pmDisp = pmBase;
     if (rec?.afc && !wantBlack && t >= afcStart) {
@@ -91,7 +94,7 @@ export function simulateFreqEvent(rec) {
       minF = -yDisp;
       minT = t;
     }
-    if (pushed || i === 0 || i % 5 === 0) {
+    if (pushed || i === 0 || i % 5 === 0 || (lateKw > 0 && t <= 1)) {
       pts.push([t, -yDisp, pmDisp, plDisp, L0 * shedFrac]);
     }
   }
@@ -120,26 +123,30 @@ export function simulateFreqEvent(rec) {
     f0,
     L0,
     dP,
+    vreAt: lateKw > 0 || rec?.vreLost > 0 ? VRE_TRIP_AT : null,
+    lost0: dP - lateKw,
     rec,
   };
 }
 
 // 1.20.0 「もしも（いまの系統で計算）」：最大の交流網でいちばん大きい運転中の 1 台がいまの出力のまま止まった仮記録
-export function buildWhatIfRec(g, lc) {
+// plantId：止める発電所（1.57.0 慣性の節から。なければ、いちばん大きい 1 台）
+export function buildWhatIfRec(g, lc, plantId = null) {
   const l = g?.last;
   if (!l?.nets?.length) return null;
-  const acNetRec = [...l.nets].filter((n) => !n.dc && !n.none && n.load > 0).sort((a, b) => b.load - a.load)[0];
+  const nets = Gm.networks(g, g.t, false);
+  const pNet = plantId ? nets.find((n) => !n.dc && n.plants.some((p) => p.id === plantId)) : null;
+  const acNetRec = [...l.nets].filter((n) => !n.dc && !n.none && n.load > 0 && (!pNet || pNet.nodes.includes(n.main))).sort((a, b) => b.load - a.load)[0];
   if (!acNetRec) return null;
-  const acNet = Gm.networks(g, g.t, false).find((n) => n.nodes.includes(acNetRec.main) && n.plants.length);
+  const acNet = nets.find((n) => n.nodes.includes(acNetRec.main) && n.plants.length);
   if (!acNet) return null;
   const running = acNet.plants
     .filter((p) => Gm.plantReady(p, g.t) && (l.plants?.[p.id] || 0) > 0.05)
     .sort((a, b) => b.kw - a.kw || (l.plants[b.id] || 0) - (l.plants[a.id] || 0));
   if (!running.length) return null;
-  const top = running[0];
-  const alive = running.slice(1);
+  const top = running.find((p) => p.id === plantId) || running[0];
+  const alive = running.filter((p) => p !== top);
   const lostKw = l.plants[top.id] || 0;
-  const dP = lostKw;
   const f0 = acNetRec.hz || top.hz || g.hz || 50;
   const load = Math.max(acNetRec.load || 0, lostKw, 1);
   const units = alive.map((p) => ({
@@ -154,6 +161,14 @@ export function buildWhatIfRec(g, lc) {
     const out = l.plants[p.id] || 0;
     units.push({ p, kw: p.kw, head: Math.max(0, p.kw - out + (l.batIn?.[p.id] || 0)), min: 0, out });
   }
+  // 1.57.0 太陽光・風力のある網：下がる速さが 2 Hz/s を超えるなら、太陽光・風力も止まる
+  const iv = acNet.vre?.length ? Gm.inertiaNets(g, lc).find((x) => x.net.nodes.includes(acNetRec.main)) : null;
+  const m = iv ? iv.M - Gm.plantH(top) * top.kw : 0;
+  const rocof = iv ? Gm.rocofOf(lostKw, m, f0) : 0;
+  const vreLost = iv && rocof > Gm.ROCOF_MAX && iv.vre > 1 ? iv.vre : 0;
+  const pumped = vreLost ? Object.values(l.pumpBy || {}).reduce((a, b) => a + b, 0) + Object.values(l.batIn || {}).reduce((a, b) => a + b, 0) : 0;
+  const vreTrip = Math.max(0, vreLost - pumped);
+  const dP = lostKw + vreTrip;
   const fo = Gm.freqOutcome(units, dP, load, f0);
   let xEnd = fo.x;
   let afc = false;
@@ -202,7 +217,10 @@ export function buildWhatIfRec(g, lc) {
     black: fo.black,
     afc,
     afcKw: Math.round(afcKw * 100) / 100,
+    ...(iv ? { m: Math.round(m), rocof: Math.round(rocof * 100) / 100 } : {}),
+    ...(vreLost ? { vreLost: Math.round(vreLost), vreTrip: Math.round(vreTrip) } : {}),
     whatIf: true,
+    ...(plantId ? { picked: true } : {}),
     netLabel: `交流 ${f0} Hz（${mainName}）`,
     plantLabel: `${plantSiteName}の${Gm.PLANTS[top.type].short} ${Gm.fmtKw(top.kw)}`,
   };
@@ -236,10 +254,10 @@ export function openFreqOverlay(g, lc, opts = {}) {
   let ovTab = opts.tab === 'trip' ? 'trip' : 'zoom';
   let curRec = opts.rec || (g.fqLog && g.fqLog[0]) || buildWhatIfRec(g, lc);
   let sim = curRec ? simulateFreqEvent(curRec) : null;
-  let tSpan = 10;
+  let tSpan = sim?.vreAt != null ? 1 : 10; // 1.57.0 太陽光・風力も止まるときは、1 秒のうちに決まる
   let playT = reduced ? T1 : -1;
   let playing = ovTab === 'trip' && !!sim && !reduced;
-  let speed = 0.25;
+  let speed = sim?.vreAt != null ? 0.1 : 0.25;
   let zRange = 72;
   let zSel = null;
   let raf = null;
@@ -285,10 +303,11 @@ export function openFreqOverlay(g, lc, opts = {}) {
         0,
         r.cause === 'trip' ? `${pName}が止まった` : '需要に発電が追いつかない',
         r.cause === 'trip'
-          ? `発電が ${kw(s.dP)} 急に減った。足りない分は、回っている発電機の回転のエネルギー（慣性）から出るので、回転が遅くなり、周波数が下がる。`
+          ? `発電が ${kw(s.lost0)} 急に減った。足りない分は、回っている発電機の回転のエネルギー（慣性）から出るので、回転が遅くなり、周波数が下がる。${r.rocof ? `はじめの速さは 1 秒に ${Gm.rocofTxt(r.rocof)} Hz。` : ''}`
           : `供給が ${kw(s.dP)} 足りない。回っている発電機の慣性から補われ、周波数が下がっていく。`,
       ],
     ];
+    if (s.vreAt != null) list.push([s.vreAt, '太陽光・風力も止まった', `下がる速さが 2 Hz/s を超え、インバータが運転を続けられなかった。${kw(r.vreLost)} が一度に止まり、不足は ${kw(s.dP)} になった。`]); // 1.57.0
     if (s.s1At != null) {
       list.push([s.s1At, '負荷遮断 1段目（−0.8 Hz）', `周波数リレー（UFR）が、需要の 10%（${kw(s.L0 * 0.1)}）を切った。電気が止まる町が出る代わりに、網全体が止まるのを防ぐ。`]);
     }
@@ -327,8 +346,8 @@ export function openFreqOverlay(g, lc, opts = {}) {
   const tripChartsHtml = (t) => {
     const W = 340, FH = 180, PH = 120;
     const pts = sim.pts;
-    const spanT0 = tSpan === 10 ? -1 : T0;
-    const spanT1 = tSpan === 10 ? 10 : T1;
+    const spanT0 = tSpan === 1 ? -0.1 : tSpan === 10 ? -1 : T0;
+    const spanT1 = tSpan === 1 ? 1 : tSpan === 10 ? 10 : T1;
     const X = (x) => ((x - spanT0) / (spanT1 - spanT0)) * W;
     const r = 2.2;
     const FY = (x) => 8 + (FH - 16) * ((0.15 - Math.max(-r, Math.min(0.15, x))) / (0.15 + r));
@@ -347,13 +366,14 @@ export function openFreqOverlay(g, lc, opts = {}) {
       ? `M${shown.map((p) => `${X(p[0]).toFixed(1)},${PY(sim.L0).toFixed(1)}`).join(' L')} L${[...shown].reverse().map((p) => `${X(p[0]).toFixed(1)},${PY(sim.L0 - p[4]).toFixed(1)}`).join(' L')}Z`
       : '';
 
-    const tks = tSpan === 10 ? [0, 2, 4, 6, 8, 10] : [0, 10, 20, 30, 40, 50, 60];
+    const tks = tSpan === 1 ? [0, 0.2, 0.4, 0.6, 0.8] : tSpan === 10 ? [0, 2, 4, 6, 8, 10] : [0, 10, 20, 30, 40, 50, 60];
     const ticks = tks.map((s) => `<line x1="${X(s)}" x2="${X(s)}" y1="0" y2="${FH}" stroke="var(--line)"/><text x="${X(s) + 2}" y="${FH - 2}" class="mut">${s}秒</text>`).join('');
     const hl = (v, col, lb) => `<line x1="0" x2="${W}" y1="${FY(v)}" y2="${FY(v)}" stroke="${col}" stroke-dasharray="3 3"/><text x="${W - 2}" y="${FY(v) - 2}" text-anchor="end" style="fill:${col}">${lb}</text>`;
     const tc = Math.min(spanT1, Math.max(spanT0, t));
+    const vreMark = sim.vreAt != null && t >= sim.vreAt && tSpan === 1 ? `<line x1="${X(sim.vreAt)}" x2="${X(sim.vreAt)}" y1="0" y2="${FH}" stroke="var(--gpv)" stroke-dasharray="4 3"/><text x="${X(sim.vreAt) + 4}" y="26" style="fill:var(--gpv)">太陽光・風力も止まる</text>` : '';
     const head = `<line x1="${X(tc)}" x2="${X(tc)}" y1="0" y2="${FH}" stroke="var(--primary)" stroke-width="1.2"/>`;
     const blackMark = sim.black && sim.blackAt != null && t >= sim.blackAt && sim.blackAt >= spanT0 && sim.blackAt <= spanT1
-      ? `<circle cx="${X(sim.blackAt).toFixed(1)}" cy="${FY(-Gm.FREQ.black).toFixed(1)}" r="4" fill="var(--ng)"/><text x="${Math.max(40, X(sim.blackAt) - 4).toFixed(1)}" y="${(FY(-Gm.FREQ.black) - 6).toFixed(1)}" text-anchor="end" style="fill:var(--ng)">保護で外れた</text>`
+      ? `<circle cx="${X(sim.blackAt).toFixed(1)}" cy="${FY(-Gm.FREQ.black).toFixed(1)}" r="4" fill="var(--ng)"/><text x="${(X(sim.blackAt) + (X(sim.blackAt) < 90 ? 6 : -4)).toFixed(1)}" y="${(FY(-Gm.FREQ.black) - 6).toFixed(1)}" text-anchor="${X(sim.blackAt) < 90 ? 'start' : 'end'}" style="fill:var(--ng)">保護で外れた</text>`
       : '';
 
     return `<h3>周波数（基準 ${sim.f0} Hz からのずれ）</h3>
@@ -362,7 +382,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
         ${hl(-Gm.FREQ.shed1, 'var(--idk)', '−0.8 Hz 1段目')}
         ${hl(-Gm.FREQ.shed2, 'var(--gwarn)', '−1.2 Hz 2段目')}
         ${hl(-Gm.FREQ.black, 'var(--ng)', '−2.0 Hz 全域停電')}
-        <path d="${fPath}" fill="none" stroke="var(--text)" stroke-width="1.8"/>${blackMark}${head}
+        <path d="${fPath}" fill="none" stroke="var(--text)" stroke-width="1.8"/>${vreMark}${blackMark}${head}
       </svg>
       <h3>電力（需要と発電）</h3>
       <svg class="gchart gmo" viewBox="0 0 ${W} ${PH}" role="img" aria-label="発電と需要の秒ごとの動き">
@@ -378,7 +398,8 @@ export function openFreqOverlay(g, lc, opts = {}) {
   const tripTimelineHtml = (t) => {
     const r = sim.rec;
     const rows = [
-      [0, r.cause === 'trip' ? `発電機が止まった（不足 ${kw(sim.dP)}）` : `需要に発電が追いつかない（不足 ${kw(sim.dP)}）`],
+      [0, r.cause === 'trip' ? `発電機が止まった（不足 ${kw(sim.lost0)}）` : `需要に発電が追いつかない（不足 ${kw(sim.dP)}）`],
+      ...(sim.vreAt != null ? [[sim.vreAt, `太陽光・風力も止まった（−${kw(r.vreLost)}。下がる速さ ${Gm.rocofTxt(r.rocof)} Hz/s）`]] : []),
       ...(sim.s1At != null ? [[sim.s1At, `負荷遮断 1段目（−${kw(sim.L0 * 0.1)}）`]] : []),
       ...(sim.s2At != null ? [[sim.s2At, `負荷遮断 2段目（−${kw(sim.L0 * 0.2)}）`]] : []),
       ...(sim.black && sim.blackAt != null
@@ -398,7 +419,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
     }
     const r = sim.rec;
     const notice = r.whatIf
-      ? `<p class="small gswarn"><b>もしも（いまの系統で計算）</b>：${esc(r.netLabel || '')}でいちばん大きい ${esc(r.plantLabel || '')} が、いまの出力のまま止まったときの再現</p>`
+      ? `<p class="small gswarn"><b>もしも（いまの系統で計算）</b>：${esc(r.netLabel || '')}で${r.picked ? '、' : 'いちばん大きい '}${esc(r.plantLabel || '')} が、いまの出力のまま止まったときの再現</p>`
       : r.cause === 'short'
         ? `<p class="small gswarn">この 1 時間の不足 ${kw(sim.dP)} が、まとめて急に起きたとして再現（本当は需要がゆっくり増える）</p>`
         : `<p class="small note">${esc(fqLogTitle(g, r))}（${esc(timeLabel(r.t))}）</p>`;
@@ -410,7 +431,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
       <div class="ctrl"><button class="btn small" data-play>${playing ? '❚❚ 止める' : '▶ 再生'}</button>
         ${[[0.1, '0.1倍'], [0.25, '0.25倍'], [1, '1倍']].map(([v, lb]) => `<button class="btn small ${speed === v ? 'on' : ''}" data-spd="${v}">${lb}</button>`).join('')}
       </div>
-      <div class="ctrl"><span class="small">グラフの範囲</span>${[[10, '最初の10秒'], [60, '60秒']].map(([v, lb]) => `<button class="btn small ${tSpan === v ? 'on' : ''}" data-span="${v}">${lb}</button>`).join('')}
+      <div class="ctrl"><span class="small">グラフの範囲</span>${[...(sim.vreAt != null ? [[1, '1秒']] : []), [10, sim.vreAt != null ? '10秒' : '最初の10秒'], [60, '60秒']].map(([v, lb]) => `<button class="btn small ${tSpan === v ? 'on' : ''}" data-span="${v}">${lb}</button>`).join('')}
         <input type="range" data-scrub min="${T0}" max="${T1}" step="0.05" value="${playT}" aria-label="時刻">
       </div>
       <div data-tripcharts>${tripChartsHtml(playT)}</div>
@@ -583,6 +604,7 @@ export function openFreqOverlay(g, lc, opts = {}) {
       if (!rec) return;
       curRec = rec;
       sim = simulateFreqEvent(curRec);
+      tSpan = sim.vreAt != null ? 1 : 10;
       ovTab = 'trip';
       playT = reduced ? T1 : -1;
       stopPlay();

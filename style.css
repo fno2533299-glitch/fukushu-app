@@ -1453,6 +1453,9 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gs-oth { background: var(--muted); opacity: .7; }
 .gs-fuel { background: var(--gcoal); }
 .gs-loan { background: var(--lv3); }
+/* 1.57.0 慣性の内訳 */
+.gin-th { background: var(--gcoal); } .gin-nuc { background: var(--gnuc); } .gin-hy { background: var(--ghydro); } .gin-sync { background: var(--primary); } .gin-gfm { background: var(--gbat); }
+.ginh { margin: 10px 0 0; } .ginrun { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .gebar.thin { height: 8px; border-radius: 4px; margin-top: 2px; }
 .gm-hydro { background: var(--ghydro); }
 .gm-coal { background: var(--gcoal); }

@@ -26,6 +26,7 @@ import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
 import { bessHour, bessSum, isInv } from './gridbess.js';
+import { INERTIA_UNITS, rocofTxt } from './gridinertia.js';
 import { curtailHour, isVre, roofK } from './gridvre.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
@@ -861,6 +862,8 @@ export function step(G, lc) {
         xEnd: Math.round(Math.max(0, -(r.x ?? 0)) * 10000) / 10000,
         shed: r.shed || 0,
         black: isNewBlack,
+        ...(r.M > 0 ? { m: Math.round(r.M), rocof: Math.round(r.rocof * 100) / 100 } : {}), // 1.57.0 残った発電機の慣性（kW·s）と、下がる速さ
+        ...(r.vreLost > 0 ? { vreLost: Math.round(r.vreLost), vreTrip: Math.round(r.vreTrip) } : {}),
         afc: !!(r.afc && r.afc.kw > 0.5),
         afcKw: Math.round((r.afc?.kw || 0) * 100) / 100,
       });
@@ -873,13 +876,19 @@ export function step(G, lc) {
       const limTxt = (r.govLimit || 0) > 0 ? `負荷制限の発電所が ${r.govLimit} 台あり、ガバナで応えられたのは ${fmtKw(r.govRespKw ?? r.govHead ?? 0)} だけだった。` : '';
       return `足りなかった ${fmtKw(dP)} のうち、回っていた発電機の余裕は ${fmtKw(headSum)} だけ（予備力の目標 ${Math.round(G.reserve * 100)}%＝${fmtKw(resGoal)}、いちばん大きい1台 ${fmtKw(biggestNet)}）。${limTxt}`;
     };
+    const vreTxt = r.vreLost > 0 ? `周波数の下がる速さが ${rocofTxt(r.rocof)} Hz/s（2 Hz/s を超えた）で、太陽光・風力の ${fmtKw(r.vreLost)} も一緒に止まった。` : ''; // 1.57.0
+    if (vreTxt) G.yr.vreTripN = (G.yr.vreTripN || 0) + 1;
+    if (vreTxt && !isNewBlack && !isShed) {
+      const tr = r.trippedInfo.reduce((a, b) => (b.out > a.out ? b : a));
+      addReport(G, { title: '太陽光・風力も一緒に止まった', what: `${nodeOf(G, tr.site).name}の${PLANTS[tr.type].short}（${fmtKw(tr.out)}）が止まった。${vreTxt}残りの発電機で支えきった。`, why: '慣性の不足', units: INERTIA_UNITS, ...(fqMain ? { fqAt: t, fqMain } : {}) });
+    }
     if (isNewBlack && !r.vCollapse) {
       const recMsg = r.bsFast
         ? '総合自動給電で復旧の手順を早めた（6 → 3 時間）。'
         : r.bs
           ? 'ブラックスタートできる電源から、6時間で復旧する。'
           : 'ブラックスタートできる電源がなく、復旧に3日かかる。';
-      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${freqNumReason()}${recMsg}`, why: '予備力の不足', units: INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
+      addReport(G, { title: '全域停電', what: `周波数が ${FREQ.black} Hz を超えて下がり、発電機が保護で外れた。${vreTxt}${freqNumReason()}${recMsg}`, why: vreTxt ? '慣性の不足' : '予備力の不足', units: vreTxt ? INERTIA_UNITS : INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
       note(G, '全域停電が起きた');
       G.blackoutFx = true;
     } else if (isShed) {
@@ -889,7 +898,7 @@ export function step(G, lc) {
       const dualTip = dualHelp.length
         ? ` もう片方の側に出している両サイクル発電所（${dualHelp.map((p) => nodeOf(G, p.site).name).join('・')}）がある。切り替えれば助けられる。`
         : '';
-      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${freqNumReason()}${dualTip}`, why: '予備力の不足', units: INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
+      addReport(G, { title: `負荷遮断（第${r.shed > 0.1 ? 2 : 1}段）`, what: `周波数が ${r.x0.toFixed(2)} Hz 下がりそうになり、需要の ${Math.round(r.shed * 100)}% を切り離した。${vreTxt}${freqNumReason()}${dualTip}`, why: vreTxt ? '慣性の不足' : '予備力の不足', units: vreTxt ? INERTIA_UNITS : INCIDENTS.genShort.units, ...(fqMain ? { fqAt: t, fqMain } : {}) });
     }
     if (r.over) {
       const op = r.overPlant ? G.plants.find((p) => p.id === r.overPlant) : null;
@@ -1270,7 +1279,8 @@ export function step(G, lc) {
   const hasVre = (roofK(G, t) > 0 && G.loads.some((l) => l.type === 'home')) || G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
   const bat = bessSum(G, t); // 1.56.0 11 番目＝蓄電池（正＝放電、負＝充電）、12 番目＝残りの割合
   const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), k === 'pv' ? roofSum : 0) * 10) / 10;
-  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : bat ? [null, null, null] : []), ...(bat ? [Math.round((batOut - batIn) * 10) / 10, Math.round(bat.k * 1000) / 1000] : [])]);
+  const rc = hasVre ? Math.min(9.9, Math.max(0, ...sol.results.map((r) => r.rocofN1 || 0))) : 0; // 1.57.0 13 番目＝1 台落ちたときに下がる速さ（Hz/s）
+  G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : bat ? [null, null, null] : []), ...(bat ? [Math.round((batOut - batIn) * 10) / 10, Math.round(bat.k * 1000) / 1000] : hasVre ? [null, null] : []), ...(hasVre ? [Math.round(rc * 100) / 100] : [])]);
   if (G.hist.length > 168) G.hist.shift();
   if (G.fqLog?.length) G.fqLog = G.fqLog.filter((e) => t - e.t < 168).slice(0, 20);
   G.t = t + 1;
