@@ -2817,3 +2817,8 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .fl-fml { background: var(--bg); border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: .88rem; font-variant-numeric: tabular-nums; }
 .fl-note { color: var(--muted); font-size: .84rem; }
 .fl-say { font-size: .95rem; }
+/* 1.59.0 深夜電力の表 */
+.gnighttbl { width: 100%; border-collapse: collapse; font-size: .85rem; margin: 4px 0; }
+.gnighttbl th { font-weight: 500; color: var(--muted); text-align: left; }
+.gnighttbl th, .gnighttbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.gnighttbl .num { text-align: right; font-variant-numeric: tabular-nums; }

@@ -15,6 +15,7 @@ import { tramLoadFactor, tramVolt } from './gridtrain.js';
 import { lampLoadFactor } from './gridlight.js';
 import { SURPLUS_HYDRO } from './gridcell.js';
 import { hotKw } from './gridhot.js';
+import { nightKw } from './gridnight.js';
 import { acFlow } from './gridac.js';
 import { BESS_DROOP, bessAt, bessPlan, bessRun, bessShadow, bessUsable, isInv, storeMax } from './gridbess.js';
 import { inertiaBase, inertiaShort, plantH, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
@@ -281,6 +282,7 @@ export function loadKw(G, ld, t, raw = false) {
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (G.townEv?.length) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
+  if (G.night && ld.type === 'home') return ld.kw * k + nightKw(G, ld, t); // 1.59.0 深夜電力の温水器
   return ld.hot ? ld.kw * k + hotKw(ld, t) : ld.kw * k; // 1.55.0 染物工場の湯
 }
 // 1つの時刻 t で全部の負荷に共通な部分（使用制限・季節・催し）を1回だけ求める。掛ける順は loadKw と同じ
@@ -300,6 +302,7 @@ export function loadKwC(G, ld, t, c) {
   if (ld.type === 'tram' && ld.train && !ld.train.auto) k *= tramLoadFactor(ld, t); // 1.29.0 チョッパ制御・回生ブレーキ
   if (ld.type === 'lamp' && ld.light && !ld.light.auto) k *= lampLoadFactor(ld); // 1.32.0 売り場の照明：1 − 0.3 × (1 − r)
   if (c.tev) k *= townEvK(G, ld, t); // 1.31.0 夏祭り・年末の大売り出し
+  if (G.night && ld.type === 'home') return ld.kw * k + nightKw(G, ld, t); // 1.59.0 深夜電力の温水器
   return ld.hot ? ld.kw * k + hotKw(ld, t) : ld.kw * k; // 1.55.0 染物工場の湯
 }
 // ---- 1.10.0 使用制限（戦後復興 E4b から、両モード）。渇水などで供給が足りないとき、運転のパネルで1つ選ぶ（いつでも変えられる）。

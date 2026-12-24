@@ -24,6 +24,7 @@ import * as Eu from './grideconui.js';
 import { info } from './help.js';
 import { bessDetailHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
+import { nightTownLine } from './gridnightui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
 const govDraft = new Map();
@@ -499,7 +500,7 @@ export function nodePanel(g, lc, id) {
       }).join('') : '<p class="small">まだありません</p>'}
       ${st ? `<p class="small">届いている割合 ${pct(st.r)} ・ 町の信用 ${pct(rep)}${rep < 1 ? '（停電があると下がり、1か月で戻る）' : ''}</p>` : ''}
       ${st && st.d > 1e-6 && st.dc != null ? `<p class="small">${townSrcText(st)}</p>` : ''}`;
-    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + roofTownHtml(g, id) + cellTownHtml(g, id) + hotTownHtml(g, id) + drTownHtml(g, id, loads));
+    h += dSec('demand', '需要', `${kw(total)}${pend.length ? `・申込 ${pend.length}` : ''}`, demBody + nightTownLine(g, id) + roofTownHtml(g, id) + cellTownHtml(g, id) + hotTownHtml(g, id) + drTownHtml(g, id, loads));
     if (Gm.townActive(g, n) && Gm.nodeOpen(g, n)) {
       h += bustleLine(g, id); // 1.31.0 賑わいの段
       h += dSec('invest', '町への投資', `${Gm.investLevel(g, id)}／${Gm.INVEST_MAX}段`, investRow(g, id));

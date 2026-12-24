@@ -20,6 +20,7 @@ import { dssOn, evalOrderHourFuel, plantFuelCost, recordEconStep, runChgStep } f
 import { DR_DISC, drAbleKw, drOn, expireMachAsks, recordDrHour } from './gridconsult.js';
 import { surplusHour } from './gridcell.js';
 import { hotKw, hotRate } from './gridhot.js';
+import { growNight, nightKw, nightYen } from './gridnight.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
@@ -148,6 +149,7 @@ function vqcOltcHour(G, lc, t, reach, stg6, sol) {
 
 export function step(G, lc) {
   const t = G.t;
+  if (G.night) growNight(G); // 1.59.0 温水器が広まる
   if ((G.era || 1) >= 7 && G.era7At == null) G.era7At = t; // 1.54.1 開発者モード・デモで現代から始めたとき
   if (t % 24 === 0) daily(G, lc);
   expireMachAsks(G); // 1.18.0 14日過ぎた工場の相談を終了する
@@ -1013,6 +1015,10 @@ export function step(G, lc) {
       rev += got * LOADS[ld.type].rate * war * qn;
       const full = ld.type === 'tram' ? loadKw(G, ld, t) * kt : loadKw(G, ld, t) * kg;
       if (ld.hot) rev -= hotKw(ld, t) * kg * gr * (LOADS.factory.rate - hotRate(ld)) * war * qn; // 1.55.0 夜にためる湯の分は 1 kWh 9 円
+      if (G.night && ld.type === 'home') {
+        const nk = nightKw(G, ld, t) * kg * gr;
+        if (nk > 0) (rev -= nk * (LOADS.home.rate - nightYen(G)) * war * qn), (G.yr.nightKwh = (G.yr.nightKwh || 0) + nk); // 1.59.0 温水器の分は夜の料金
+      }
       lostRev += Math.max(0, full - got) * LOADS[ld.type].rate * war * qn; // 1.26.0 届かなかった分の料金
     }
     if (drKw > 0) rev -= drKw * gr * LOADS.factory.rate * war * qn;

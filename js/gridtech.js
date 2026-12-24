@@ -306,6 +306,8 @@ export const TECHS = [
   { id: 'dss', era: 6, year: 1983, conf: true, opt: true, oilShock: true, name: '毎日の起動停止（DSS）', gates: ['econ'], k: 22, days: 10, opens: [{ dss: true }], opensText: '大型・重油・LNG の火力を夜に止めて朝に動かす運転', src: '相生 3 号（関西電力 1983）。日立評論 69 巻 10 号（1987-10）' },
   // 1.58.0
   { id: 'lowLoad', era: 6, year: 1987, conf: true, opt: true, oilShock: true, name: '低負荷運転（変圧運転）', gates: ['cycle'], k: 22, days: 10, opens: [{ mod: 'low' }], opensText: '大型・重油・LNG の火力の改造「低負荷運転」', src: '五井 2 号の改造工事（東京電力 1987）。日立評論 69 巻 10 号（1987-10）' },
+  // 1.59.0
+  { id: 'nightP', era: 6, year: 1964, conf: true, opt: true, name: '深夜電力', gates: ['econ'], k: 18, days: 9, opens: [{ night: true }], opensText: '夜の安い料金（住宅に電気温水器が広まる）', src: '日本電機工業会「電力の負荷平準化推進のための調査・研究報告書」（2000-03）' },
   // 1.48.0 水車の研究（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
   { id: 'turbFrancis', era: 2, year: 1907, conf: true, opt: true, name: 'フランシス水車', gates: ['turbine'], k: 18, days: 9, opens: [{ turb: 'francis' }], opensText: '建てるとき・取り替えのときに選べる水車「フランシス水車」', src: '駒橋発電所 1907（スイス Escher Wyss 製・国立科学博物館。確かめられた早い例）' },
   { id: 'turbKaplan', era: 5, year: null, yearText: '1950 年代には大きな機械', conf: false, opt: true, name: 'カプラン水車（プロペラ水車）', gates: ['turbine'], k: 20, days: 10, opens: [{ turb: 'prop' }], opensText: '建てるとき・取り替えのときに選べる水車「プロペラ水車（カプラン）」', src: '本名発電所 30,000 kW・落差 36.1 m（日立評論 1956-02。初出は未確認）' },
@@ -313,13 +315,14 @@ export const TECHS = [
   // 1.54.0 現代
   { id: 'windGen', era: 7, year: 1991, conf: true, name: '風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'wind' }], opensText: '風力発電所', src: 'ATOMICA 01-05-01-05（竜飛ウィンドパーク 1991）' },
   { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
+  { id: 'dayHeat', era: 7, year: 2022, conf: false, opt: true, after: 'nightP', name: '昼に沸かす給湯機', gates: ['pv'], k: 22, days: 10, opens: [{ night: true }], opensText: '温水器の湯を、太陽光の出る昼に沸かす切り替え', src: '経済産業省の審議会資料（原文は未確認）' }, // 1.59.0
   { id: 'gfm', era: 7, year: null, yearText: '2020 年代（研究が進む）', conf: false, opt: true, after: 'bess', name: 'グリッドフォーミング', gates: ['bess'], k: 25, days: 12, opens: [{ gfm: true }], opensText: '蓄電池に慣性の働き（建ててある蓄電池にも効く）', src: '国の研究開発は 2022〜2026 年度（NEDO。原文は未確認）' }, // 1.57.0
   { id: 'bess', era: 7, year: 2015, conf: true, name: '大型の蓄電池', gates: ['bess'], k: 25, days: 12, opens: [{ plant: 'bess' }], opensText: '蓄電池', src: '南早来変電所の蓄電池 15 MW・60 MWh（2015 年 12 月。住友電工の資料）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 

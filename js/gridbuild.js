@@ -23,6 +23,7 @@ import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pi
 import { maybeAskDriveOnFactory } from './griddrive.js';
 import { maybeAskCellOnFactory } from './gridcell.js';
 import { applyHot, hotRate, maybeAskHotOnFactory } from './gridhot.js';
+import { nightDayKwh, nightYen } from './gridnight.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
@@ -1304,7 +1305,8 @@ export function assessApp(G, lc, appId) {
   let dayKwh = 0;
   for (let k = 0; k < 24; k++) dayKwh += loadKw(G, { town: app.town, type: app.type, kw: app.kw, cap: false }, G.t + k);
   const war = evOn(G, 'priceWar', G.t) ? 0.8 : 1;
-  const revPerDay = dayKwh * LOADS[app.type].rate * war;
+  const nightDay = app.type === 'home' ? app.kw * nightDayKwh(G) : 0; // 1.59.0 温水器の分は夜の料金
+  const revPerDay = (dayKwh * LOADS[app.type].rate - nightDay * (LOADS.home.rate - nightYen(G))) * war;
 
   // 道がない・または 11 kV 以上の線があるが変圧器がない
   if (!p.net) {
@@ -1940,6 +1942,7 @@ function netAvgRate(G, net, s) {
       const w = ld.kw * D.shape.reduce((a, b) => a + b, 0) * sK;
       sumW += w;
       sumRateW += w * D.rate;
+      if (G.night && ld.type === 'home') (sumW += ld.kw * nightDayKwh(G)), (sumRateW += ld.kw * nightDayKwh(G) * nightYen(G)); // 1.59.0 温水器の分
       if (ld.hot) (sumW += ld.kw * ld.hot.r), (sumRateW += ld.kw * ld.hot.r * hotRate(ld)); // 1.55.0 湯の分（契約 1 kW に 1 日 1.0 kWh × r）
     }
     if (sumW > 0) {

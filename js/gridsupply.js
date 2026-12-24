@@ -5,7 +5,7 @@ import * as Gm from './grid.js';
 import * as Dv from './griddev.js';
 import * as Mn from './gridmenu.js';
 import {
-  A, detailOpen, DEV, devMode, drawPanel, G, gridState, kw, pct, pic, timeLabel, yen, yenShort,
+  A, detailOpen, DEV, devMode, drawPanel, G, gridState, kw, pct, pic, save, timeLabel, yen, yenShort,
 } from './gridui.js';
 import { focusOn, netsHtml, nowSheet } from './gridfx.js';
 import { goUnit, plantState, unitButtons } from './gridsel.js';
@@ -14,6 +14,7 @@ import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
 import { info } from './help.js';
 import { bessSupply } from './gridbessui.js';
 import { inertiaSupply } from './gridinertiaui.js';
+import { nightBind, nightSupply } from './gridnightui.js';
 import { hTop, vreBands, vreLegend, vreSupply } from './gridvreui.js';
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
@@ -147,6 +148,10 @@ export function supplyPanel(g, lc) {
   const ine = inertiaSupply(g, lc);
   const ineSec = ine ? sec('sup-inertia', `慣性${info('inertia')}`, ine.sum, ine.html, ine.ng ? 'ng' : '') : '';
 
+  // 1.59.0 深夜電力（研究のあと）
+  const ngt = nightSupply(g);
+  const nightSec = ngt ? sec('sup-night', '深夜電力', ngt.sum, ngt.html) : '';
+
   // 6. 今年の発電の割合
   const curMix = Mn.genMixOf(g.yr);
   const prevY = g.years?.length ? g.years[g.years.length - 1] : null;
@@ -178,6 +183,7 @@ export function supplyPanel(g, lc) {
       ${riverSec}
       ${vreSec}
       ${batSec}
+      ${nightSec}
       ${mixSec}
       ${devSec}`,
     bind: ({ onAll, root }) => {
@@ -188,6 +194,7 @@ export function supplyPanel(g, lc) {
           else detailOpen.delete(d.dataset.dsec);
         }),
       );
+      nightBind({ onAll, g, toast: A.toast, done: async () => { await save(); drawPanel(true); } });
       onAll('[data-nowsheet]', 'click', nowSheet);
       onAll('[data-focus]', 'click', (e) => {
         const [kind, id] = e.currentTarget.dataset.focus.split(':');
