@@ -363,7 +363,25 @@ export const LINES = {
   ac500: { name: '交流送電 500 kV', short: '交流 500 kV', kv: 500, cap: 1500000, r: 0.015, cost: 3500, era: 6, hv: true, gates: ['line'], masteredGate: true, perf: 'line', blueprint: 'line500' },
 };
 export const lineKv = (l) => l?.runKv || LINES[l.kind].kv;
-export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap);
+// 1.60.0 電線の種類（66 kV 以上の架空の線。l.wire、ないときは cu＝前からの値）。r・cap・cost はその電圧の値にかける倍率
+// tal の 1.6 倍だけ電線メーカーのカタログの値（原文は未確認）。ほかはゲームの値。内容決め 試作/送電線の電線_内容決め.md
+export const WIRES = {
+  cu: { name: '硬銅より線', short: '硬銅', era: 2, r: 1, cap: 1, cost: 1 },
+  al: { name: '鋼心アルミより線', short: '鋼心アルミ', era: 3, r: 1, cap: 1, cost: 0.85 },
+  alb: { name: '太い鋼心アルミより線', short: '太い鋼心アルミ', era: 3, r: 0.6, cap: 1.4, cost: 1.25 },
+  tal: { name: '鋼心耐熱アルミ合金より線', short: '耐熱アルミ', era: 6, r: 1, cap: 1.6, cost: 1.1 },
+};
+export const WIRE_KV = 66;
+export const WIRE_MULTI_KV = 275; // この電圧からは、もとの値が太い多導体（al はない）
+export const REWIRE_K = 0.4; // 張り替え：新設の 40%
+export const wireList = (kv) => Object.keys(WIRES).filter((w) => w !== 'al' || kv < WIRE_MULTI_KV);
+export const wireAt = (w, kv) => (w === 'al' && kv >= WIRE_MULTI_KV ? 'cu' : w || 'cu'); // 電圧を上げたあとの電線
+export const wireR = (w) => (WIRES[w] || WIRES.cu).r;
+export const wireCost = (w) => (WIRES[w] || WIRES.cu).cost;
+export const wireName = (w, kv) => (kv >= WIRE_MULTI_KV ? (w === 'alb' ? '太い多導体' : w === 'tal' ? '耐熱アルミの多導体' : '標準の多導体') : (WIRES[w] || WIRES.cu).name);
+export const wireShort = (w, kv) => (kv >= WIRE_MULTI_KV ? (w === 'alb' ? '太い' : w === 'tal' ? '耐熱アルミ' : '標準') : (WIRES[w] || WIRES.cu).short);
+export const wireLineOk = (l) => !!l && !LINES[l.kind].dc && lineKv(l) >= WIRE_KV && !(l.cableKm > 0);
+export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap) * (l?.wire ? (WIRES[l.wire] || WIRES.cu).cap : 1);
 // 1.37.0 送電線の輪：線の作用インダクタンス mH/km（架空。講義の概略 1.3。275・500 kV は多導体で小さくした〔ゲームの値〕。500 kV を 275 kV で使う線も 0.85）。海底ケーブルの部分は 0.35
 export const LINE_L = { ac275: 1.0, ac500: 0.85 };
 export const LINE_L0 = 1.3;

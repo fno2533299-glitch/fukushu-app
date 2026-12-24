@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import {
-  convEff, convsAt, DAM_HOURS, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
+  wireR, convEff, convsAt, DAM_HOURS, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
   lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, nucInspDays, optOn, plantFuel, plantGov, plantLo, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
@@ -702,10 +702,10 @@ function treeFlows(net, inj, G = null, t = 0) {
 export const netFlowsTree = (net, inj, G, t = 0) => treeFlows({ ...net, dc: true, edges: net.edges.map((e) => ({ ...e, a: lineVEnd(G, e, 'a'), b: lineVEnd(G, e, 'b') })) }, inj, null, t);
 export const netFlowsDc = (net, inj, G, t = 0) => loopFlows(net, inj, G, t);
 // 線の損失（kW）：交流は (P²+Q²)R/V²、直流は I²R（R は往復）。P・Q は kW・kvar、V は kV（1.11.0 runKv：500 kV 設計を 275 kV で使うとき）
-export function lineLoss(kind, km, n, p, q = 0, runKv = null) {
+export function lineLoss(kind, km, n, p, q = 0, runKv = null, wire = null) {
   const K = LINES[kind];
   const kv = runKv || K.kv;
-  return ((p * p + q * q) * ((K.r * km) / n)) / (kv * kv) / 1000;
+  return ((p * p + q * q) * (((wire ? K.r * wireR(wire) : K.r) * km) / n)) / (kv * kv) / 1000;
 }
 // 発電所の構内の線（町はずれ 0.3 km）。直流だけ損失を数える（回線は 50 kW ごとに1つ）
 const feederLoss = (p, out) => (P(p).ac ? 0 : lineLoss('dc200', 0.3, Math.ceil(p.kw / LINES.dc200.cap), out));
@@ -1337,7 +1337,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     for (const e of net.edges) {
       const f = flows.get(e.id) || { p: 0, q: 0 };
       const n = lineCircuits(e, t);
-      f.loss = lineLoss(e.kind, e.km, n, f.p, net.dc ? 0 : f.q, e.runKv);
+      f.loss = lineLoss(e.kind, e.km, n, f.p, net.dc ? 0 : f.q, e.runKv, e.wire);
       const cap1 = net.dc ? lineCap(e) : lineCapAt(e, f0 || 50, t);
       const S = Math.hypot(f.p, net.dc ? 0 : f.q);
       f.util = cap1 * n > 1e-9 ? S / (cap1 * n) : S > 1e-6 ? 99 : 0;

@@ -2822,3 +2822,11 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gnighttbl th { font-weight: 500; color: var(--muted); text-align: left; }
 .gnighttbl th, .gnighttbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .gnighttbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 1.60.0 電線の表 */
+.gwiretbl { width: 100%; border-collapse: collapse; font-size: .8rem; margin: 4px 0; }
+.gwiretbl th { font-weight: 400; color: var(--muted); text-align: left; vertical-align: bottom; }
+.gwiretbl th small { display: block; font-size: .72rem; }
+.gwiretbl th, .gwiretbl td { padding: 5px 3px; border-bottom: 1px solid var(--line); }
+.gwiretbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.gwiretbl tr.on td { font-weight: 600; background: var(--m1); }
+.gwires .btn { flex: 1 1 40%; }

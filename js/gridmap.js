@@ -477,7 +477,7 @@ function topInner(g) {
     const upWork = !building && l.upAt > t;
     // 1.7.4：拡大して線の名前が出るときは、いま送っている量も
     const shortL = Gm.lineShort(l);
-    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : upWork ? `${shortL} 昇圧工事 あと${hoursText(l.upAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
+    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : upWork && l.upWire ? `${shortL} 張り替え あと${hoursText(l.upAt - t)}` : upWork ? `${shortL} 昇圧工事 あと${hoursText(l.upAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
     const mk = markOf(l.id);
     // 1.8.1：名前を出すか・どこに置くかは、地点の名前を決めたあと（placeLineLabels）。ここでは候補に入れるだけ
     if (L2.len > 70 || selLine === l.id || cAdd || upWork) lineLabs.push({ l, K, L2, a, b, label, building, cAdd: !!cAdd, upWork, hzT, flowing, mk, sel: selLine === l.id });

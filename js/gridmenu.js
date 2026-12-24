@@ -384,6 +384,10 @@ export function actText(g, kind, x = {}) {
       return `${Gm.lineName(g, x.line || x)}を 500 kV に上げる工事を始めた（完了まであと${hoursText(x.hours)}）`;
     case 'up':
       return `${Gm.lineName(g, x.line || x)}を ${Gm.LINES[x.to || x.line?.upKind]?.kv || ''} kV に上げる工事を始めた（完了まであと${hoursText(x.hours)}）`;
+    case 'rewire':
+      return `${Gm.lineName(g, x.line)}の電線を${Gm.wireName(x.wire, Gm.lineKv(x.line))}に張り替える工事を始めた（完了まであと${hoursText(x.hours)}）`;
+    case 'doneRewire':
+      return `${Gm.lineName(g, x)}の電線の張り替えが終わった`;
     case 'doneUp':
       return `${Gm.lineName(g, x)}の昇圧工事が終わった`;
     case 'reclose':
@@ -461,7 +465,7 @@ export function underWork(g) {
   for (const l of g.lines) {
     for (const [o, at] of Object.entries(l.optAt || {})) if (at > g.t) s.add(`${l.id}#${o}`); // 1.6.1 後付けの対策の工事
     for (const c of l.cAdd || []) if ((c.readyAt ?? c) > g.t) s.add(`circ:${l.id}:${c.id ?? c}`); // 1.10.2 回線の増設の工事
-    if (l.upAt > g.t) s.add(`up:${l.id}`); // 1.46.0 昇圧工事
+    if (l.upAt > g.t) s.add(`${l.upWire ? 'wire' : 'up'}:${l.id}`); // 1.46.0 昇圧工事
   }
   for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (at > g.t) s.add(`sub:${x.id}#${o}`); // 1.23.0 変電所の後付け保護リレー
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (at > g.t) s.add(`${h.id}#${o}`);
@@ -490,6 +494,7 @@ export function finished(g, before) {
     const left = new Set((l.cAdd || []).map((c) => `circ:${l.id}:${c.id ?? c}`));
     for (const k of before) if (k.startsWith(`circ:${l.id}:`) && !left.has(k)) out.push({ kind: 'circ', x: l });
     if (before.has(`up:${l.id}`) && !(l.upAt > g.t)) out.push({ kind: 'up', x: l });
+    if (before.has(`wire:${l.id}`) && !(l.upAt > g.t)) out.push({ kind: 'rewire', x: l }); // 1.60.0
   }
   for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (before.has(`sub:${x.id}#${o}`) && at <= g.t) out.push({ kind: 'subOpt', x: { sub: x, opt: o } });
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (before.has(`${h.id}#${o}`) && at <= g.t) out.push({ kind: 'hvdcOpt', x: { hvdc: h, opt: o } });
@@ -504,7 +509,7 @@ export function finished(g, before) {
   for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', up: 'doneUp', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', lab: 'doneLab', doneTech: 'doneTech' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', up: 'doneUp', rewire: 'doneRewire', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', lab: 'doneLab', doneTech: 'doneTech' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {

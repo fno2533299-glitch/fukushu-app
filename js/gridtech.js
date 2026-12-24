@@ -307,6 +307,9 @@ export const TECHS = [
   // 1.58.0
   { id: 'lowLoad', era: 6, year: 1987, conf: true, opt: true, oilShock: true, name: '低負荷運転（変圧運転）', gates: ['cycle'], k: 22, days: 10, opens: [{ mod: 'low' }], opensText: '大型・重油・LNG の火力の改造「低負荷運転」', src: '五井 2 号の改造工事（東京電力 1987）。日立評論 69 巻 10 号（1987-10）' },
   // 1.59.0
+  // 1.60.0 送電線の電線
+  { id: 'acsr', era: 3, year: 1920, conf: true, opt: true, name: '鋼心アルミより線（ACSR）', gates: ['line'], k: 15, days: 8, opens: [{ wire: 'al' }, { wire: 'alb' }], opensText: '66 kV 以上の送電線の電線「鋼心アルミより線」', src: '電線総合技術センター「電線の歴史」（1920 年、河川横断に日本で初めて採用）' },
+  { id: 'tacsr', era: 6, year: null, yearText: '1970 年ごろから', conf: false, opt: true, after: 'acsr', name: '耐熱アルミ合金の電線（TACSR）', gates: ['line'], k: 22, days: 10, opens: [{ wire: 'tal' }], opensText: '66 kV 以上の送電線の電線「鋼心耐熱アルミ合金より線」', src: '日本大百科全書「鋼心アルミ撚り線」（初めて使った年は未確認）' },
   { id: 'nightP', era: 6, year: 1964, conf: true, opt: true, name: '深夜電力', gates: ['econ'], k: 18, days: 9, opens: [{ night: true }], opensText: '夜の安い料金（住宅に電気温水器が広まる）', src: '日本電機工業会「電力の負荷平準化推進のための調査・研究報告書」（2000-03）' },
   // 1.48.0 水車の研究（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
   { id: 'turbFrancis', era: 2, year: 1907, conf: true, opt: true, name: 'フランシス水車', gates: ['turbine'], k: 18, days: 9, opens: [{ turb: 'francis' }], opensText: '建てるとき・取り替えのときに選べる水車「フランシス水車」', src: '駒橋発電所 1907（スイス Escher Wyss 製・国立科学博物館。確かめられた早い例）' },
@@ -322,7 +325,7 @@ export const TECHS = [
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
@@ -331,6 +334,7 @@ function matchOpen(o, q) {
   if (q.size && o.size && o.size[0] === q.size[0] && o.size[1] === q.size[1]) return true;
   if (q.line !== undefined && o.line === q.line) return true;
   if (q.lineOpt !== undefined && o.lineOpt === q.lineOpt) return true;
+  if (q.wire !== undefined && o.wire === q.wire) return true; // 1.60.0
   if (q.conv !== undefined && o.conv === q.conv) return true;
   if (q.fc !== undefined && o.fc === q.fc) return true;
   if (q.subSize !== undefined && o.subSize === q.subSize) return true;

@@ -14,7 +14,7 @@ import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
-  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, whyHtml, yenPayHtml,
+  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
 import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
@@ -25,6 +25,7 @@ import { info } from './help.js';
 import { bessDetailHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
+import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
 const govDraft = new Map();
@@ -1021,7 +1022,8 @@ export function linePanel(g, lc, id) {
   const cAdd = l.cAdd?.length ? `（+${l.cAdd.length}回線 増設工事中 あと${Mn.hoursText(Math.max(1, Math.min(...l.cAdd.map((c) => c.readyAt)) - t))}）` : '';
   const up500Work = l.up500At > t ? `（500 kV に上げる工事中 あと${Mn.hoursText(l.up500At - t)}・工事中は 275 kV のまま動く）` : '';
   const upNextK = l.upAt > t && l.upKind ? Gm.LINES[l.upKind] : null;
-  const upWork = upNextK ? `（${upNextK.kv} kV に上げる工事中 あと${Mn.hoursText(l.upAt - t)}・${l.n > 1 ? '1 回線止めている' : '止めている'}）` : '';
+  const upWork = l.upAt > t && l.upWire ? `（電線の張り替え中 あと${Mn.hoursText(l.upAt - t)}・${l.n > 1 ? '1 回線止めている' : '止めている'}）` : upNextK ? `（${upNextK.kv} kV に上げる工事中 あと${Mn.hoursText(l.upAt - t)}・${l.n > 1 ? '1 回線止めている' : '止めている'}）` : '';
+  const canWire = Gm.wireLineOk(l) && wireChoices(g, lc, Gm.lineKv(l), l.wire || 'cu').length > 1; // 1.60.0
   const canUp500 = l.kind === 'ac500' && l.runKv === 275 && !(l.up500At > t);
   const qu = canUp500 ? Gm.quoteUpgradeLine(g, lc, id) : null;
   const nextKind = Gm.UP_NEXT[l.kind];
@@ -1069,9 +1071,11 @@ export function linePanel(g, lc, id) {
     canUp500 ? `<button class="btn" data-up500>500 kV に上げる<small>${qu.ok ? `${A.num(qu.cost)} コイン${qu.yen > 0 ? `＋${yenShort(qu.yen)}` : ''}・${qu.hours}時間` : A.esc(qu.why)}</small></button>` : '',
     nextKind ? `<button class="btn" data-upline>${Gm.LINES[nextKind].kv} kV に上げる<small>${qUp.ok ? `${A.num(qUp.cost)} コイン${qUp.yen > 0 ? `＋${yenShort(qUp.yen)}` : ''}・${qUp.hours}時間` : A.esc(qUp.why)}</small></button>` : '',
     `<button class="btn" data-circ>回線の増設<small>${qc.ok ? `${A.num(qc.cost)} コイン${qc.yen > 0 ? `＋${yenShort(qc.yen)}` : ''}・${qc.hours}時間` : A.esc(qc.why)}</small></button>`,
+    canWire ? '<button class="btn" data-rewire>電線を張り替える<small>鉄塔はそのまま</small></button>' : '',
     canOpt ? '<button class="btn" data-addopts>対策を足す<small>後から（費用は割増）</small></button>' : '',
   ].filter(Boolean);
   const statBody = `<p class="small">状態：${stTxt} ・ 送れる量 <b>${kw(capNowTotal)}</b>${liveC < l.n ? `（通常 ${kw(capNormalTotal)}）` : ''}${f && !l.hzTrip && liveC > 0 ? ` ・ 流れ ${kw(f.p)} ・ 使用率 <b class="${f.util > 1 ? 'gneg' : f.util > 0.9 ? 'gcaut' : ''}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>
+    ${wireLine(l)}
     ${cableDetail}
     ${!K.dc && (Gm.isSplitSite(g, l.a) || Gm.isSplitSite(g, l.b)) ? `<p class="small">接続する側：${[l.a, l.b].filter((nid) => Gm.isSplitSite(g, nid)).map((nid) => `${A.esc(Gm.nodeOf(g, nid).name)}は ${Gm.lineSideAt(l, nid) ? `${Gm.lineSideAt(l, nid)} Hz 側` : '未選択'}`).join('・')}（地点の詳細で変えられる）</p>` : ''}
     <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%${l.cableKm > 0 ? ` ・ ケーブル損傷 1年に ${cutPerYear.toFixed(1)}回ほど` : ''}</p>
@@ -1095,6 +1099,7 @@ export function linePanel(g, lc, id) {
       onAll('[data-circ]', 'click', () => circuitDialog(id));
       onAll('[data-up500]', 'click', () => up500Dialog(id));
       onAll('[data-upline]', 'click', () => upDialog(id));
+      onAll('[data-rewire]', 'click', () => rewireDialog(id));
       onAll('[data-reclose]', 'click', async () => {
         const g2 = G();
         const r = Gm.recloseLine(g2, learningNow(), id);

@@ -21,6 +21,7 @@ import { info } from './help.js';
 import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { vreBuildHtml } from './gridvreui.js';
+import { rewireBody, wireBuildHtml, wireChoices } from './gridwireui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
 // ---- 1.5.2 地点のメニュー（SAO 風）：地点の横に丸いボタンを縦に並べ、「建設」「線を引く」「撤去」はさらに横へ枝分かれ ----
@@ -259,6 +260,29 @@ export function upDialog(id) {
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-bgo]', 'click', (e) => pay(qu, `${Gm.lineName(g, l)}の ${toK.kv} kV 昇圧`, () => Gm.startUpLine(G(), learningNow(), id), null, 'up', e.currentTarget.dataset.bgo));
+    },
+  );
+}
+// 1.60.0 電線の張り替え（鉄塔はそのまま）
+export function rewireDialog(id, sel = null) {
+  const g = G(), lc = learningNow();
+  const l = g.lines.find((x) => x.id === id);
+  if (!l) return;
+  const kv = Gm.lineKv(l), cur = l.wire || 'cu';
+  const w = sel || wireChoices(g, lc, kv, cur).find((x) => x !== cur);
+  if (!w) return;
+  const qu = Gm.quoteRewire(g, lc, id, w);
+  const c1 = Gm.lineCap(l);
+  const work = l.n > 1 ? `工事の間は回線が 1 つ減り、送れる量が ${kw(c1 * l.n)} → ${kw(c1 * (l.n - 1))} になる。` : `工事の間${qu.ok ? `（${qu.hours}時間）` : ''}は線が止まる。`;
+  sheet(
+    `<h2>電線を張り替える</h2>
+    <p class="small">${A.esc(Gm.lineName(g, l))}。鉄塔はそのままで、電線だけを替える。${work}</p>
+    ${rewireBody(g, lc, l, w)}
+    ${qu.ok ? `${costRowHtml(qu, g, lc)}<p class="small">残高 ${coinText(balance())}${qu.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（新しく引く費用の ${Math.round(Gm.REWIRE_K * 100)}%・${qu.hours}時間）</p>${yenPayHtml(qu, g, lc, '工事を始める')}` : whyHtml(qu)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-wire]', 'click', (e) => rewireDialog(id, e.currentTarget.dataset.wire));
+      onAll('[data-bgo]', 'click', (e) => pay(qu, `${Gm.lineName(g, l)}の電線の張り替え`, () => Gm.startRewire(G(), learningNow(), id, w), null, 'rewire', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -975,7 +999,9 @@ export function renderBuildCardInto(sb) {
     const K = Gm.LINES[U.B.lk];
     if (U.B.lk === 'ac500' && U.B.run275 == null) U.B.run275 = !lc.blueprint?.line500 && !!lc.blueprint?.line275;
     const run275 = U.B.lk === 'ac500' && !!U.B.run275;
-    q = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: U.B.opts, run275 });
+    const kvW = run275 ? 275 : K.kv;
+    if (U.B.wire && !(kvW >= Gm.WIRE_KV && Gm.wireList(kvW).includes(U.B.wire))) U.B.wire = null; // 1.60.0
+    q = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: U.B.opts, run275, wire: U.B.wire });
     for (const k of Object.keys(U.B.opts)) {
       if (U.B.opts[k] && Gm.LINE_OPTS[k]?.cableOnly && !q.ok) {
         const q0 = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts, [k]: false }, run275 });
@@ -988,8 +1014,9 @@ export function renderBuildCardInto(sb) {
     const r = { direct: Gm.routeInfo(g, U.B.from, U.B.to, 'direct'), detour: Gm.routeInfo(g, U.B.from, U.B.to, 'detour') };
     if (q.seaKm != null || q.cableKm > 0) for (const k of ['direct', 'detour']) if (!r[k].hazards.includes('coast')) r[k].hazards = [...r[k].hazards, 'coast'];
     if (q.cableKm > 0) for (const k of ['direct', 'detour']) if (!r[k].hazards.includes('anchor')) r[k].hazards = [...r[k].hazards, 'anchor'];
-    const capNow = run275 ? Gm.LINES.ac275.cap : K.cap;
-    const lossFull = Gm.lineLoss(U.B.lk, r[U.B.route].km, 1, capNow, 0, run275 ? 275 : null) / capNow;
+    const capNow = Gm.lineCap({ kind: U.B.lk, runKv: run275 ? 275 : null, wire: U.B.wire });
+    const lossFull = Gm.lineLoss(U.B.lk, r[U.B.route].km, 1, capNow, 0, run275 ? 275 : null, U.B.wire) / capNow;
+    const wireHtml = wireBuildHtml(g, lc, { kind: U.B.lk, runKv: run275 ? 275 : null, km: r[U.B.route].km, wire: U.B.wire || 'cu', cableKm: q.cableKm || 0, open: !!U.B.wireOpen });
     const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([, O]) => (!O.era || Gm.eraStatus(g, O.era, 0, lc) === 'ok') && (!O.cableOnly || q.cableKm > 0) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
     const mode500 = U.B.lk === 'ac500'
       ? `<div class="gseg">${[[false, '500 kV で使う'], [true, '500 kV 設計・275 kV で使う']].map(([v, lb]) => `<button class="btn small ${run275 === v ? 'on' : ''}" data-brun275="${v ? '1' : '0'}">${lb}</button>`).join('')}</div>${run275 ? `<p class="small">500 kV の設計図がなくても建てられる。あとで線の費用の ${Math.round(Gm.UP500_COST_K * 10)} 割・工期 ${Gm.UP500_HOURS_DIV} 分の 1 で 500 kV に上げられる（工事の間も 275 kV で動く）</p>` : ''}`
@@ -1008,10 +1035,10 @@ export function renderBuildCardInto(sb) {
     ctrl = `${mode500}<div class="gseg groute">${['direct', 'detour'].map((k) => `<button class="btn small ${U.B.route === k ? 'on' : ''}" data-broute="${k}">${k === 'direct' ? 'まっすぐ' : '回り道'}<small>${r[k].km.toFixed(1)} km ・ 危険：${hazardText(r[k].hazards)}</small></button>`).join('')}</div>`;
     price = q.ok ? costRowHtml(q) : whyHtml(q);
     notes = `${protoWarn(q)}${q.ok && q.hzDiff ? `<p class="gwarnhz">${A.esc(q.warn)}</p>` : ''}${q.ok && q.loop ? `<p class="small gloopnote">${A.esc(Gm.LOOP_NOTE)}</p>` : ''}${q.ok && q.needSub.length ? `<div class="gswarn">建設はできますが、${q.needSub.map((x) => Gm.nodeOf(g, x).name).join('・')}に変電所（建設 → 変圧器）を建てるまで電気は流れません。</div>` : ''}`;
-    optsHtml = opts ? `<details class="gopts"><summary>対策（${Object.values(U.B.opts).filter(Boolean).length}）${r[U.B.route].hazards.length ? `<span class="ghaz">この区間：${hazardText(r[U.B.route].hazards, true)}</span>` : ''}</summary>${opts}</details>` : '';
+    optsHtml = wireHtml + (opts ? `<details class="gopts"><summary>対策（${Object.values(U.B.opts).filter(Boolean).length}）${r[U.B.route].hazards.length ? `<span class="ghaz">この区間：${hazardText(r[U.B.route].hazards, true)}</span>` : ''}</summary>${opts}</details>` : '');
     perf = `<p class="small">1回線で送れる量 ${kw(capNow)} ・ いっぱいに流すと損失 ${(lossFull * 100).toFixed(1)}%${lossFull > 0.1 ? '（<b class="gneg">大きい</b>）' : ''}${run275 ? '（太い電線なのでふつうの 275 kV より損失が小さい。あとから 500 kV に上げられる）' : ''}</p>${straitNote}${cableNote}`;
     what = `${run275 ? '交流 500 kV（275 kV で使用）' : K.short}（${(q.km || 0).toFixed(1)} km）`;
-    doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275 });
+    doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275, wire: U.B.wire });
   } else if (U.B.kind === 'hvdc') {
     U.B.opts ||= {};
     q = Gm.quoteHvdc(g, lc, { a: U.B.from, b: U.B.to, kw: U.B.kw, opts: U.B.opts });
@@ -1129,6 +1156,8 @@ export function renderBuildCardInto(sb) {
   on('[data-bfckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bfckw)), syncSheet(true)));
   on('[data-bhkw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bhkw)), syncSheet(true)));
   on('[data-broute]', 'click', (e) => ((U.B.route = e.currentTarget.dataset.broute), refreshBuild()));
+  on('.gwireopts', 'toggle', (e) => (U.B.wireOpen = e.currentTarget.open)); // 1.60.0
+  on('[data-wire]', 'click', (e) => ((U.B.wire = e.currentTarget.dataset.wire === 'cu' ? null : e.currentTarget.dataset.wire), (U.B.wireOpen = true), syncSheet(true)));
   on('[data-brun275]', 'click', (e) => ((U.B.run275 = e.currentTarget.dataset.brun275 === '1'), syncSheet(true)));
   on('[data-bopt]', 'change', (e) => {
     U.B.opts[e.target.dataset.bopt] = e.target.checked;
@@ -1201,6 +1230,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'hvdcOpt') act('hvdcOpt', r), mark(r.hvdc.id, 'work');
   else if (kind === 'up500') act('up500', r), mark(r.line.id, 'work');
   else if (kind === 'up') act('up', r), mark(r.line.id, 'work');
+  else if (kind === 'rewire') act('rewire', r), mark(r.line.id, 'work'); // 1.60.0
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0
   else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
   if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);
@@ -1240,10 +1270,11 @@ export function lineCircuitStatus(l, t) {
   if (l.downUntil > t) return `修理中（あと ${Mn.hoursText(l.downUntil - t)}）`;
   const ds = Gm.downCircuits(l, t);
   if (l.upAt > t && l.upKind) {
-    const toKv = Gm.LINES[l.upKind]?.kv || '';
+    const upW = l.upWire ? '電線の張り替え' : '昇圧工事';
+    const toKv = l.upWire ? Gm.wireShort(l.upWire, Gm.lineKv(l)) : `${Gm.LINES[l.upKind]?.kv || ''} kV`;
     const upLeft = Mn.hoursText(l.upAt - t);
-    if (l.n <= 1) return `昇圧工事で止めている（${toKv} kV へ・あと ${upLeft}）`;
-    const base = `昇圧工事で 1 回線止めている（${toKv} kV へ・あと ${upLeft}）`;
+    if (l.n <= 1) return `${upW}で止めている（${toKv} へ・あと ${upLeft}）`;
+    const base = `${upW}で 1 回線止めている（${toKv} へ・あと ${upLeft}）`;
     if (!ds.length) return base;
     const live = Gm.lineCircuits(l, t);
     return `${base}・${ds.length}回線が修理中${live <= 0 ? '（すべて停止）' : ''}（あと ${Mn.hoursText(ds[0].until - t)}）`;
