@@ -4,7 +4,7 @@
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
-  nucInspDays, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
+  nucInspDays, OLTC_DAY_LIMIT, openEra, optOn, plantFuel, plantMin, PLANTS, PUMPED_HOURS, rnd, seasonOf, SEASONS, shuntActiveAt, shuntMvar, SUB_INRUSH_RATE, SUB_TAPS, TURBINES, YEAR_DAYS, yearOf,
 } from './griddata.js';
 import {
   DROOP, evOn, explainStep, FREQ, fuelPrice, lineCircuits, lineVEnd, lineVEndS, loadKw, nodeIdOf, nucInspecting, P, plantEff, plantReady, pondMax, pondRaw, pumpedEff, RESTRICT_TYPES,

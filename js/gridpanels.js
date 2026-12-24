@@ -13,7 +13,7 @@ import {
 import { act, band, drainAlerts, focusOn } from './gridfx.js';
 import { goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, stateOf, unitButtons } from './gridsel.js';
 import { bindOutlook, outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
-import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid } from './gridquiz.js';
+import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
 import { openFreqOverlay } from './gridfreqfx.js';
 
