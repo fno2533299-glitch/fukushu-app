@@ -272,10 +272,13 @@ export const H2_GEN = 0.99; // 水素冷却の発電機の効率（空気冷却 
 export const COAL_MIN = 0.35; // 重油の火力を石炭で燃やすあいだの最低出力
 export const plantFuel = (p) => (typeof p === 'object' && p?.fuel) || PLANTS[typeof p === 'string' ? p : p?.type]?.fuel || 'coal';
 export const plantCyc = (p) => (typeof p === 'object' && p?.cyc) || PLANT_VIEW[typeof p === 'string' ? p : p?.type]?.cyc || null;
+// 1.58.0 改造「低負荷運転」（p.low）のあとの最低出力。いま燃やしている燃料で決まる（微粉炭は、炉の温度が下がると火がつきにくい）。出典は 試作/低負荷運転_内容決め.md
+export const LOW_MIN = { coal: 0.3, oil: 0.15, lng: 0.15 };
 // 最低出力：建てたときの燃料が重油で、いま石炭で燃やしているときだけ 35% 以上（もとの石炭火力は今のまま）
 export function plantMin(p) {
   const D = PLANTS[p?.type];
   if (!D) return 0;
+  if (p.low) return Math.min(D.min, LOW_MIN[plantFuel(p)] ?? D.min);
   return D.fuel === 'oil' && plantFuel(p) === 'coal' ? Math.max(D.min, COAL_MIN) : D.min;
 }
 // 改造したか（方式・燃料・水素冷却のどれか）

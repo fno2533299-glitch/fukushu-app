@@ -219,7 +219,7 @@ export function openUcSheet() {
         const t0 = day * 24;
         info = info?.id === p.id && !info.lock ? null : {
           id: p.id,
-          html: `最低出力 ${kw(D.min * p.kw)}・${((si) => (si.dss ? `起動 ${si.h[0]}〜${si.h[1]} 時間・起動費 ${man(si.cost[0])}〜${man(si.cost[1])}（止めていた長さで変わる）` : `起動 ${D.start} 時間・最小停止 ${Gm.minDownH(g, p)} 時間・起動費 ${man(si.now)}`))(Gm.startInfo(g, lc, p, t0))}。<br>全出力で 1 時間動かすと燃料 ${man(Gm.plantFuelCost(g, lc, p, p.kw, t0))}、最低出力なら ${man(Gm.plantFuelCost(g, lc, p, D.min * p.kw, t0))}。`,
+          html: `最低出力 ${kw(Gm.plantMin(p) * p.kw)}・${((si) => (si.dss ? `起動 ${si.h[0]}〜${si.h[1]} 時間・起動費 ${man(si.cost[0])}〜${man(si.cost[1])}（止めていた長さで変わる）` : `起動 ${D.start} 時間・最小停止 ${Gm.minDownH(g, p)} 時間・起動費 ${man(si.now)}`))(Gm.startInfo(g, lc, p, t0))}。<br>全出力で 1 時間動かすと燃料 ${man(Gm.plantFuelCost(g, lc, p, p.kw, t0))}、最低出力なら ${man(Gm.plantFuelCost(g, lc, p, Gm.plantMin(p) * p.kw, t0))}。`,
         };
         rerender();
       });

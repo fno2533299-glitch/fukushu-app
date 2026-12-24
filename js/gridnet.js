@@ -8,7 +8,7 @@ import {
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
-import { applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
+import { coolAt, applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
@@ -70,7 +70,7 @@ export function plantStatus(G, lc, p) {
   if (p.on) {
     const out = G.last?.plants?.[p.id] || 0;
     const cap = Math.max(0, capNow(G, p, t, false, lc));
-    const minKw = (PLANTS[p.type]?.min || 0) * p.kw;
+    const minKw = plantMin(p) * p.kw;
     const bar = Math.max(0, Math.min(100, (out / Math.max(p.kw, 1)) * 100));
     if (out > 1e-6 && (cap > 1e-6 ? out >= cap * 0.98 - 1e-9 : out >= p.kw * 0.98 - 1e-9)) {
       return { cls: 'full', label: '全力', bar };
@@ -1136,6 +1136,31 @@ export function commitNet(G, lc, t, net, fc, o = {}) {
         commit.set(pp.id, { ...(commit.get(pp.id) || {}), want: false, keep: false, wasteOff: true });
         if (!o.dry) (pp.on = false), (pp.onAt = null), (pp.offAt = t), (pp._wsOff = true);
         sumMin -= minOfC(pp);
+      }
+    }
+    // 1.58.0 低負荷運転に改造した DSS の機は、余りがなくても、止めておける時間に最低出力で回す損（最低出力の燃料 − ほかの機で作る燃料）が起動費を超えるなら止める
+    // （改造すると余りが消えて、効率の低い 15% で昼じゅう回り続けるため。改造した機がなければ何もしない。慣性を確保する運転の間は、台数を保つほうが安いので使わない）
+    if (acc24 && !inOn && online.length > 1 && online.some((pp) => pp.low && dssOn(G, pp))) {
+      // 給電の順のうしろの機から見る。動かし直すかどうかは、順が前の機だけを数えて決めるので（上の keep・want）、止めておける時間も同じ数え方にする（止めてすぐ動かし直すのを防ぐ）
+      const ordIdx = new Map(orderedReady.map((pp, i) => [pp.id, i]));
+      const cands = online
+        .filter((pp) => pp.low && dssOn(G, pp) && isEdThermal(pp) && !commit.get(pp.id)?.ucKeep && !(G.acRules && (pp.noStop || vNetCut)) && !o.trip?.has(pp.id))
+        .sort((a, b) => (ordIdx.get(b.id) ?? 0) - (ordIdx.get(a.id) ?? 0));
+      for (const pp of cands) {
+        const ci = committed.findIndex((c) => c.p === pp);
+        const others = online.filter((x) => x !== pp && isEdThermal(x));
+        if (ci < 0 || !others.length) continue;
+        const cap = committed[ci].cap, h1 = startH(G, pp, t), before = committed.filter((c) => (ordIdx.get(c.p.id) ?? 0) < ordIdx.get(pp.id));
+        let off = 0; // 止めておける時間
+        while (off <= 24 && need24[off] + iron <= before.reduce((a, c) => a + (c.at <= t + off ? c.cap : 0), 0) + 1e-9) off++;
+        if (off <= h1) continue;
+        const mk = minOfC(pp), lam = Math.max(...others.map((x) => incCost(G, lc, x, 0.5, t)));
+        if (off * (plantFuelCost(G, lc, pp, mk, t) - mk * lam) < plantStartCost(G, lc, pp, t, coolAt(off))) continue;
+        committed.splice(ci, 1);
+        for (let k = 0; k <= 24; k++) acc24[k] -= cap;
+        online.splice(online.indexOf(pp), 1);
+        commit.set(pp.id, { ...(commit.get(pp.id) || {}), want: false, keep: false, lowOff: true });
+        if (!o.dry) (pp.on = false), (pp.onAt = null), (pp.offAt = t), (pp._wsOff = 2);
       }
     }
   }
@@ -2344,6 +2369,7 @@ function plantWhy(G, p, r, t) {
     if ((!r || (!(r.load > 1e-6) && !(r.fcOut > 1e-6))) && !hasContract) return { k: 'noDemand' };
     const shortNow = r && (r.noGen || (r.load > 0 && [...r.served.values()].some((v) => v < 0.999)));
     if (c?.minDown > 0 && (c.want || c.wantShort || shortNow)) return { k: 'minDown', h: c.minDown };
+    if (!shortNow && (c?.lowOff || p._wsOff === 2)) return { k: 'lowOff', h: startH(G, p, t) }; // 1.58.0
     if (!shortNow && (c?.wasteOff || p._wsOff)) return { k: 'wasteOff', h: startH(G, p, t) }; // 1.42.0 余りの出る時間に止めた
     return { k: shortNow ? 'late' : 'enough', h: startH(G, p, t) };
   }
@@ -2542,6 +2568,7 @@ export function plantWhyText(G, p, w) {
     case 'minDown': return `止めたばかりで起動できない（あと ${Math.max(1, Math.ceil(w.h))} 時間）`;
     case 'late': return `待機：起動に${hh(w.h)}かかる。起動しても間に合う時刻には足りている見込み`;
     case 'enough': return '待機：ほかの発電所で足りている（または需要がない）';
+    case 'lowOff': return '待機：最低出力で回し続けるより、止めてまた動かすほうが燃料が少ないので、給電の自動が止めた（要る時刻に間に合うよう、また起動する）';
     case 'wasteOff': return '待機：最低出力の余りが出る時間なので給電の自動が止めた（要る時刻に間に合うよう、また起動する）';
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
     case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;

@@ -97,6 +97,7 @@ export function plantViewState(g, lc, p) {
   return {
     p, t, type: p.type, D, V, cyc, ts, chain, status, out, running, load, eff, lo, hi, perf, fuel, min, cost, coast,
     h2: !!p.h2,
+    low: !!p.low,
     fresh: p.modLast && t - p.modLast.t < 72 ? p.modLast.key : null, // 改造したばかりの部品を光らせる
     siteName: node?.name || p.site,
     era: g.era || 1,
@@ -260,7 +261,7 @@ function interiorSvg(vs, L, sel) {
   const sw = rh ? 32 : 68;
   let n = '<g class="gp-in">';
   // 火炉（壁は水管）と炎
-  n += hit('furnace', `${R(344, bt + 28, 88, 210 - bt, '#f6efe2', 'rx="3" stroke="#6f695c"')}<path d="M350 230 V${bt + 34} M426 230 V${bt + 34}" stroke="#3d8fd1" stroke-width="2.4"/>${[0, 1, 2].map((i) => `<circle cx="${352}" cy="${200 + i * 12}" r="2.4" fill="#c0392b"/>`).join('')}`, [342, bt + 26, 92, 214 - bt], sel) + lb(388, Math.max(150, bt + 102), '火炉');
+  n += hit('furnace', `${R(344, bt + 28, 88, 210 - bt, '#f6efe2', 'rx="3" stroke="#6f695c"')}<path d="M350 230 V${bt + 34} M426 230 V${bt + 34}" stroke="#3d8fd1" stroke-width="2.4"/>${[0, 1, 2].map((i) => `<circle cx="${352}" cy="${200 + i * 12}" r="2.4" fill="#c0392b"/>`).join('')}`, [342, bt + 26, 92, 214 - bt], sel, vs.fresh === 'low' ? ' gp-new' : '') + lb(388, Math.max(150, bt + 102), '火炉');
   n += `<g class="gp-flames" style="--fl:${vs.flame.toFixed(2)}">${[0, 1, 2].map((i) => `<path class="gp-flame" d="M${364 + i * 22} 232 q8 -34 0 -52 q16 18 10 52z" fill="${coal ? '#f08a24' : vs.fuel === 'lng' ? '#6fa8ff' : '#f5b041'}" style="animation-delay:${i * 0.15}s"/>`).join('')}</g>`;
   n += hit('sh', `${R(354, bt + 38, sw, 34, '#f3e2d8', 'rx="2" stroke="#6f695c"')}${[0, 1, 2, 3].map((i) => `<path d="M358 ${bt + 44 + i * 7} h${sw - 8}" stroke="#d9542b" stroke-width="1.6"/>`).join('')}`, [352, bt + 36, sw + 4, 38], sel) + lb(354 + sw / 2, bt + 84, '過熱器');
   if (rh) n += hit('rh', `${R(390, bt + 38, 34, 34, '#f7e8d2', 'rx="2" stroke="#6f695c"')}${[0, 1, 2, 3].map((i) => `<path d="M394 ${bt + 44 + i * 7} h26" stroke="#e67e22" stroke-width="1.6"/>`).join('')}`, [388, bt + 36, 38, 38], sel, vs.fresh === 'reheat' ? ' gp-new' : '') + lb(407, bt + 84, '再熱器');
@@ -475,8 +476,20 @@ export const MOD_TEXT = {
   h2: { what: '発電機の中の空気を水素に替える。水素は空気より軽く、よく熱を運ぶので、回転の風損が減る。純度 90% 以上を保ち、軸のすき間は密封油でふさぐ。', hist: '', u: [UN.g7] },
   toOil: { what: 'バーナーを重油用に替え、重油タンクを建てる。灰がほとんど出ないので、集じん器と貯炭場は使わなくなる。', hist: '清水火力（中部電力）が 1951 年に石炭ボイラを改造して、国内初の重油専焼に', u: [UN.g6] },
   toCoal: { what: '石炭用のバーナーと微粉炭機に戻し、貯炭場・集じん器・灰の処理を置き直す。補機の動力が増え、石炭は火が安定する量に下限がある。', hist: '石油危機のあと、西条 1・2 号（四国電力）が 1981〜84 年に重油から石炭へ。1979 年に石油火力の新設を原則やめる国際合意', u: [UN.g6] },
+  low: { what: '出力に合わせて蒸気の圧力も下げる「変圧運転」ができるように、ボイラの水の管を斜めに巻き直し、水を回すポンプを付ける。火を小さくしても、管の水の流れが保てる。', hist: '五井 2 号（東京電力）が 1987 年に、夜に止めて朝に動かすための改造工事。給水ポンプも替えれば 15% まで下げられる、という案があった', u: [UN.g5, UN.g6] },
 };
 const MOD_LAB = { done: '済み', can: '改造できる', lock: 'まだ', no: 'できない' };
+// 1.58.0 低負荷運転の材料：出力ごとの効率と 1 kWh の燃料費（得かどうかは書かない）
+function lowMatHtml(vs) {
+  const lo = Gm.plantMin({ ...vs.p, low: true });
+  const rows = [...new Set([1, 0.5, vs.min, lo])].sort((a, b) => b - a).map((x) => {
+    const e = (vs.eff * x) / Gm.partFactor(x);
+    const tag = x === lo ? '改造したあとの最低' : x === vs.min ? 'いまの最低' : '';
+    return `<tr><td>${pct(x, 0)}${tag ? `（${tag}）` : ''}</td><td>${Gm.fmtKw(x * vs.p.kw)}</td><td>${pct(e)}</td><td>${((vs.cost * vs.eff) / e).toFixed(2)} 円</td></tr>`;
+  }).join('');
+  return `<p class="gp-note">材料（この発電所の出力と効率）</p><table class="gp-mt"><tr><th>出力</th><th></th><th>送電端の効率</th><th>1 kWh の燃料費</th></tr>${rows}</table>
+    <p class="gp-note">下げられる所は燃料で違う。重油・LNG は ${pct(Gm.LOW_MIN.oil, 0)}、石炭は ${pct(Gm.LOW_MIN.coal, 0)}。石炭の粉は、炉の温度が下がると火がつきにくい。</p>`;
+}
 // 方式の改造の材料：改造したあとの点の圧力・温度・h・理想の h と抽気
 export function modMatHtml(g, vs, key) {
   const M = Gm.PLANT_MODS[key];
@@ -491,6 +504,7 @@ export function modMatHtml(g, vs, key) {
       <p class="gp-note">「理想の h」はタービンで断熱に膨らんだときの値。タービンの内部効率は 85%。${bl ? `抽気：${bl}。` : ''}</p>`;
   }
   if (key === 'h2') return '<p class="gp-note">材料：空気と水素（0℃・1 気圧）</p><table class="gp-mt"><tr><th></th><th>密度 kg/m³</th><th>熱伝導率 W/(m·K)</th></tr><tr><td>空気</td><td>1.29</td><td>0.024</td></tr><tr><td>水素</td><td>0.090</td><td>0.17</td></tr></table>';
+  if (key === 'low') return lowMatHtml(vs);
   const p = vs.p;
   const cAt = (f) => Gm.plantChain({ ...p, fuel: f });
   const C = cAt('coal'), O = cAt('oil');
@@ -511,6 +525,14 @@ export function modResultHtml(p) {
   if (!r?.before || !r?.after) return '';
   const M = Gm.PLANT_MODS[r.key];
   const b = r.before, a = r.after;
+  if (r.key === 'low') {
+    // 1.58.0 変わるのは最低出力だけ：いちばん絞ったときの出力と効率を並べる
+    const eAt = (s) => (s.eff * s.min) / Gm.partFactor(s.min);
+    const lr = (nm, f) => `<tr><td>${nm}</td><td>${f(b)}</td><td>${f(a)}</td></tr>`;
+    return `<div class="gp-modres"><h4>改造が終わった：${esc(M.name)}（工期 ${r.days} 日）</h4><table class="gp-mt"><tr><th></th><th>前</th><th>後</th></tr>
+      ${lr('最低出力', (s) => `${pct(s.min, 0)}（${Gm.fmtKw(s.min * p.kw)}）`)}${lr('そのときの送電端の効率', (s) => pct(eAt(s)))}${lr('定格の送電端の効率', (s) => pct(s.eff))}</table>
+      <p class="gp-note">絞れる幅が広がった。絞るほど効率は下がる。</p></div>`;
+  }
   const xOf = (s) => PLANT_TS[s.cyc]?.x;
   const tph = (s) => (3600 * s.kw) / ((s.eff / (1 - s.aux)) * (Gm.FUEL_H[s.fuel] || 25000)) / 1000;
   const row = (nm, x, y, f) => `<tr><td>${nm}</td><td>${f(x)}</td><td>${f(y)}</td></tr>`;
@@ -547,7 +569,7 @@ export function modsHtml(g, lc, vs, { payHtml = () => '', unitButtons = () => ''
       ${q?.ok ? `<p class="gp-note">建設費の ${Math.round(M.costK * 100)}%${q.proto ? '（試作：3 倍）' : ''}・工事中は止まる</p>${payHtml(q)}` : ''}
     </details>`;
   }
-  if (p.type === 'lngFire') h += '<p class="gp-note">LNG 火力は建てたときから超臨界圧（貫流ボイラ）なので、改造は水素冷却だけ。</p>';
+  if (p.type === 'lngFire') h += '<p class="gp-note">LNG 火力は建てたときから超臨界圧（貫流ボイラ）なので、改造は水素冷却と低負荷運転だけ。</p>';
   return { html: h, can, show: true, work: p.modAt > g.t };
 }
 
@@ -649,7 +671,7 @@ export function openPlantView(opts = {}) {
     const sendKw = c ? vs.out * (1 - c.aux) : vs.out;
     $('run').innerHTML = `<p><b>発電端と送電端</b>：${c ? `発電機の出力 ${Gm.fmtKw(vs.out)} のうち、所内（ポンプ・送風機${vs.fuel === 'coal' ? '・微粉炭機' : ''}など）で ${pct(c.aux, 1)} を使い、送り出すのは ${Gm.fmtKw(sendKw)}。効率も同じで、送電端 ＝ 発電端 ×（1 − 所内率）。需給の計算には、所内率を入れていません。` : '直流の発電所は内訳を出さない。'}</p>
       ${D.start > 0 ? `<p><b>起動</b>：${vs.start.dss ? `${vs.start.h[0]}〜${vs.start.h[1]} 時間（止めていた長さで変わる）・起動費 ${yenTxt(vs.start.cost[0])}〜${yenTxt(vs.start.cost[1])}` : `${D.start} 時間${D.ac ? `・起動費 ${yenTxt(vs.start.now)}` : ''}`}。${esc(vs.startWhy)}。</p>` : ''}
-      <p><b>最低出力</b>：定格の ${Math.round(vs.min * 100)}%${vs.min !== D.min ? '（石炭で燃やしているので上がった）' : ''}。${esc(Gm.PART_WHY)}。</p>
+      <p><b>最低出力</b>：定格の ${Math.round(vs.min * 100)}%${vs.p.low ? '（低負荷運転に改造した）' : vs.min !== D.min ? '（石炭で燃やしているので上がった）' : ''}${info('minout')}。${esc(Gm.PART_WHY)}。</p>
       <p><b>燃料の値段</b>：${fName}・${vs.fuelPlan} ${vs.unitPrice.toFixed(2)} 円/kWh（熱）${Gm.FUELS[vs.fuel]?.haul ? `・運び代 ×${vs.haul.k.toFixed(2)}${vs.haul.reason ? `（${esc(vs.haul.reason)}）` : ''}` : '・船で直接届く'}。これを送電端の効率 ${pct(vs.eff)} で割ると、燃料費 ${vs.cost.toFixed(2)} 円/kWh。</p>`;
     $('units').innerHTML = unitButtons(vs.ts ? PLANT_UNITS : unitsOf(UN.g5, UN.dc1, UN.dcr));
   }
@@ -685,7 +707,7 @@ export function openPlantView(opts = {}) {
     S.key = sceneKey();
     sceneClass();
   }
-  const sceneKey = () => `${S.id}|${vs.night}|${vs.cyc}|${vs.fuel}|${vs.h2}|${vs.fresh || ''}`;
+  const sceneKey = () => `${S.id}|${vs.night}|${vs.cyc}|${vs.fuel}|${vs.h2}|${vs.low}|${vs.fresh || ''}`;
   function markSel() {
     $('svg').querySelectorAll('.gp-hit').forEach((el) => el.classList.toggle('sel', el.dataset.k === S.sel));
     ov.querySelectorAll('.gp-seg').forEach((el) => el.classList.toggle('on', el.dataset.seg === S.seg));

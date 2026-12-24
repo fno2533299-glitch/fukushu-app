@@ -18,6 +18,7 @@ export const PLANT_MODS = {
   h2: { name: '発電機の水素冷却', short: '水素冷却', types: ['acCoal', 'bigCoal', 'oilFire', 'lngFire'], era: 5, tech: 'h2cool', costK: 0.06, buildK: 0.2 },
   toOil: { name: '燃料の転換（石炭 → 重油）', short: '重油', types: ['acCoal', 'bigCoal'], fuelFrom: 'coal', fuelTo: 'oil', coast: true, era: 5, tech: 'oilConv', costK: 0.15, buildK: 0.3 },
   toCoal: { name: '燃料の転換（重油 → 石炭）', short: '石炭', types: ['acCoal', 'bigCoal', 'oilFire'], fuelFrom: 'oil', fuelTo: 'coal', era: 6, tech: 'coalConv', costK: 0.3, buildK: 0.5 },
+  low: { name: '低負荷運転（変圧運転）', short: '低負荷', types: ['bigCoal', 'oilFire', 'lngFire'], era: 6, tech: 'lowLoad', costK: 0.12, buildK: 0.3 }, // 1.58.0 最低出力を下げる（griddata.js の LOW_MIN）
 };
 export const PLANT_MOD_KEYS = Object.keys(PLANT_MODS);
 export const CYC_SHORT = { small: '低圧', small_regen: '再生', regen: '再生', reheat: '再熱', sc: '超臨界' };
@@ -37,6 +38,7 @@ export function plantModTag(p) {
   const cyc = plantCyc(p);
   if (cyc !== PLANT_VIEW[p.type].cyc) out.push(CYC_SHORT[cyc]);
   if (p.h2) out.push('水素冷却');
+  if (p.low) out.push('低負荷');
   const f = plantFuel(p);
   if (f !== PLANTS[p.type].fuel) out.push(f === 'oil' ? '重油に転換' : '石炭に転換');
   return out.join('・');
@@ -56,6 +58,7 @@ export function plantModState(G, lc, p, key) {
     if (cyc === M.to || (key === 'reheat' && cyc === 'sc')) return { st: 'done' };
   }
   if (key === 'h2' && p.h2) return { st: 'done' };
+  if (key === 'low' && p.low) return { st: 'done' };
   if (key === 'toOil' && fuel === 'oil') return base === 'oil' ? { st: 'hide' } : { st: 'done' };
   if (key === 'toCoal' && fuel === 'coal') return base === 'oil' ? { st: 'done' } : { st: 'hide' };
   // できない・まだ
@@ -67,7 +70,7 @@ export function plantModState(G, lc, p, key) {
     return { st: 'hide' };
   }
   if (!techDone(G, M.tech, lc)) {
-    if (key === 'toCoal' && G?.lastOilShock == null) return { st: 'lock', tech: M.tech, why: MOD_WHY.shock };
+    if (techOf(M.tech)?.oilShock && G?.lastOilShock == null) return { st: 'lock', tech: M.tech, why: MOD_WHY.shock };
     return { st: 'lock', tech: M.tech, why: `研究「${techOf(M.tech)?.name || M.name}」が済むと改造できる` };
   }
   if (p.readyAt > G.t) return { st: 'lock', why: MOD_WHY.build };
@@ -132,6 +135,7 @@ export function finishPlantMods(G, lc, t) {
     if (!M) continue;
     if (M.to) p.cyc = M.to;
     if (key === 'h2') p.h2 = true;
+    if (key === 'low') p.low = true;
     if (M.fuelTo) p.fuel = M.fuelTo === PLANTS[p.type].fuel ? undefined : M.fuelTo;
     if (p.fuel === undefined) delete p.fuel;
     const before = from.before || null;
@@ -140,12 +144,12 @@ export function finishPlantMods(G, lc, t) {
     (p.mods ||= []).push(key);
     const where = `${nodeOf(G, p.site).name}の${PLANTS[p.type].short}`;
     const pc = (x) => `${(x * 100).toFixed(1)}%`;
-    const effTxt = before ? `送電端 ${pc(before.eff)} → ${pc(after.eff)}${Math.abs(before.top - after.top) > 1e-6 ? `、上限 ${pc(before.top)} → ${pc(after.top)}` : ''}` : `送電端 ${pc(after.eff)}`;
+    const effTxt = key === 'low' ? `最低出力 ${before ? `${Math.round(before.min * 100)}% → ` : ''}${Math.round(after.min * 100)}%（${fmtKw(after.min * p.kw)}）` : before ? `送電端 ${pc(before.eff)} → ${pc(after.eff)}${Math.abs(before.top - after.top) > 1e-6 ? `、上限 ${pc(before.top)} → ${pc(after.top)}` : ''}` : `送電端 ${pc(after.eff)}`;
     note(G, `${where}で${M.name}の工事が終わった（${effTxt}）`);
     const save = before ? before.day - after.day : 0;
     addReport(G, {
       title: `火力の改造：${M.name}`,
-      what: `${where}（${fmtKw(p.kw)}）で${M.name}の工事が終わった。${effTxt}・燃料費 ${before ? `${before.cost.toFixed(2)} → ` : ''}${after.cost.toFixed(2)} 円/kWh。${save > 0 && p.modLast.yen > 0 ? `1 日の燃料費が約 ${Math.round(save).toLocaleString('ja-JP')} 円安くなり、改造の円は約 ${Math.round(p.modLast.yen / save).toLocaleString('ja-JP')} 日で取り戻せる見込み。` : ''}${Math.abs(after.eff - before?.eff) < 1e-6 && after.top > (before?.top || 0) ? 'いまの効率は、火力の単元の定着で上限に近づく。' : ''}くわしくは「発電所を見る」の改造の欄。`,
+      what: `${where}（${fmtKw(p.kw)}）で${M.name}の工事が終わった。${effTxt}・燃料費 ${before ? `${before.cost.toFixed(2)} → ` : ''}${after.cost.toFixed(2)} 円/kWh。${key !== 'low' && save > 0 && p.modLast.yen > 0 ? `1 日の燃料費が約 ${Math.round(save).toLocaleString('ja-JP')} 円安くなり、改造の円は約 ${Math.round(p.modLast.yen / save).toLocaleString('ja-JP')} 日で取り戻せる見込み。` : ''}${Math.abs(after.eff - before?.eff) < 1e-6 && after.top > (before?.top || 0) ? 'いまの効率は、火力の単元の定着で上限に近づく。' : ''}くわしくは「発電所を見る」の改造の欄。`,
       units: ['generation-U06', 'generation-U05'],
       ok: true,
     });
