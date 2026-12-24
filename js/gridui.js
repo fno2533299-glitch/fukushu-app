@@ -228,7 +228,7 @@ const eraImg = (g) => {
 export const picSrc = (id) => GRID_IMAGES[id] || GRID_IMAGES[Mn.PIC_FALLBACK[id]] || '';
 // 1.8.2 詳細の見出しの絵：町はいまの時代の町の絵、発電所がある地点はいちばん大きい発電所の種類の絵、水力の地点・石炭の用地で発電所がないときは G08・G06。
 // 線は線の階級の絵。切れている・事故中なら、その事故の絵
-const LINE_DOWN_PIC = { thunder: 'I01', coast: 'I02', snow: 'I03', other: 'I06', over: 'I06', anchor: 'I06' };
+const LINE_DOWN_PIC = { thunder: 'I01', coast: 'I02', snow: 'I03', other: 'I06', over: 'I06', anchor: 'I06', ug: 'I06' };
 export function headPic(g, kind, id) {
   let k = null;
   if (kind === 'node') {

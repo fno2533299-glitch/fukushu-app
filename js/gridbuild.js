@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：建設・両サイクル・申し込み・収益の使い道・収支のまとめ・経営再建
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
@@ -8,7 +9,7 @@ import {
   dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isHydroType, isJapan, LINE_C, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
   OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, REACTORS, removeBack, RETRO_K, roundYen, routeInfo, rxFits, seasonOf, SHUNT_MODES, SHUNT_SIZES, shuntMvar, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
-  REWIRE_K, WIRE_KV, WIRES, wireAt, wireCost, wireLineOk, wireList, wireName,
+  cabKm, REWIRE_K, UG_K, WIRE_KV, WIRES, wireAt, wireCost, wireLineOk, wireList, wireName,
   SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, turbineAllowed, YEAR_DAYS,
 } from './griddata.js';
 import {
@@ -347,7 +348,7 @@ function connected(G, a, b, dc, { sideA = null, sideB = null, hv = false } = {})
   return true;
 }
 export const LOOP_NOTE = 'この線で輪ができる（電気は線のリアクタンスの比で分かれて流れる）';
-export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run275 = false, sideA = null, sideB = null, wire = null }) {
+export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run275 = false, sideA = null, sideB = null, wire = null, ug = null }) {
   const K = LINES[kind];
   if (!K || a === b) return { ok: false, why: '2つの地点を選ぶ' };
   const as275 = kind === 'ac500' && !!run275;
@@ -381,7 +382,7 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (tc) return tc;
   for (const o of Object.keys(opts)) {
     if (!opts[o]) continue;
-    if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0)) return { ok: false, why: `${LINE_OPTS[o].name}は海底ケーブルのある交流の線だけ` };
+    if (LINE_OPTS[o].cableOnly && !(strait?.cableKm > 0) && !(o === 'reactor' && ug)) return { ok: false, why: `${LINE_OPTS[o].name}は海底ケーブルのある交流の線だけ` };
     if (LINE_OPTS[o].minKv && (K.dc || (as275 ? 275 : K.kv) < LINE_OPTS[o].minKv)) return { ok: false, why: `${LINE_OPTS[o].name}は ${LINE_OPTS[o].minKv} kV 以上の交流の線だけ` };
     const og = gateCheck(lc, LINE_OPTS[o].gates, !!LINE_OPTS[o].masteredGate);
     if (og) return og;
@@ -408,21 +409,30 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   const r = routeInfo(G, a, b, route);
   if (strait && !r.hazards.includes('coast')) r.hazards = [...r.hazards, 'coast']; // 1.10.0 海峡を渡る線は、回り道でも海沿いの危険（塩害）が付く
   if (strait?.cableKm > 0 && !r.hazards.includes('anchor')) r.hazards = [...r.hazards, 'anchor']; // 1.14.1 海底ケーブルには錨・漁具の危険が付く
-  let cost = lineUnitRaw(K, r.km, opts, { seaKm: strait?.seaKm, cableKm: strait?.cableKm, proto });
+  let ugKm = 0; // 1.61.0 陸の地中ケーブル
+  if (ug) {
+    if (w1) return { ok: false, why: '電線の種類と地中は、いっしょに選べない' };
+    const uc = ugCheck(G, lc, { a, b, kind, run275: as275, km: r.km, mode: ug, sea: !!strait });
+    if (!uc.ok) return uc;
+    ugKm = uc.ugKm;
+    if (ugKm >= r.km) r.hazards = [];
+  }
+  let cost = lineUnitRaw(K, r.km, opts, { seaKm: strait?.seaKm, cableKm: strait?.cableKm, ugKm, proto });
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   if (w1) cost *= wireCost(w1);
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
   const base = Math.max(50, Math.round(cost));
   let cableInfo = {};
-  if (strait?.cableKm > 0) {
+  if (strait?.cableKm > 0 || ugKm > 0) {
+    const cKm = strait?.cableKm || ugKm;
     const hz1 = (isSplitSite(G, a) ? (sA ? netHz(G, a, sA) : null) : netHz(G, a)) || (isSplitSite(G, b) ? (sB ? netHz(G, b, sB) : null) : netHz(G, b)) || G.hz || 50;
     const kv1 = as275 ? 275 : K.kv;
     const cap1 = as275 ? LINES.ac275.cap : K.cap;
     const lcKm = cableLc(kv1, cap1, hz1);
-    const fNoRe = cableCapFactor(kv1, cap1, strait.cableKm, hz1, false);
-    const fWithRe = cableCapFactor(kv1, cap1, strait.cableKm, hz1, true);
+    const fNoRe = cableCapFactor(kv1, cap1, cKm, hz1, false);
+    const fWithRe = cableCapFactor(kv1, cap1, cKm, hz1, true);
     const fCur = opts.reactor ? fWithRe : fNoRe;
-    cableInfo = { cableKm: strait.cableKm, cableHz: hz1, cableLc: lcKm, cableCap: Math.round(cap1 * fCur), cableCapNoRe: Math.round(cap1 * fNoRe), cableCapWithRe: Math.round(cap1 * fWithRe), cablePct: Math.round(fCur * 100) };
+    cableInfo = { ...(ugKm > 0 ? { ugKm, ug } : { cableKm: strait.cableKm }), cableHz: hz1, cableLc: lcKm, cableCap: Math.round(cap1 * fCur), cableCapNoRe: Math.round(cap1 * fNoRe), cableCapWithRe: Math.round(cap1 * fWithRe), cablePct: Math.round(fCur * 100) };
   }
   const perfK = strait?.cableKm > 0 ? 'cable' : K.perf;
   const pr = buildPrice(base, K.era, lc, perfK);
@@ -437,6 +447,7 @@ export function buildLine(G, lc, spec) {
   if (q.sideB) l.sideB = q.sideB;
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
   if (q.wire) l.wire = q.wire; // 1.60.0
+  if (q.ugKm > 0) (l.ug = q.ug), (l.ugKm = q.ugKm); // 1.61.0
   if (q.seaKm != null) l.seaKm = Math.round(q.seaKm * 100) / 100; // 1.10.0 海峡を渡る線（海の上の長さ）
   if (q.hop) l.hop = true; // 1.14.0 島づたいの交流の線
   if (q.cableKm != null) l.cableKm = Math.round(q.cableKm * 10) / 10; // 1.14.0 海底ケーブルの長さ
@@ -506,12 +517,14 @@ export function switchDualHz(G, plantId, side) {
   return { ok: true, plant: p, side, switchUntil: p.switchUntil };
 }
 // 1.15.0 対策の費用（optCostK）と 1.10.0 海峡・1.14.0 海底ケーブルの倍率をまとめた 1 回線あたりの建設費（quoteLine・quoteUpLine で共用）
-function lineUnitRaw(K, km, opts, { seaKm = null, cableKm = null, proto = false } = {}) {
+function lineUnitRaw(K, km, opts, { seaKm = null, cableKm = null, ugKm = 0, proto = false } = {}) {
   const optK = Object.keys(opts || {}).filter((o) => opts[o]).reduce((a, o) => a + optCostK(o), 0);
   const seaMul = cableKm != null ? (CABLE_K - 1) * cableKm : seaKm != null ? (STRAIT_K - 1) * seaKm : 0;
-  return K.cost * (km * (1 + optK) + seaMul) * (proto ? 3 : 1);
+  return K.cost * (km * (1 + optK) + seaMul + (UG_K - 1) * ugKm) * (proto ? 3 : 1);
 }
 // 1.11.0 500 kV 設計（275 kV で使用中）の線を 500 kV に上げる工事：設計図 line500 が要る。費用は線の費用の 20%、工期は新設の 4 分の 1。工事の間は 275 kV のまま動く
+// 1.61.0 ケーブルに合う対策か：分路リアクトルは地中にも。ぜんぶ地中の線には、架空の線の対策（架空地線・がいし・スペーサ・消弧リアクトル）は出さない
+export const optFitsCable = (l, o) => (LINE_OPTS[o].cableOnly ? l.cableKm > 0 || (o === 'reactor' && l.ugKm > 0) : !(ugAll(l) && (LINE_OPTS[o].hazard || o === 'petersen')));
 export const UP500_COST_K = 0.2;
 export const UP500_HOURS_DIV = 4;
 export function quoteUpgradeLine(G, lc, id) {
@@ -550,6 +563,7 @@ export function quoteUpLine(G, lc, id) {
   if (l.kind === 'ac500' && l.runKv === 275) return { ok: false, why: '500 kV 設計の線は 500 kV 昇圧工事から上げる' };
   const nextKind = UP_NEXT[l.kind];
   if (!nextKind) return { ok: false, why: 'これより上の電圧の線はない' };
+  if (l.ugKm > 0) return { ok: false, why: '地中ケーブルの部分がある線は上げられない（ケーブルは電圧ごとに作り替えになる）' };
   if (l.cableKm > 0) return { ok: false, why: '海底ケーブルの部分がある線は上げられない（ケーブルは電圧ごとに作り替えになる）' };
   if (l.readyAt > G.t) return { ok: false, why: '線の建設が終わってから' };
   if (l.cAdd?.length) return { ok: false, why: '回線の増設が終わってから' };
@@ -696,7 +710,7 @@ export function optChoices(G, lc, id) {
   const l = G.lines.find((x) => x.id === id);
   if (!l || LINES[l.kind].dc) return [];
   return Object.entries(LINE_OPTS)
-    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(G, O.era, 0, lc) === 'ok') && (!O.cableOnly || l.cableKm > 0) && (!O.minKv || lineKv(l) >= O.minKv))
+    .filter(([o, O]) => !l.opts[o] && (!O.era || eraStatus(G, O.era, 0, lc) === 'ok') && optFitsCable(l, o) && (!O.minKv || lineKv(l) >= O.minKv))
     .map(([o, O]) => ({ key: o, name: O.name, q: quoteLineOpt(G, lc, id, o) }));
 }
 export function quoteLineOpt(G, lc, id, o) {
@@ -706,7 +720,7 @@ export function quoteLineOpt(G, lc, id, o) {
   if (l.upAt > G.t) return { ok: false, why: upBusyWhy(l) };
   const K = LINES[l.kind];
   if (K.dc) return { ok: false, why: '直流の配電線には付けられない' };
-  if (O.cableOnly && !(l.cableKm > 0)) return { ok: false, why: `${O.name}は海底ケーブルのある交流の線だけ` };
+  if (!optFitsCable(l, o)) return { ok: false, why: O.cableOnly ? `${O.name}は${o === 'reactor' ? 'ケーブル' : '海底ケーブル'}のある交流の線だけ` : 'ぜんぶ地中の線には要らない対策' };
   if (O.minKv && lineKv(l) < O.minKv) return { ok: false, why: `${O.name}は ${O.minKv} kV 以上の交流の線だけ` };
   if (l.opts[o]) return { ok: false, why: l.optAt?.[o] > G.t ? `${O.name}は工事中` : `${O.name}はもう付いている` };
   const gc = gateCheck(lc, O.gates, !!O.masteredGate);
@@ -964,7 +978,7 @@ export function subLineChargeMvar(G, townId, t = G.t) {
     if ((l.a !== townId && l.b !== townId) || LINES[l.kind].dc || l.readyAt > t || l.hzTrip) continue;
     const n = lineCircuits(l, t);
     if (n <= 0) continue;
-    const kv = lineKv(l), cab = Math.min(l.km || 0, l.cableKm || 0);
+    const kv = lineKv(l), cab = Math.min(l.km || 0, cabKm(l));
     const re = cab > 0 && optOn(l, 'reactor', t);
     const cUf = LINE_C * Math.max(0, (l.km || 0) - cab) + (CABLE_C[kv] || 0) * cab * (re ? 0.5 : 1);
     totalMvar += 2 * Math.PI * hz * cUf * 1e-6 * n * kv * kv;
@@ -1890,16 +1904,17 @@ function litAvgKw(G, m) {
   }
   return n ? sum / n : 0;
 }
-function bustleWith(G, id, kwMap, avg, lit = null) {
+function bustleWith(G, id, kwMap, avg, lit = null, ugs = null) {
   const ratio = avg > 0 ? (kwMap.get(id) || 0) / avg : 0;
   const dem = bustleDemPts(ratio);
   const rep = bustleRepPts(G?.rep?.[id] ?? 1);
   const decor = Math.min(BUSTLE_DECOR_MAX, decorsOf(G, id).reduce((a, d) => a + decorPts(d.kind), 0));
   const inv = Math.min(INVEST_MAX, investLevel(G, id));
+  const ug = (ugs || ugTowns(G)).has(id) ? UG_BUSTLE : 0; // 1.61.0 町に入る 66 kV 以上の線が、どれも町の側で地中
   const light = (lit || lightTowns(G)).has(id) ? 1 : 0; // 1.32.0 照明の相談で納めた型番がその町の電灯に入っている
-  const pts = dem + rep + decor + inv + light;
+  const pts = dem + rep + decor + inv + light + ug;
   const stage = bustleStageOf(pts);
-  return { pts, stage, dem, rep, decor, inv, light, ratio, rateUp: BUSTLE_RATE[stage] };
+  return { pts, stage, dem, rep, decor, inv, light, ug, ratio, rateUp: BUSTLE_RATE[stage] };
 }
 export function bustleOf(G, id) {
   const m = townKwMap(G);
@@ -1910,8 +1925,8 @@ export function bustleAll(G) {
   const m = townKwMap(G);
   const avg = litAvgKw(G, m);
   const out = new Map();
-  const lit = lightTowns(G);
-  for (const id of new Set([...m.keys(), ...Object.keys(G?.decor || {})])) out.set(id, bustleWith(G, id, m, avg, lit));
+  const lit = lightTowns(G), ugs = ugTowns(G);
+  for (const id of new Set([...m.keys(), ...Object.keys(G?.decor || {})])) out.set(id, bustleWith(G, id, m, avg, lit, ugs));
   return out;
 }
 export const bustleRateK = (b) => 1 + (b?.rateUp || 0);

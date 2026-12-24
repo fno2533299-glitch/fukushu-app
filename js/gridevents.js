@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：報告書・事故・出来事・1日に1回・故障・周波数の違う網・そろえる工事・ミッション
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { ugAll, UG_DAYS, ugFailRate, ugShare, UG_UNITS, UG_WHY } from './gridug.js';
 import * as L from './logic.js';
 import * as J from './gridjapan.js';
 import * as Ms from './gridmission.js';
@@ -1041,6 +1042,19 @@ export function failures(G, lc, prev) {
         continue;
       }
     }
+    // 1.61.0 地中ケーブルの故障：1 回線だけ 10 日止まる（天気によらない）
+    if (l.ugKm > 0 && rnd(G) < ugFailRate(G, l, t, lc) / 24) {
+      if (shielded()) continue;
+      (l.cDown ||= []).push({ id: `D${G.nextId++}`, until: t + 24 * UG_DAYS, cause: 'ug' });
+      l.downCause = 'ug';
+      recordRepair(G, repairCost(l) * ugShare(l));
+      G.acc.fails++;
+      const rem = lineCircuits(l, t), name = lineName(G, l);
+      addReport(G, { title: `${name}の地中ケーブルが故障`, what: `${name}の地中の部分が故障し、${rem > 0 ? `1 回線が止まった（残りの ${rem} 回線で送電中）` : '止まった（全回線停止）'}。直るまで ${UG_DAYS} 日。`, why: UG_WHY, units: UG_UNITS });
+      note(G, `${name}の地中ケーブルが故障（${UG_DAYS}日停止）`);
+      continue;
+    }
+    if (l.ugKm > 0 && ugAll(l)) continue; // 架空の部分がない
     const hz = lineHazard(G, l, t, lc);
     if (rnd(G) >= hz.perDay / 24) continue;
     if (shielded()) continue;

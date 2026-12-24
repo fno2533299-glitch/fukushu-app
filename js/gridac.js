@@ -2,7 +2,7 @@
 // 1.41.0 G.acRules が true の系統（1.41.2 から本番も）では、タップ・電力用コンデンサ・分路リアクトル・同期調相機・水力の調相運転・発電所送り出し電圧・進相限界を反映する
 // 仕様：Code依頼_1.40.0_交流潮流（電圧と無効電力の計算）.md、Code依頼_1.41.0_電圧の決まりと調相設備（デモでお試し）.md
 // 基準 100 MVA・各線の kV（runKv があればそれ）を基準電圧。変電所はインピーダンスのない理想変圧器（タップは低い kV の線の端に掛ける）
-import { CABLE_C, HYDRO_COND_Q_K, LINE_C, LINES, wireR, lineKv, optOn, SYNC_COND_LEAD_K } from './griddata.js';
+import { cabKm, CABLE_C, HYDRO_COND_Q_K, LINE_C, LINES, wireR, lineKv, optOn, SYNC_COND_LEAD_K } from './griddata.js';
 import { hydroCondPlants, lineCircuits, lineVEnd, lineXohm, nodeIdOf, plantVNode, solve, subVarActive, townVNode } from './gridnet.js';
 
 export const AC_SB = 100e3; // 基準容量 100 MVA（kW で）
@@ -17,7 +17,7 @@ const PV_MAX_FLIPS = 4; // PV ↔ PQ 切り替えの往復上限（チャタリ�
 // 線 → π 形の r・x・対地 bsh（全体）。どれも pu（基準 100 MVA・線の kV）。n は動いている回線の数、hz は網の周波数
 export function acLinePu(e, hz, n, t = Infinity) {
   const kv = lineKv(e), zb = (kv * kv) / (AC_SB / 1000), m = Math.max(1, n);
-  const cab = Math.min(e.km || 0, e.cableKm || 0);
+  const cab = Math.min(e.km || 0, cabKm(e));
   const re = cab > 0 && (t === Infinity ? !!e.opts?.reactor : optOn(e, 'reactor', t)); // 分路リアクトル：ケーブルの部分の b を半分（cableCapFactor の「L を半分」と同じ考え）
   const cUf = LINE_C * Math.max(0, (e.km || 0) - cab) + (CABLE_C[kv] || 0) * cab * (re ? 0.5 : 1);
   return {
@@ -545,7 +545,7 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
   // 網の形（dcModel と同じ鍵に、周波数・分路リアクトル・1.41.0 のタップと節点シャントを足す）
   const ends = net.edges.map((e) => [lineVEnd(G, e, 'a'), lineVEnd(G, e, 'b')]);
   const ns = net.edges.map((e) => lineCircuits(e, t));
-  const keyB1 = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.kind}:${e.runKv || 0}`).join('|')}`;
+  const keyB1 = `${f0}|${(net.vnodes || []).join(',')}|${net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${ns[k]}:${e.kind}:${e.runKv || 0}:${e.km}:${cabKm(e)}`).join('|')}`; // 1.61.0 長さとケーブルの長さも（id が同じ別の網で使い回さない）
   // 1.41.0 変電所のタップ・調相設備
   const vTap = new Map();
   const maxKvAt = new Map();
@@ -591,7 +591,7 @@ export function acFlow(G, net, t, inj, gens = [], o = {}) {
   const keyTap = rules && vTap.size ? `|tap:${net.edges.map((e, k) => { const tp = tapOfEdge(e, k); return tp.ta !== 1 || tp.tb !== 1 ? `${k}=${tp.ta},${tp.tb}` : ''; }).filter(Boolean).join(';')}` : '';
   const keySh = rules && shunts.size ? `|sh:${[...shunts].map(([k, v]) => `${k}=${v.toFixed(6)}`).join(';')}` : '';
   const keyWire = net.edges.some((e) => e.wire) ? `|w:${net.edges.map((e) => e.wire || '').join(',')}` : ''; // 1.60.0
-  const keyY = `${keyB1}${keyWire}|r:${net.edges.map((e) => (e.cableKm > 0 && optOn(e, 'reactor', t) ? 1 : 0)).join('')}${keyTap}${keySh}`;
+  const keyY = `${keyB1}${keyWire}|r:${net.edges.map((e) => (cabKm(e) > 0 && optOn(e, 'reactor', t) ? 1 : 0)).join('')}${keyTap}${keySh}`;
   let Y = Y_CACHE.get(keyY);
   if (!Y) {
     const lines = net.edges.map((e, k) => ({ id: e.id, a: ends[k][0], b: ends[k][1], ...acLinePu(e, f0, ns[k], t), ...tapOfEdge(e, k) }));

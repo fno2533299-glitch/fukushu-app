@@ -101,7 +101,7 @@ export function advance(G, lc, n, money = null) {
   Gm.applyLearning(G, lc);
   if (lc.allTechs && G.era >= 6 && !G.tech?.dss) (G.tech ||= {}).dss = { t: G.t, migrated: true }; // 1.51.0 「研究を無視」のときは毎日の起動停止も使える
   if (lc.allTechs && G.era >= 6 && !G.tech?.nightP) (G.tech ||= {}).nightP = { t: G.t, migrated: true }; // 1.59.0 深夜電力も
-  for (const [w, e] of [['acsr', 3], ['tacsr', 6]]) if (lc.allTechs && G.era >= e && !G.tech?.[w]) (G.tech ||= {})[w] = { t: G.t, migrated: true }; // 1.60.0 電線も
+  for (const [w, e] of [['acsr', 3], ['ofcable', 4], ['tacsr', 6]]) if (lc.allTechs && G.era >= e && !G.tech?.[w]) (G.tech ||= {})[w] = { t: G.t, migrated: true }; // 1.60.0 電線も
   if (lc.allTechs && G.era >= 7 && !G.tech?.dayHeat) (G.tech ||= {}).dayHeat = { t: G.t, migrated: true };
   if (lc.allTechs && G.era >= 7 && !G.tech?.gfm) (G.tech ||= {}).gfm = { t: G.t, migrated: true }; // 1.57.0 グリッドフォーミングも
   for (let i = 0; i < n; i++) {

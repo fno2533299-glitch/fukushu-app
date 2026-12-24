@@ -484,7 +484,10 @@ function topInner(g) {
     else if (!building) lineDots += optMarks(l, L2.lx, L2.ly, t, true);
     const hz = !K.dc && !hzT && hzN.line(l);
     const lineFx = mk === 'doneline' ? `<path d="${L2.d}" class="gdoneline" pathLength="100" fill="none" stroke-width="${wdt + 5}" stroke-linecap="round"/>` : mk === 'firstline' ? `<path d="${L2.d}" class="gfirstline" pathLength="100" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : mk === 'glow' ? `<path d="${L2.d}" class="gglow" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : '';
-    const basePath = cableDbl
+    const ugDbl = l.ugKm > 0 && !building && !hzT && !down; // 1.61.0 地中の部分のある線：内側に土の色の点線
+    const basePath = ugDbl
+      ? `<path d="${L2.d}" fill="none" stroke="${col}" stroke-width="${(wdt + 2).toFixed(1)}" stroke-linecap="round"/><path d="${L2.d}" fill="none" stroke="var(--card)" stroke-width="${Math.max(1, wdt - 1.6).toFixed(1)}" stroke-dasharray="3 5"/>`
+      : cableDbl
       ? `<path d="${L2.d}" fill="none" stroke="${col}" stroke-width="${(wdt + 2.4).toFixed(1)}" stroke-linecap="round"/><path d="${L2.d}" fill="none" stroke="var(--sea)" stroke-width="${Math.max(1.2, wdt - 1.4).toFixed(1)}" stroke-linecap="round"/>`
       : `<path d="${L2.d}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-linecap="round" ${building ? 'stroke-dasharray="2 5"' : hzT ? 'stroke-dasharray="1.5 4.5" class="ghztrip"' : down ? 'stroke-dasharray="7 5"' : ''}/>`;
     s += `<g class="gline${selLine === l.id ? ' sel' : ''}${U.B ? ' gdim' : ''}" data-line="${l.id}"><path d="${L2.d}" fill="none" stroke="transparent" stroke-width="22"/>${hz ? `<path d="${L2.d}" class="ghzhalo h${hz}" stroke-width="${wdt + 5}"/>` : ''}${selLine === l.id ? `<path d="${L2.d}" fill="none" stroke="var(--primary)" stroke-width="${wdt + 5}" stroke-linecap="round" opacity=".3"/>` : ''}${lineFx}${basePath}${flowing ? flowArrow(L2, a, b, fl.to !== l.a, wdt, u) : ''}</g>`;

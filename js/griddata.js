@@ -380,13 +380,16 @@ export const wireR = (w) => (WIRES[w] || WIRES.cu).r;
 export const wireCost = (w) => (WIRES[w] || WIRES.cu).cost;
 export const wireName = (w, kv) => (kv >= WIRE_MULTI_KV ? (w === 'alb' ? '太い多導体' : w === 'tal' ? '耐熱アルミの多導体' : '標準の多導体') : (WIRES[w] || WIRES.cu).name);
 export const wireShort = (w, kv) => (kv >= WIRE_MULTI_KV ? (w === 'alb' ? '太い' : w === 'tal' ? '耐熱アルミ' : '標準') : (WIRES[w] || WIRES.cu).short);
-export const wireLineOk = (l) => !!l && !LINES[l.kind].dc && lineKv(l) >= WIRE_KV && !(l.cableKm > 0);
+export const wireLineOk = (l) => !!l && !LINES[l.kind].dc && lineKv(l) >= WIRE_KV && !(l.cableKm > 0) && !(l.ugKm > 0);
 export const lineCap = (l) => (l?.runKv === 275 ? LINES.ac275.cap : LINES[l.kind].cap) * (l?.wire ? (WIRES[l.wire] || WIRES.cu).cap : 1);
 // 1.37.0 送電線の輪：線の作用インダクタンス mH/km（架空。講義の概略 1.3。275・500 kV は多導体で小さくした〔ゲームの値〕。500 kV を 275 kV で使う線も 0.85）。海底ケーブルの部分は 0.35
 export const LINE_L = { ac275: 1.0, ac500: 0.85 };
 export const LINE_L0 = 1.3;
 export const CABLE_L = 0.35;
-export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - (l.cableKm || 0)) + CABLE_L * (l.cableKm || 0);
+// 1.61.0 ケーブルの長さ：海底（cableKm）か、陸の地中（ugKm。gridug.js）。どちらか一方だけ
+export const cabKm = (l) => l?.cableKm || l?.ugKm || 0;
+export const UG_K = 4; // 地中の部分の建設費（架空の倍率）
+export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - cabKm(l)) + CABLE_L * cabKm(l);
 // 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
 export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
 // 1.40.0 交流潮流：架空線の対地静電容量 µF/km（ゲームの値。どの電圧も同じ）
@@ -407,9 +410,10 @@ export function cableCapFactor(kv, capKw, cableKm, hz = 50, reactor = false) {
 }
 export function lineCapAt(l, hz = 50, t = Infinity) {
   const cap = lineCap(l);
-  if (!(l?.cableKm > 0)) return cap;
+  const cab = cabKm(l);
+  if (!(cab > 0)) return cap;
   const hasRe = t === Infinity ? !!l.opts?.reactor : optOn(l, 'reactor', t);
-  return cap * cableCapFactor(lineKv(l), cap, l.cableKm, hz || 50, hasRe);
+  return cap * cableCapFactor(lineKv(l), cap, cab, hz || 50, hasRe);
 }
 export const lineShort = (l) => (l?.kind === 'ac500' && l?.runKv === 275 ? '交流 500 kV（275 kV で使用中）' : LINES[l.kind].short);
 export const MAX_CIRCUITS = 4;

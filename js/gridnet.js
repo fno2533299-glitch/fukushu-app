@@ -261,7 +261,7 @@ export function lineHazard(G, l, t, lc, maint = G.maint) {
   if (evOn(G, 'typhoon', t) && l.hazards.includes('coast')) m.coast *= 3;
   if (evOn(G, 'snowstorm', t) && l.hazards.includes('snow')) m.snow *= 3;
   const liveN = l.upAt > t ? Math.max(0, l.n - 1) : l.n;
-  let base = (0.01 * l.km) / 100 * liveN * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (maint === 'defer' ? 2.5 : 1);
+  let base = (0.01 * (l.ugKm > 0 ? Math.max(0, l.km - l.ugKm) : l.km)) / 100 * liveN * (1 - 0.5 * perfNow(G, lc, l.cableKm > 0 ? 'cable' : K.perf)) * (l.proto ? 3 : 1) * (maint === 'defer' ? 2.5 : 1);
   if (evOn(G, 'typhoon', t)) base *= 5;
   if (l.overH > 0) base *= 3;
   return { perDay: base * m.thunder * m.coast * m.snow, m };
@@ -601,7 +601,7 @@ export function dcModel(G, net, t) {
     };
   }
   const ends = net.edges.map((e) => [vEnd(e, 'a'), vEnd(e, 'b')]);
-  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.kind}:${e.runKv || 0}`).join('|');
+  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.kind}:${e.runKv || 0}:${e.km}:${e.cableKm || e.ugKm || 0}`).join('|');
   let M = DC_CACHE.get(key);
   if (globalThis.__dc) (globalThis.__dc.calls++, M || globalThis.__dc.miss++);
   if (M) return M;

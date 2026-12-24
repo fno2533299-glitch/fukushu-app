@@ -21,6 +21,7 @@ import { info } from './help.js';
 import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { vreBuildHtml } from './gridvreui.js';
+import { ugBuildHtml } from './gridugui.js';
 import { rewireBody, wireBuildHtml, wireChoices } from './gridwireui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
@@ -1001,11 +1002,19 @@ export function renderBuildCardInto(sb) {
     const run275 = U.B.lk === 'ac500' && !!U.B.run275;
     const kvW = run275 ? 275 : K.kv;
     if (U.B.wire && !(kvW >= Gm.WIRE_KV && Gm.wireList(kvW).includes(U.B.wire))) U.B.wire = null; // 1.60.0
-    q = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: U.B.opts, run275, wire: U.B.wire });
+    // 1.61.0 地中：この線で選べる形だけ残す（海をこえる線は建設の見積もりで分かる）
+    const kmU = Gm.routeInfo(g, U.B.from, U.B.to, U.B.route).km;
+    const qSea = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: {}, run275 });
+    const ugM = Gm.ugModes(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, run275, km: kmU, sea: !!qSea.sea || qSea.seaKm != null || qSea.cableKm > 0 });
+    if (U.B.ug && !ugM.includes(U.B.ug)) U.B.ug = U.B.ug === 'town' && ugM.includes('all') ? 'all' : null;
+    if (U.B.ug) U.B.wire = null;
+    if (!U.B.ug && !(qSea.cableKm > 0)) delete U.B.opts.reactor;
+    if (U.B.ug === 'all') for (const o of Object.keys(U.B.opts)) if (Gm.LINE_OPTS[o]?.hazard || o === 'petersen') delete U.B.opts[o];
+    q = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: U.B.opts, run275, wire: U.B.wire, ug: U.B.ug });
     for (const k of Object.keys(U.B.opts)) {
       if (U.B.opts[k] && Gm.LINE_OPTS[k]?.cableOnly && !q.ok) {
         const q0 = Gm.quoteLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts, [k]: false }, run275 });
-        if (!(q0.cableKm > 0)) {
+        if (!(q0.cableKm > 0) && !U.B.ug) {
           delete U.B.opts[k];
           q = q0;
         }
@@ -1016,8 +1025,9 @@ export function renderBuildCardInto(sb) {
     if (q.cableKm > 0) for (const k of ['direct', 'detour']) if (!r[k].hazards.includes('anchor')) r[k].hazards = [...r[k].hazards, 'anchor'];
     const capNow = Gm.lineCap({ kind: U.B.lk, runKv: run275 ? 275 : null, wire: U.B.wire });
     const lossFull = Gm.lineLoss(U.B.lk, r[U.B.route].km, 1, capNow, 0, run275 ? 275 : null, U.B.wire) / capNow;
-    const wireHtml = wireBuildHtml(g, lc, { kind: U.B.lk, runKv: run275 ? 275 : null, km: r[U.B.route].km, wire: U.B.wire || 'cu', cableKm: q.cableKm || 0, open: !!U.B.wireOpen });
-    const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([, O]) => (!O.era || Gm.eraStatus(g, O.era, 0, lc) === 'ok') && (!O.cableOnly || q.cableKm > 0) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
+    const wireHtml = wireBuildHtml(g, lc, { kind: U.B.lk, runKv: run275 ? 275 : null, km: r[U.B.route].km, wire: U.B.wire || 'cu', cableKm: q.cableKm || q.ugKm || 0, open: !!U.B.wireOpen })
+      + ugBuildHtml(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, run275, km: kmU, modes: ugM, sel: U.B.ug, hz: q.cableHz || g.hz || 50, hazards: r[U.B.route].hazards, reactor: !!U.B.opts.reactor, open: !!U.B.ugOpen });
+    const opts = K.dc ? '' : Object.entries(Gm.LINE_OPTS).filter(([k0, O]) => (!O.era || Gm.eraStatus(g, O.era, 0, lc) === 'ok') && (O.cableOnly ? q.cableKm > 0 || (k0 === 'reactor' && U.B.ug) : !(U.B.ug === 'all' && (O.hazard || k0 === 'petersen'))) && (!O.minKv || (run275 ? 275 : K.kv) >= O.minKv)).map(([k, O]) => `<label class="row"><input type="checkbox" data-bopt="${k}" ${U.B.opts[k] ? 'checked' : ''}><span>${optIcon(k)}${O.name}<small>${optDesc(k, O)}（費用 +${Math.round(Gm.optCostK(k) * 100)}%）</small></span></label>`).join('');
     const mode500 = U.B.lk === 'ac500'
       ? `<div class="gseg">${[[false, '500 kV で使う'], [true, '500 kV 設計・275 kV で使う']].map(([v, lb]) => `<button class="btn small ${run275 === v ? 'on' : ''}" data-brun275="${v ? '1' : '0'}">${lb}</button>`).join('')}</div>${run275 ? `<p class="small">500 kV の設計図がなくても建てられる。あとで線の費用の ${Math.round(Gm.UP500_COST_K * 10)} 割・工期 ${Gm.UP500_HOURS_DIV} 分の 1 で 500 kV に上げられる（工事の間も 275 kV で動く）</p>` : ''}`
       : '';
@@ -1038,7 +1048,7 @@ export function renderBuildCardInto(sb) {
     optsHtml = wireHtml + (opts ? `<details class="gopts"><summary>対策（${Object.values(U.B.opts).filter(Boolean).length}）${r[U.B.route].hazards.length ? `<span class="ghaz">この区間：${hazardText(r[U.B.route].hazards, true)}</span>` : ''}</summary>${opts}</details>` : '');
     perf = `<p class="small">1回線で送れる量 ${kw(capNow)} ・ いっぱいに流すと損失 ${(lossFull * 100).toFixed(1)}%${lossFull > 0.1 ? '（<b class="gneg">大きい</b>）' : ''}${run275 ? '（太い電線なのでふつうの 275 kV より損失が小さい。あとから 500 kV に上げられる）' : ''}</p>${straitNote}${cableNote}`;
     what = `${run275 ? '交流 500 kV（275 kV で使用）' : K.short}（${(q.km || 0).toFixed(1)} km）`;
-    doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275, wire: U.B.wire });
+    doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275, wire: U.B.wire, ug: U.B.ug });
   } else if (U.B.kind === 'hvdc') {
     U.B.opts ||= {};
     q = Gm.quoteHvdc(g, lc, { a: U.B.from, b: U.B.to, kw: U.B.kw, opts: U.B.opts });
@@ -1156,6 +1166,8 @@ export function renderBuildCardInto(sb) {
   on('[data-bfckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bfckw)), syncSheet(true)));
   on('[data-bhkw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bhkw)), syncSheet(true)));
   on('[data-broute]', 'click', (e) => ((U.B.route = e.currentTarget.dataset.broute), refreshBuild()));
+  on('.gugopts', 'toggle', (e) => (U.B.ugOpen = e.currentTarget.open)); // 1.61.0
+  on('[data-ug]', 'click', (e) => ((U.B.ug = e.currentTarget.dataset.ug === 'none' ? null : e.currentTarget.dataset.ug), (U.B.ugOpen = true), syncSheet(true)));
   on('.gwireopts', 'toggle', (e) => (U.B.wireOpen = e.currentTarget.open)); // 1.60.0
   on('[data-wire]', 'click', (e) => ((U.B.wire = e.currentTarget.dataset.wire === 'cu' ? null : e.currentTarget.dataset.wire), (U.B.wireOpen = true), syncSheet(true)));
   on('[data-brun275]', 'click', (e) => ((U.B.run275 = e.currentTarget.dataset.brun275 === '1'), syncSheet(true)));

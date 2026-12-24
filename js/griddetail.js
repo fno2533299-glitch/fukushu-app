@@ -25,6 +25,7 @@ import { info } from './help.js';
 import { bessDetailHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
+import { ugFailText, ugLine } from './gridugui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
@@ -1029,7 +1030,7 @@ export function linePanel(g, lc, id) {
   const nextKind = Gm.UP_NEXT[l.kind];
   const qUp = nextKind ? Gm.quoteUpLine(g, lc, id) : null;
   const hzNet = Gm.netHz(g, l.a) || Gm.netHz(g, l.b) || g.hz || 50;
-  const cap1 = l.cableKm > 0 ? Gm.lineCapAt(l, hzNet, t) : Gm.lineCap(l);
+  const cap1 = Gm.cabKm(l) > 0 ? Gm.lineCapAt(l, hzNet, t) : Gm.lineCap(l);
   const rated = Gm.lineCap(l);
   const kvLine = l.runKv || K.kv;
   const cableDetail = l.cableKm > 0
@@ -1076,9 +1077,10 @@ export function linePanel(g, lc, id) {
   ].filter(Boolean);
   const statBody = `<p class="small">状態：${stTxt} ・ 送れる量 <b>${kw(capNowTotal)}</b>${liveC < l.n ? `（通常 ${kw(capNormalTotal)}）` : ''}${f && !l.hzTrip && liveC > 0 ? ` ・ 流れ ${kw(f.p)} ・ 使用率 <b class="${f.util > 1 ? 'gneg' : f.util > 0.9 ? 'gcaut' : ''}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>
     ${wireLine(l)}
+    ${ugLine(g, lc, l, hzNet, t)}
     ${cableDetail}
     ${!K.dc && (Gm.isSplitSite(g, l.a) || Gm.isSplitSite(g, l.b)) ? `<p class="small">接続する側：${[l.a, l.b].filter((nid) => Gm.isSplitSite(g, nid)).map((nid) => `${A.esc(Gm.nodeOf(g, nid).name)}は ${Gm.lineSideAt(l, nid) ? `${Gm.lineSideAt(l, nid)} Hz 側` : '未選択'}`).join('・')}（地点の詳細で変えられる）</p>` : ''}
-    <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%${l.cableKm > 0 ? ` ・ ケーブル損傷 1年に ${cutPerYear.toFixed(1)}回ほど` : ''}</p>
+    <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%${l.cableKm > 0 ? ` ・ ケーブル損傷 1年に ${cutPerYear.toFixed(1)}回ほど` : ''}${ugFailText(g, lc, l, t)}</p>
     ${optOnKeys.length ? `<p class="small">地図の印：${optOnKeys.map(optKey).join(' ／ ')}</p>` : ''}
     <p class="small">送れる量を超えて 120% までは温度が上がるだけ（故障しやすくなる）。120% を2時間超えると保護装置で切れる。</p>`;
   const loopBody = !K.dc && f && !l.hzTrip && liveC > 0 ? loopSecHtml(g, lc, l, f, hzNet, liveC, cap1) : '';

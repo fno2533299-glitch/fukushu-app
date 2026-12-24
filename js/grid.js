@@ -18,6 +18,7 @@ export * from './gridvre.js'; // 1.54.0 太陽光・風力
 export * from './gridbess.js'; // 1.56.0 蓄電池
 export * from './gridinertia.js'; // 1.57.0 慣性
 export * from './gridnight.js'; // 1.59.0 深夜電力
+export * from './gridug.js'; // 1.61.0 地中ケーブル
 export * from './griddrive.js'; // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談）
 export * from './gridtech.js';
 export * from './gridmod.js'; // 1.36.0 火力の改造
