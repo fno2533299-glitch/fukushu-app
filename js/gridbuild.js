@@ -29,6 +29,7 @@ import { nightDayKwh, nightYen } from './gridnight.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
+import { VF } from './gridincv.js';
 import { bessFirm, isInv } from './gridbess.js';
 import { isVre } from './gridvre.js';
 
@@ -932,8 +933,10 @@ export function quoteSubVar(G, lc, subId, kind, spec = {}) {
   }
   if (proto) base *= 3; // 1.44.0 275 kV の試作の時代は線と同じく 3 倍
   const hours = buildHours(TR.build, lc, O.perf, G);
+  const disc = !!G.buffs?.varDisc; // 1.62.0 事故「タップを上げても電圧が戻らない」に正解したあとの 1 回
+  if (disc) base = Math.round(base * VF.varDisc);
   const pr = buildPrice(base, O.era, lc, O.perf);
-  return { ok: true, ...pr, base, hours, sub: s, kind, mvar, mode, proto, readyAt: Math.max(s.readyAt, G.t + hours) };
+  return { ok: true, ...pr, base, disc, hours, sub: s, kind, mvar, mode, proto, readyAt: Math.max(s.readyAt, G.t + hours) };
 }
 export function addSubVar(G, lc, subId, kind, spec = {}) {
   const q = quoteSubVar(G, lc, subId, kind, spec);
@@ -943,6 +946,7 @@ export function addSubVar(G, lc, subId, kind, spec = {}) {
   if (kind === 'sync') s.varDev.sync = { mvar: q.mvar, readyAt: q.readyAt };
   else s.varDev[kind] = { mvar: q.mvar, mode: q.mode, readyAt: q.readyAt };
   s.cost += q.base;
+  if (q.disc) G.buffs.varDisc = false;
   const vBefore = G.acLast?.towns?.[s.town]?.v ?? null;
   const townName = nodeOf(G, s.town)?.name || s.town;
   const mvarTxt = q.mvar >= 1 ? `${Math.round(q.mvar * 10) / 10} Mvar` : `${Math.round(q.mvar * 1000)} kvar`;

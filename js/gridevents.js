@@ -22,6 +22,7 @@ import { replaceExpiredTrains } from './gridtrain.js';
 import { replaceExpiredLights } from './gridlight.js';
 import { replaceExpiredDrives } from './griddrive.js';
 import { kvMixResolve } from './gridloop.js';
+import { overFailK, resolveVolt, VF_INCIDENTS, VF_WHY } from './gridincv.js';
 import { isInv } from './gridbess.js';
 import { isVre } from './gridvre.js';
 
@@ -61,10 +62,14 @@ export const INCIDENTS = {
   fading: { q: ['Q36', 'Q37', 'Q38'], title: 'フェージング', units: ['rikugi1-a-U03', 'telecom-1-U04'] }, // 1.15.0
   badCode: { q: ['Q39', 'Q40', 'Q41'], title: '指令の符号の誤り', units: ['telecom-1-U08', 'telecom-1-U09'] }, // 1.15.3
   kvMix: { q: ['Q42', 'Q43', 'Q44'], title: '電圧の違う線の接続', units: ['transmission-1-U01', 'transmission-1-U08', 'denken3-denryoku-U05'] }, // 1.37.0
-  freqUp: { q: ['Q54', 'Q55', 'Q56'], title: '最低出力の余りで周波数が上がった', units: ['power-system-U03', 'power-system-U06'] }, // 1.42.0（問題はあとで作る。Q45〜Q53 は電圧の問題に取ってある）
+  // 1.62.0 電圧と周波数（voltHigh・voltCollapse・tapReverse・freqUp）は gridincv.js の VF_INCIDENTS。最上位では読めない（循環 import）ので、下の get で足す
+  get voltHigh() { return VF_INCIDENTS.voltHigh; },
+  get voltCollapse() { return VF_INCIDENTS.voltCollapse; },
+  get tapReverse() { return VF_INCIDENTS.tapReverse; },
+  get freqUp() { return VF_INCIDENTS.freqUp; },
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : {});
+export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : VF_WHY[key] ? { why: VF_WHY[key] } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
@@ -74,7 +79,7 @@ const qid = (q) => `${L.GRID_SUBJECT}-${q}`;
 // 事故を対処待ちに入れる。問題データに問題がなければ入れない（標準の被害のまま）
 export function raise(G, lc, key, info = {}) {
   const D = INCIDENTS[key];
-  const qs = D.q.map(qid).filter((id) => lc.incidentQs.has(id));
+  const qs = D.q.filter((q) => (D.qEra?.[q] || 1) <= (G.era || 1)).map(qid).filter((id) => lc.incidentQs.has(id));
   if (!qs.length || (G.cool[key] || 0) > G.t) return null;
   G.cool[key] = G.t + (info.cool ?? 24);
   const inc = { id: `I${G.nextId++}`, key, qid: qs[Math.floor(rnd(G) * qs.length)], at: G.t, deadline: G.t + 24, ...info };
@@ -279,6 +284,12 @@ export function resolveIncident(G, id, correct) {
       ok('誤りを見つけて、その指令を捨てた（被害なし）。', '誤った指令が届いて出力が定格まで跳ね上がり、保護で外れて 2 時間止まった。その網の周波数が +0.5 Hz 乱れた。');
       break;
     }
+    case 'voltHigh':
+    case 'voltCollapse':
+    case 'tapReverse':
+    case 'freqUp':
+      text = resolveVolt(G, inc, correct); // 1.62.0
+      break;
     default:
       text = '';
   }
@@ -954,7 +965,7 @@ export function plantFailRate(G, p, t, lc, maint = G.maint) {
 }
 export function subFailRate(G, s, t, lc, util = 0, maint = G.maint) {
   const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
-  const ovK = G?.acRules && G.vOver?.[s.town] ? 3 : 1;
+  const ovK = G?.acRules ? overFailK(G, s.town) : 1; // 1.62.0 事故の問題の答えも効く
   return 0.002 * (1 + 0.1 * age) * (util > 1.2 ? 3 : 1) * ovK * (s.failUntil > t ? s.failK : 1) * (1 - 0.5 * perfNow(G, lc, 'tr')) * (maint === 'defer' ? 2.5 : 1);
 }
 export function convFailBase(G, c, t, lc, util = 0, maint = G.maint) {

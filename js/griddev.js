@@ -329,6 +329,12 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
     if (p) {
       Object.assign(info, { plant: p.id, what: `${Gm.nodeOf(G, p.site).name}の${Gm.PLANTS[p.type].short}（${Gm.fmtKw(p.kw)}）へ送った総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。` });
     } else info.what = `総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。`;
+  } else if (key in Gm.VF_INCIDENTS) {
+    // 1.62.0 電圧と周波数：需要のいちばん大きい町と、その町のある網
+    const town = [...new Set(G.loads.map((l) => l.town))].sort((a, b) => (G.last?.towns?.[b]?.demand || 0) - (G.last?.towns?.[a]?.demand || 0))[0] || Gm.startId(G) || 'T1';
+    const seen = new Set([town]);
+    for (const n of seen) for (const l of G.lines) if (l.a === n || l.b === n) seen.add(l.a === n ? l.b : l.a);
+    Object.assign(info, { town, net: [...seen].sort()[0], what: `${Gm.nodeOf(G, town).name}の網で起きた（${tag}）。` });
   } else if (TOWN_KEYS.includes(key)) {
     const tramTown = key === 'catenary' ? G.loads.find((l) => l.type === 'tram')?.town : null;
     const town = tramTown || G.loads[0]?.town || Gm.startId(G) || 'T1';

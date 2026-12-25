@@ -24,6 +24,7 @@ import { growNight, nightKw, nightYen } from './gridnight.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
 import { finishPlantMods, finishTurbSwaps } from './gridmod.js';
+import { freqBad, netCutHours, VF, voltIncidents } from './gridincv.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
 import { bessHour, bessSum, isInv } from './gridbess.js';
@@ -36,10 +37,11 @@ function freqUpReport(G, r, t, demOf) {
   const towns = r.net.nodes.filter((n) => nodeOf(G, n)?.town);
   const nk = [...r.net.nodes].sort()[0] || 'net';
   const day = Math.floor(t / 24);
-  const prev = G.freqUpRep?.[nk];
-  if (prev?.d === day && prev.x >= r.x - 1e-9) return;
   const big = towns.sort((a, b) => demOf(b) - demOf(a) || (a < b ? -1 : a > b ? 1 : 0))[0];
   const netName = big ? `${nodeOf(G, big).name}などの網` : 'この網';
+  const inc = { net: nk, ...(big ? { town: big } : {}), what: `${netName}で、最低出力の余りのため周波数が ＋${r.x.toFixed(2)} Hz になった。` }; // 1.62.0 事故の問題に渡す
+  const prev = G.freqUpRep?.[nk];
+  if (prev?.d === day && prev.x >= r.x - 1e-9) return inc;
   const hh = ((t % 24) + 24) % 24;
   const f0 = r.hz || G.hz || 50;
   const what = `${hh} 時、${netName}で周波数が ＋${r.x.toFixed(2)} Hz（${(f0 + r.x).toFixed(2)} Hz）になった。最低出力で回っている発電機の余り ${fmtKw(r.waste || 0)} を、系統定数 K ${fmtKw(r.K || 0)}/Hz で受けた（Δf = ΔP ÷ K）。${FREQ.ok} Hz を超えた時間は品質の低下（料金 ×0.95）。`;
@@ -50,6 +52,7 @@ function freqUpReport(G, r, t, demOf) {
   for (const [k, v] of Object.entries(G.freqUpRep || {})) if (v.d >= day - 1) keep[k] = v;
   keep[nk] = { d: day, x: r.x };
   G.freqUpRep = keep;
+  return inc;
 }
 
 // 1.43.0 負荷時タップ切換器（OLTC）の毎時 1 段調整と、指令所 段 6（VQC）の毎時自動制御（交流潮流を解く直前に呼ぶ）
@@ -593,6 +596,7 @@ export function step(G, lc) {
             // 1.41.1 送電の網の電圧崩壊：網の需要を 2 時間止める（停電に数える・信用も停電と同じ）。発電機は止めない（ブラックスタートは要らない）
             // 2 時間後に戻して解き直し、また崩れたらまた 2 時間
             r.vCollapse = true;
+            const cutH = netCutHours(G, nk, t); // 1.62.0 ふだん 2 時間。事故の問題の答えで変わる
             // 需要を止めたので線には流れない（過負荷で切れない）
             for (const e of r.net.edges) {
               const f = r.flows.get(e.id);
@@ -601,7 +605,7 @@ export function step(G, lc) {
             for (const n of r.net.nodes) {
               r.served.set(n, 0);
               if (!nodeOf(G, n)?.town) continue;
-              nextVCut[n] = { until: t + AC_NET_CUT_H, ratio: 1, net: true };
+              nextVCut[n] = { until: t + cutH, ratio: 1, net: true };
               zeroTownAc(n);
               const kv = townKv(n);
               if (demA(n) > 1e-9) vRed++;
@@ -619,15 +623,16 @@ export function step(G, lc) {
               const balTxt = `崩れた時刻の無効電力（測った値）：線の充電容量 ${mv(bal.charge)}・入っている分路リアクトル ${mv(bal.re)}・電力用コンデンサ ${mv(bal.cap)}・同期調相機 ${mv(bal.sync)}・発電機（${bal.gens} 台）の無効電力 遅れ ${mv(bal.genQmax)} まで／進み ${mv(bal.genQmin)} まで。`;
               addReport(G, {
                 title: '電圧崩壊',
-                what: `電圧崩壊：無効電力が足りず、${netName}の電圧が保てなかった（1987 年 7 月の首都圏と同じ現象）。網の需要が ${AC_NET_CUT_H} 時間止まる（発電機は止めない）。${balTxt}`,
+                what: `電圧崩壊：無効電力が足りず、${netName}の電圧が保てなかった（1987 年 7 月の首都圏と同じ現象）。網の需要が ${cutH} 時間止まる（発電機は止めない）。${balTxt}`,
                 why: '電圧崩壊',
                 net: nk,
                 units: ['power-system-U09', 'power-system-U10', 'power-system-U11', 'transmission-1-U07', 'denken2-denryoku-U05'],
               });
               note(G, '電圧崩壊で網の需要が止まった');
+              raise(G, lc, 'voltCollapse', { net: nk, ...(bigTown ? { town: bigTown } : {}), cool: VF.cool, what: `${netName}の電圧が保てなくなり、網の需要が ${cutH} 時間止まった。` });
             } else {
               const again = (G.reports || []).find((x) => x.title === 'また電圧崩壊' && x.net === nk && Math.floor(x.t / 24) === dayIdx);
-              const what = `${netName}で今日 ${cnt} 回目の電圧崩壊。戻すとまた崩れている。網の需要がまた ${AC_NET_CUT_H} 時間止まる。`;
+              const what = `${netName}で今日 ${cnt} 回目の電圧崩壊。戻すとまた崩れている。網の需要がまた ${cutH} 時間止まる。`;
               if (again) (again.what = what), (again.t = t);
               else addReport(G, { title: 'また電圧崩壊', what, why: '電圧崩壊', net: nk, units: ['power-system-U09', 'power-system-U10', 'power-system-U11', 'transmission-1-U07'] });
             }
@@ -656,6 +661,7 @@ export function step(G, lc) {
     G.acLast = acLast;
     G.vCut = nextVCut;
     G.vOver = nextVOver;
+    if (!grace) voltIncidents(G, lc, t, acLast);
     if (Object.keys(nextOverNet).length) G.acOverNet = nextOverNet;
     else delete G.acOverNet;
     if (G.acPendingRep?.length) {
@@ -682,10 +688,15 @@ export function step(G, lc) {
   for (const r of sol.results) {
     const net = r.net;
     const bad = !net.dc && Math.abs(r.x) > FREQ.ok;
-    for (const n of net.nodes) if (bad) quality.set(n, 0.95);
+    const fnk = [...net.nodes].sort()[0] || 'net';
+    const badQ = net.dc ? bad : freqBad(G, fnk, r, bad, t); // 1.62.0 事故の問題の答え
+    for (const n of net.nodes) if (badQ) quality.set(n, 0.95);
     // 1.42.0 最低出力の余りで周波数が上がった：網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える（測った事実だけ。直し方は書かない）
-    if (bad && r.x > 0 && r.xWaste > 1e-9 && r.load > 0 && !r.over) freqUpReport(G, r, t, (n) => sol.dem.get(n)?.a || 0);
-    if (bad && r.load > 0) anyBad = true;
+    if (bad && r.x > 0 && r.xWaste > 1e-9 && r.load > 0 && !r.over) {
+      const fi = freqUpReport(G, r, t, (n) => sol.dem.get(n)?.a || 0);
+      raise(G, lc, 'freqUp', { ...fi, cool: VF.cool });
+    }
+    if (badQ && r.load > 0) anyBad = true;
     if (r.afc && r.load > 0) (afcNet = true), bad && (afcBad = true);
     if (r.shed > 0) anyShed = true;
     if (r.black) anyBlack = true;
