@@ -601,7 +601,7 @@ export function dcModel(G, net, t) {
     };
   }
   const ends = net.edges.map((e) => [vEnd(e, 'a'), vEnd(e, 'b')]);
-  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.kind}:${e.runKv || 0}:${e.km}:${e.cableKm || e.ugKm || 0}`).join('|');
+  const key = net.edges.map((e, k) => `${e.id}:${ends[k][0]}>${ends[k][1]}:${lineCircuits(e, t)}:${e.kind}:${e.runKv || 0}:${e.km}:${e.cableKm || e.ugKm || 0}${e.clrMh ? `:${e.clrMh}` : ''}`).join('|');
   let M = DC_CACHE.get(key);
   if (globalThis.__dc) (globalThis.__dc.calls++, M || globalThis.__dc.miss++);
   if (M) return M;

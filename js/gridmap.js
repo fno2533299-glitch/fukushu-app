@@ -725,11 +725,12 @@ const HAZ_ICON = {
   diff: '<path d="M-4.8,0 H-1.5 M-2.8,-1.8 L-1,0 L-2.8,1.8 M4.8,0 H1.5 M2.8,-1.8 L1,0 L2.8,1.8"/>', // 1.23.0 比率差動
   buchholz: '<circle cx="-1.8" cy="1.8" r="1.5"/><circle cx="1.8" cy="-0.4" r="1.3"/><circle cx="-0.4" cy="-3.2" r="1.1"/>', // 1.23.0 ブッフホルツ
   staticRelay: '<rect x="-3.4" y="-3.4" width="6.8" height="6.8" rx="1.1"/><path d="M-1.8,0.4 L-0.4,-1.8 L0.6,1.4 L1.8,-0.6"/>', // 1.23.0 静止形
+  short: '<path d="M-4.8,0 H-3.4 C-3.4,-2.6 -1.2,-2.6 -1.2,0 C-1.2,-2.6 1.2,-2.6 1.2,0 C1.2,-2.6 3.4,-2.6 3.4,0 H4.8"/>', // 1.63.0 限流リアクトル（コイル）
   oltc: '<path d="M-3.5,-2.5 H3.5 M-3.5,2.5 H3.5 M0,-4.5 V4.5 M-1.8,-2.8 L0,-4.6 L1.8,-2.8 M-1.8,2.8 L0,4.6 L1.8,2.8"/>', // 1.43.0 負荷時タップ切換器
 };
-const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信', diff: '内部故障', buchholz: 'ガス検知', staticRelay: '静止形', oltc: '負荷時タップ' };
+const HAZ_WORD = { thunder: '雷', coast: '塩害', snow: '雪', ground: '地絡', reactor: '充電電流', anchor: '錨・漁具', phone: '保安通信', diff: '内部故障', buchholz: 'ガス検知', staticRelay: '静止形', oltc: '負荷時タップ', short: '短絡電流' };
 // 1.6.5 送電線の対策の印：その対策で防ぐ危険の絵に、右下の小さな ✓（緑）。架空地線＝雷・耐塩がいし＝塩害・相間スペーサ＝雪・消弧リアクトル＝地絡・分路リアクトル＝充電電流・埋設＝錨
-const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor', carrier: 'phone' };
+const OPT_HAZ = { gw: 'thunder', insul: 'coast', spacer: 'snow', petersen: 'ground', reactor: 'reactor', bury: 'anchor', carrier: 'phone', clr: 'short' };
 const SUB_OPT_HAZ = { diff: 'diff', buchholz: 'buchholz', staticRelay: 'staticRelay', oltc: 'oltc' };
 const CHECK = '<path class="gchkb" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/><path class="gchk" d="M1.2,3.4 L2.7,4.9 L5.6,1.6"/>';
 const optGlyph = (o) => {

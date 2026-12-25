@@ -101,7 +101,7 @@ export function advance(G, lc, n, money = null) {
   Gm.applyLearning(G, lc);
   if (lc.allTechs && G.era >= 6 && !G.tech?.dss) (G.tech ||= {}).dss = { t: G.t, migrated: true }; // 1.51.0 「研究を無視」のときは毎日の起動停止も使える
   if (lc.allTechs && G.era >= 6 && !G.tech?.nightP) (G.tech ||= {}).nightP = { t: G.t, migrated: true }; // 1.59.0 深夜電力も
-  for (const [w, e] of [['acsr', 3], ['ofcable', 4], ['tacsr', 6]]) if (lc.allTechs && G.era >= e && !G.tech?.[w]) (G.tech ||= {})[w] = { t: G.t, migrated: true }; // 1.60.0 電線も
+  for (const [w, e] of [['acsr', 3], ['ofcable', 4], ['tacsr', 6], ['gcb', 6], ['gcb63', 6]]) if (lc.allTechs && G.era >= e && !G.tech?.[w]) (G.tech ||= {})[w] = { t: G.t, migrated: true }; // 1.60.0 電線も
   if (lc.allTechs && G.era >= 7 && !G.tech?.dayHeat) (G.tech ||= {}).dayHeat = { t: G.t, migrated: true };
   if (lc.allTechs && G.era >= 7 && !G.tech?.gfm) (G.tech ||= {}).gfm = { t: G.t, migrated: true }; // 1.57.0 グリッドフォーミングも
   for (let i = 0; i < n; i++) {
@@ -329,6 +329,17 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
     if (p) {
       Object.assign(info, { plant: p.id, what: `${Gm.nodeOf(G, p.site).name}の${Gm.PLANTS[p.type].short}（${Gm.fmtKw(p.kw)}）へ送った総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。` });
     } else info.what = `総合自動給電の指令に、符号の誤りが紛れ込んだ（${tag}）。`;
+  } else if (key === 'cbFail') {
+    // 1.63.0 遮断器で切れなかった：66 kV 以上の線（なければ問題だけ）
+    const l = G.lines.find((x) => Gm.cbLine(x) && !x.hzTrip && x.readyAt <= t && Gm.lineCircuits(x, t) > 0);
+    if (l) {
+      const cost = Gm.repairCost(l);
+      l.downUntil = t + Gm.CB_BROKEN_H;
+      l.downCause = 'cb';
+      Gm.recordRepair(G, cost);
+      addMoneyRepair(money, t, cost);
+      Object.assign(info, { line: l.id, dur: Gm.CB_BROKEN_H, cost, what: `${Gm.lineName(G, l)}の事故を遮断器で切れなかった（${tag}）。` });
+    }
   } else if (key in Gm.VF_INCIDENTS) {
     // 1.62.0 電圧と周波数：需要のいちばん大きい町と、その町のある網
     const town = [...new Set(G.loads.map((l) => l.town))].sort((a, b) => (G.last?.towns?.[b]?.demand || 0) - (G.last?.towns?.[a]?.demand || 0))[0] || Gm.startId(G) || 'T1';

@@ -389,7 +389,7 @@ export const CABLE_L = 0.35;
 // 1.61.0 ケーブルの長さ：海底（cableKm）か、陸の地中（ugKm。gridug.js）。どちらか一方だけ
 export const cabKm = (l) => l?.cableKm || l?.ugKm || 0;
 export const UG_K = 4; // 地中の部分の建設費（架空の倍率）
-export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - cabKm(l)) + CABLE_L * cabKm(l);
+export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - cabKm(l)) + CABLE_L * cabKm(l) + (l.clrMh || 0); // 1.63.0 限流リアクトル
 // 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
 export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
 // 1.40.0 交流潮流：架空線の対地静電容量 µF/km（ゲームの値。どの電圧も同じ）
@@ -427,6 +427,7 @@ export const LINE_OPTS = {
   bury: { name: 'ケーブルの埋設と外装', hazard: 'anchor', cableOnly: true, k: 0.5, gates: ['cable'] },
   // 1.15.0 保安通信の電力線搬送：66 kV 以上の交流の線だけ。費用は線の費用の 5%（costK。ゲームの値）×回線数。線が止まると回線も止まる（gridctrl.js）
   carrier: { name: '電力線搬送', hazard: null, era: 3, minKv: 66, gates: ['comm'], costK: 0.05 },
+  clr: { name: '限流リアクトル', hazard: null, era: 5, minKv: 66, gates: ['loop'], costK: 0.1 }, // 1.63.0 短絡電流を抑える（gridcb.js）
 };
 export const optCostK = (o) => LINE_OPTS[o]?.costK ?? OPT_K;
 // 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。

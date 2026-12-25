@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：建設・両サイクル・申し込み・収益の使い道・収支のまとめ・経営再建
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
 import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
@@ -449,6 +450,8 @@ export function buildLine(G, lc, spec) {
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
   if (q.wire) l.wire = q.wire; // 1.60.0
   if (q.ugKm > 0) (l.ug = q.ug), (l.ugKm = q.ugKm); // 1.61.0
+  if (cbLine(l)) l.cb = cbDefault(G, lc); // 1.63.0 遮断器
+  clrSync(l, G.t);
   if (q.seaKm != null) l.seaKm = Math.round(q.seaKm * 100) / 100; // 1.10.0 海峡を渡る線（海の上の長さ）
   if (q.hop) l.hop = true; // 1.14.0 島づたいの交流の線
   if (q.cableKm != null) l.cableKm = Math.round(q.cableKm * 10) / 10; // 1.14.0 海底ケーブルの長さ
@@ -601,12 +604,15 @@ export function startUpLine(G, lc, id) {
   note(G, `${lineName(G, l)}を ${q.nextKv} kV に上げる工事を始めた`);
   return { ...q, readyAt };
 }
+export const lineUnitKm = (l) => LINES[l.kind].cost * (l.proto ? 3 : 1); // 1 km・1 回線
 export function finishUpgradeLines(G, t, lc = null) {
+  cbTick(G, t, lc);
   for (const l of G.lines) {
     if (l.up500At && l.up500At <= t) {
       delete l.up500At;
       delete l.runKv;
       l.upgraded500 = true;
+      cbAfterUp(G, lc, l);
       note(G, `${lineName(G, l)}を 500 kV に上げた`);
     }
     if (l.upAt && l.upAt <= t) {
@@ -628,6 +634,7 @@ export function finishUpgradeLines(G, t, lc = null) {
       delete l.upAt;
       delete l.upUnit;
       delete l.upProto;
+      cbAfterUp(G, lc, l);
       note(G, `${nodeOf(G, l.a).name}〜${nodeOf(G, l.b).name}の${oldShort}を ${LINES[l.kind].kv} kV に上げた`);
       if (lc) kvMixCheck(G, lc, l, t);
     }

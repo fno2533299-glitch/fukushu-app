@@ -386,6 +386,10 @@ export function actText(g, kind, x = {}) {
       return `${Gm.lineName(g, x.line || x)}を ${Gm.LINES[x.to || x.line?.upKind]?.kv || ''} kV に上げる工事を始めた（完了まであと${hoursText(x.hours)}）`;
     case 'rewire':
       return `${Gm.lineName(g, x.line)}の電線を${Gm.wireName(x.wire, Gm.lineKv(x.line))}に張り替える工事を始めた（完了まであと${hoursText(x.hours)}）`;
+    case 'cb':
+      return `${Gm.lineName(g, x.line)}の遮断器を${Gm.CB_TYPES[x.cb].name}に取り替える工事を始めた（完了まであと${hoursText(x.hours)}）`;
+    case 'doneCb':
+      return `${Gm.lineName(g, x)}の遮断器を${Gm.CB_TYPES[x.cb]?.name || '新しいもの'}に取り替えた`;
     case 'doneRewire':
       return `${Gm.lineName(g, x)}の電線の張り替えが終わった`;
     case 'doneUp':
@@ -466,6 +470,7 @@ export function underWork(g) {
     for (const [o, at] of Object.entries(l.optAt || {})) if (at > g.t) s.add(`${l.id}#${o}`); // 1.6.1 後付けの対策の工事
     for (const c of l.cAdd || []) if ((c.readyAt ?? c) > g.t) s.add(`circ:${l.id}:${c.id ?? c}`); // 1.10.2 回線の増設の工事
     if (l.upAt > g.t) s.add(`${l.upWire ? 'wire' : 'up'}:${l.id}`); // 1.46.0 昇圧工事
+    if (l.cbAt > g.t) s.add(`cb:${l.id}`); // 1.63.0
   }
   for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (at > g.t) s.add(`sub:${x.id}#${o}`); // 1.23.0 変電所の後付け保護リレー
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (at > g.t) s.add(`${h.id}#${o}`);
@@ -495,6 +500,7 @@ export function finished(g, before) {
     for (const k of before) if (k.startsWith(`circ:${l.id}:`) && !left.has(k)) out.push({ kind: 'circ', x: l });
     if (before.has(`up:${l.id}`) && !(l.upAt > g.t)) out.push({ kind: 'up', x: l });
     if (before.has(`wire:${l.id}`) && !(l.upAt > g.t)) out.push({ kind: 'rewire', x: l }); // 1.60.0
+    if (before.has(`cb:${l.id}`) && !(l.cbAt > g.t)) out.push({ kind: 'cb', x: l }); // 1.63.0
   }
   for (const x of g.subs) for (const [o, at] of Object.entries(x.optAt || {})) if (before.has(`sub:${x.id}#${o}`) && at <= g.t) out.push({ kind: 'subOpt', x: { sub: x, opt: o } });
   for (const h of g.hvdcs || []) for (const [o, at] of Object.entries(h.optAt || {})) if (before.has(`${h.id}#${o}`) && at <= g.t) out.push({ kind: 'hvdcOpt', x: { hvdc: h, opt: o } });
@@ -509,7 +515,7 @@ export function finished(g, before) {
   for (const ex of g.mach?.expired || []) if (before.has(`ask:${ex.id}`) && !(g.mach?.asks || []).some((a) => a.id === ex.id)) out.push({ kind: 'askExpired', x: ex });
   return out;
 }
-export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', up: 'doneUp', rewire: 'doneRewire', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', lab: 'doneLab', doneTech: 'doneTech' }[f.kind], f.x));
+export const doneText = (g, f) => (f.kind === 'withdraw' ? Gm.withdrawText(g, f.x) : f.kind === 'askExpired' ? `${nodeName(g, f.x.town)}の相談は、ほかへ回った` : actText(g, { plant: 'donePlant', line: 'doneLine', sub: 'doneSub', conv: 'doneConv', fc: 'doneFc', hvdc: 'doneHvdc', dualHz: 'doneDualHz', opt: 'doneOpt', subOpt: 'doneSubOpt', hvdcOpt: 'doneHvdcOpt', circ: 'doneCircuit', up: 'doneUp', rewire: 'doneRewire', cb: 'doneCb', hz: 'doneHz', ctrl: 'doneCtrl', link: 'doneLink', ctrlStage: 'doneCtrlStage', lab: 'doneLab', doneTech: 'doneTech' }[f.kind], f.x));
 
 // 建設メニューに入口のない学習項目（「使う場所」の案内）
 export const GATE_WHERE = {
@@ -789,7 +795,7 @@ export function tutorialAction(g, lc, name, advance) {
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：見出し・絵・新しく起きたものの見つけ方 ----
 // 事故の絵は7つにまとめる（I01〜I07。試作/系統ゲーム_画像プロンプト.md）。渇水は出来事の絵（G18）。絵がない間は fallback の G の絵
-export const INC_PIC = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'G73', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', outOfStep: 'I04', arcBack: 'G42', commFail: 'G42', carrierDown: 'I06', fading: 'G14', badCode: 'I04', kvMix: 'I05', freqUp: 'I04', voltHigh: 'I07', voltCollapse: 'I07', tapReverse: 'I05' };
+export const INC_PIC = { lightning: 'I01', backFlash: 'I01', arc: 'I01', catenary: 'I01', salt: 'I02', gallop: 'I03', genTrip: 'I04', genShort: 'I04', parallelIn: 'I04', trLoss: 'I05', trParallel: 'I05', trShare: 'I05', lineOver: 'I06', reserve: 'I06', cableCut: 'G73', dcDrop: 'I07', motor: 'I07', factoryPf: 'I07', drought: 'G18', outOfStep: 'I04', arcBack: 'G42', commFail: 'G42', carrierDown: 'I06', fading: 'G14', badCode: 'I04', kvMix: 'I05', freqUp: 'I04', cbFail: 'I06', voltHigh: 'I07', voltCollapse: 'I07', tapReverse: 'I05' };
 export const PIC_FALLBACK = { I01: 'G11', I02: 'G11', I03: 'G15', I04: 'G06', I05: 'G10', I06: 'G11', I07: 'G01', L01: 'G11', L02: 'G11', L03: 'G11', G42: 'G10' };
 // 1.6.1 線の階級ごとの絵：町の電柱（L01）・木柱の送電線（L02）・中くらいの鉄塔（L03）・大きな鉄塔（G11）。L の絵がない間は G11
 export const LINE_PIC = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac66: 'L03', ac110: 'L03', ac154: 'G11', ac275: 'G11', ac500: 'G11' };
@@ -797,7 +803,7 @@ export const LINE_PIC = { dc200: 'L01', ac3: 'L01', ac11: 'L02', ac22: 'L02', ac
 export const isReport = (key) => !/発生$/.test(INC_HEAD[key] || '');
 export const EV_PIC = { heat: 'G12', cold: 'G13', typhoon: 'G14', snowstorm: 'G15', coalSpike: 'G16', oilShock: 'G16', priceWar: 'G17', drought: 'G18' };
 // 赤い太字の見出し（「◯◯発生」。起きたことではなく判断を求めるものは、それに合う言い方）
-export const INC_HEAD = { dcDrop: '電圧低下発生', parallelIn: '並列投入の判断', salt: '塩害発生', gallop: 'ギャロッピング発生', genTrip: '発電機故障発生', genShort: '発電機故障・予備力不足', reserve: '予備力不足', trLoss: '変圧器の損失報告', trParallel: '循環電流発生', trShare: '変圧器過負荷発生', lineOver: '送電線過負荷発生', factoryPf: '低力率の申し込み', motor: '電灯のちらつき発生', lightning: '落雷事故発生', backFlash: '逆フラッシオーバ発生', arc: '地絡アーク発生', catenary: '架線短絡・火災発生', drought: '渇水発生', outOfStep: '脱調発生', arcBack: '逆弧発生', commFail: '転流失敗発生', cableCut: '海底ケーブル損傷', carrierDown: '搬送の途絶発生', fading: 'フェージング発生', badCode: '指令の符号の誤り', kvMix: '電圧の違う線の接続の判断', freqUp: '周波数上昇発生', voltHigh: '過電圧発生', voltCollapse: '電圧崩壊発生', tapReverse: 'タップでは戻らない電圧' };
+export const INC_HEAD = { dcDrop: '電圧低下発生', parallelIn: '並列投入の判断', salt: '塩害発生', gallop: 'ギャロッピング発生', genTrip: '発電機故障発生', genShort: '発電機故障・予備力不足', reserve: '予備力不足', trLoss: '変圧器の損失報告', trParallel: '循環電流発生', trShare: '変圧器過負荷発生', lineOver: '送電線過負荷発生', factoryPf: '低力率の申し込み', motor: '電灯のちらつき発生', lightning: '落雷事故発生', backFlash: '逆フラッシオーバ発生', arc: '地絡アーク発生', catenary: '架線短絡・火災発生', drought: '渇水発生', outOfStep: '脱調発生', arcBack: '逆弧発生', commFail: '転流失敗発生', cableCut: '海底ケーブル損傷', carrierDown: '搬送の途絶発生', fading: 'フェージング発生', badCode: '指令の符号の誤り', kvMix: '電圧の違う線の接続の判断', freqUp: '周波数上昇発生', cbFail: '遮断器で切れない事故', voltHigh: '過電圧発生', voltCollapse: '電圧崩壊発生', tapReverse: 'タップでは戻らない電圧' };
 export const EV_HEAD = { heat: '猛暑到来', cold: '厳冬到来', typhoon: '台風発生', snowstorm: '大雪発生', coalSpike: '石炭価格高騰', oilShock: '石油危機発生', priceWar: '電力戦勃発', drought: '渇水発生' };
 const evId = (e) => `${e.key}@${e.at}`;
 // いまある事故と出来事の印（これと比べて、新しく起きたものを見つける）

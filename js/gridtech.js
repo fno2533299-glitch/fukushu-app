@@ -312,6 +312,9 @@ export const TECHS = [
   // 1.61.0 陸の地中ケーブル（66・110 kV は昭和前期、154・275 kV は高度成長、500 kV は現代。gridug.js の UG_ERA）
   { id: 'ofcable', era: 4, year: null, yearText: '昭和の初めから', conf: false, opt: true, name: 'OF ケーブル（地中送電）', gates: ['cable'], k: 15, days: 8, opens: [{ ug: true }], opensText: '66 kV 以上の線の「地中」', src: '日本電気技術者協会「電力ケーブルの今昔（2）」（66 kV は 1928 年に熱海。1930 年に尾久とする資料もある）' },
   { id: 'tacsr', era: 6, year: null, yearText: '1970 年ごろから', conf: false, opt: true, after: 'acsr', name: '耐熱アルミ合金の電線（TACSR）', gates: ['line'], k: 22, days: 10, opens: [{ wire: 'tal' }], opensText: '66 kV 以上の送電線の電線「鋼心耐熱アルミ合金より線」', src: '日本大百科全書「鋼心アルミ撚り線」（初めて使った年は未確認）' },
+  // 1.63.0 遮断器
+  { id: 'gcb', era: 6, year: null, yearText: '1970 年ごろから', conf: false, opt: true, name: 'ガス遮断器', gates: ['prot'], k: 22, days: 10, opens: [{ cb: 'gas' }], opensText: '切れる電流が 50 kA の遮断器（66 kV 以上の線）', src: '日立評論 1980 年 3 月の図 1（300 kV・50 kA は 1974 年。図からの読み取り）' },
+  { id: 'gcb63', era: 6, year: null, yearText: '1970 年代の終わりから', conf: false, opt: true, after: 'gcb', name: '大容量のガス遮断器', gates: ['prot'], k: 28, days: 12, opens: [{ cb: 'gas63' }], opensText: '切れる電流が 63 kA の遮断器（66 kV 以上の線）', src: '日立評論 1980 年 3 月の図 1（550 kV・63 kA は 1977〜78 年。図からの読み取り）' },
   { id: 'nightP', era: 6, year: 1964, conf: true, opt: true, name: '深夜電力', gates: ['econ'], k: 18, days: 9, opens: [{ night: true }], opensText: '夜の安い料金（住宅に電気温水器が広まる）', src: '日本電機工業会「電力の負荷平準化推進のための調査・研究報告書」（2000-03）' },
   // 1.48.0 水車の研究（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
   { id: 'turbFrancis', era: 2, year: 1907, conf: true, opt: true, name: 'フランシス水車', gates: ['turbine'], k: 18, days: 9, opens: [{ turb: 'francis' }], opensText: '建てるとき・取り替えのときに選べる水車「フランシス水車」', src: '駒橋発電所 1907（スイス Escher Wyss 製・国立科学博物館。確かめられた早い例）' },
@@ -327,7 +330,7 @@ export const TECHS = [
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug || o.cb) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
@@ -338,6 +341,7 @@ function matchOpen(o, q) {
   if (q.lineOpt !== undefined && o.lineOpt === q.lineOpt) return true;
   if (q.wire !== undefined && o.wire === q.wire) return true; // 1.60.0
   if (q.ug && o.ug) return true; // 1.61.0
+  if (q.cb !== undefined && o.cb === q.cb) return true; // 1.63.0
   if (q.conv !== undefined && o.conv === q.conv) return true;
   if (q.fc !== undefined && o.fc === q.fc) return true;
   if (q.subSize !== undefined && o.subSize === q.subSize) return true;
@@ -582,6 +586,7 @@ export function hasBuiltTech(G, t) {
     if (o.hop) return (G.lines || []).some((l) => l.hop || (!LINES[l.kind]?.dc && ((l.a === 'hiroshima' && l.b === 'matsuyama') || (l.a === 'matsuyama' && l.b === 'hiroshima'))));
     if (o.cable) return (G.lines || []).some((l) => (l.cableKm || 0) > 0);
     if (o.ug) return (G.lines || []).some((l) => (l.ugKm || 0) > 0);
+    if (o.cb) return (G.lines || []).some((l) => l.cb === o.cb);
     if (o.mod) return (G.plants || []).some((p) => (p.mods || []).includes(o.mod)); // 1.36.0
     if (o.drive) return (G.loads || []).some((l) => l.type === 'factory' && l.drive && !l.drive.auto && l.drive.sys === o.drive); // 1.34.0
     return false;

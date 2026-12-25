@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：報告書・事故・出来事・1日に1回・故障・周波数の違う網・そろえる工事・ミッション
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { cbMiss, CB_BACKUP_H, CB_BROKEN_H, CB_INCIDENT, CB_NG_K, CB_OK_K, CB_UNITS, CB_WHY } from './gridcb.js';
 import { ugAll, UG_DAYS, ugFailRate, ugShare, UG_UNITS, UG_WHY } from './gridug.js';
 import * as L from './logic.js';
 import * as J from './gridjapan.js';
@@ -67,9 +68,10 @@ export const INCIDENTS = {
   get voltCollapse() { return VF_INCIDENTS.voltCollapse; },
   get tapReverse() { return VF_INCIDENTS.tapReverse; },
   get freqUp() { return VF_INCIDENTS.freqUp; },
+  get cbFail() { return CB_INCIDENT; }, // 1.63.0
 };
 // 1.8.0 脱調・1.13.0 逆弧・1.14.0 転流失敗・1.14.1 海底ケーブル損傷の事故報告書の「なぜ」（対処したとき・標準の被害で片づいたとき）
-export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : VF_WHY[key] ? { why: VF_WHY[key] } : {});
+export const incWhy = (key) => (key === 'outOfStep' ? { why: OOS_WHY } : key === 'arcBack' ? { why: ARCBACK_WHY } : key === 'commFail' ? { why: COMMFAIL_WHY } : key === 'cableCut' ? { why: CABLE_CUT_WHY } : key === 'carrierDown' ? { why: CARRIER_WHY } : key === 'fading' ? { why: FADING_WHY } : key === 'badCode' ? { why: BADCODE_WHY } : key === 'cbFail' ? { why: CB_WHY } : VF_WHY[key] ? { why: VF_WHY[key] } : {});
 export const OOS_WHY = '周波数が違うと、両側の電圧の位相のずれが回り続ける（50 Hz と 60 Hz なら毎秒 10 回転）。ずれが 180° に近づくたびに大きな電流が流れ、同期を保てない';
 export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。重い負荷・温度・真空の悪化で起こりやすい。サイリスタの変換器では起きない';
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
@@ -289,6 +291,11 @@ export function resolveIncident(G, id, correct) {
     case 'tapReverse':
     case 'freqUp':
       text = resolveVolt(G, inc, correct); // 1.62.0
+      break;
+    case 'cbFail':
+      // 1.63.0 遮断器で切れなかった：ほかの線の後備保護の停止は変わらない。この線の修理だけが縮む・延びる
+      scaleOutage(G, inc, correct ? CB_OK_K : CB_NG_K, 1);
+      ok(`短絡電流の大きさを見積もれたので、合う部品をすぐ手配できた。この線が止まるのは ${(CB_BROKEN_H * CB_OK_K) / 24} 日で済む。`, `短絡電流を見誤って、部品の手配をやり直した。この線が止まるのは ${(CB_BROKEN_H * CB_NG_K) / 24} 日に延びる。`);
       break;
     default:
       text = '';
@@ -1000,6 +1007,19 @@ export function subFailOutcome(s, t, { rawHours, baseCost, protK = 1, ctrlK = 1,
   const cost = baseCost * info.diffCostMul;
   return { early: false, dur, cost, baseDur, baseCost, info };
 }
+// 1.63.0 遮断器で切れなかったとき：町につながる線がまとめて止まる・修理費は線の修理と同じだけ足す
+function cbMissReport(G, lc, l, t, name, what = '') {
+  const m = cbMiss(G, l, t);
+  if (!m) return null;
+  const cost = repairCost(l);
+  recordRepair(G, cost);
+  const top = m.bad.reduce((a, b) => (b.ka > a.ka ? b : a));
+  const text = `${what}${m.towns.join('と')}の短絡電流は ${top.ka.toFixed(1)} kA で、遮断器の切れる電流 ${m.ka} kA を超えていた。${m.hit.length ? `上流の遮断器が切り、つながる線 ${m.hit.length} 本が ${CB_BACKUP_H}時間止まる。` : ''}この線は遮断器の修理で ${CB_BROKEN_H / 24}日止まる。`;
+  const inc = raise(G, lc, 'cbFail', { line: l.id, dur: l.downUntil - t, cost, what: text, cool: 6 });
+  if (!inc) addReport(G, { title: `${name}の事故を遮断器で切れなかった`, what: text, why: CB_WHY, units: CB_UNITS });
+  note(G, `${name}の事故を遮断器で切れなかった（線 ${m.hit.length + 1} 本が停止）`);
+  return m;
+}
 export function failures(G, lc, prev) {
   const t = G.t;
   const trip = new Set();
@@ -1050,6 +1070,7 @@ export function failures(G, lc, prev) {
         const inc = raise(G, lc, 'cableCut', { line: l.id, cDownId, dur, cost, what, cool: 6 });
         if (!inc) addReport(G, { title: `${name}の海底ケーブル損傷`, what: `${what}修理に ${CABLE_CUT_DAYS}日。`, why: CABLE_CUT_WHY, units: INCIDENTS.cableCut.units });
         note(G, `${name}の海底ケーブルが損傷（${CABLE_CUT_DAYS}日停止）`);
+        cbMissReport(G, lc, l, t, name);
         continue;
       }
     }
@@ -1063,6 +1084,7 @@ export function failures(G, lc, prev) {
       const rem = lineCircuits(l, t), name = lineName(G, l);
       addReport(G, { title: `${name}の地中ケーブルが故障`, what: `${name}の地中の部分が故障し、${rem > 0 ? `1 回線が止まった（残りの ${rem} 回線で送電中）` : '止まった（全回線停止）'}。直るまで ${UG_DAYS} 日。`, why: UG_WHY, units: UG_UNITS });
       note(G, `${name}の地中ケーブルが故障（${UG_DAYS}日停止）`);
+      cbMissReport(G, lc, l, t, name);
       continue;
     }
     if (l.ugKm > 0 && ugAll(l)) continue; // 架空の部分がない
@@ -1084,8 +1106,11 @@ export function failures(G, lc, prev) {
     const info = { line: l.id, dur, cost, circuit: useC1, what: `${name}が${why}で止まった（${circuit ? '1回線' : '全回線'}）。` };
     const key = cause === 'thunder' ? (optOn(l, 'gw', t) ? 'backFlash' : 'lightning') : cause === 'coast' ? 'salt' : cause === 'snow' ? 'gallop' : G.era >= 4 && l.km >= 50 && !optOn(l, 'petersen', t) ? 'arc' : null;
     // 1.15.0 搬送の途絶：今の事故（key）がないときだけ。電力線搬送の付いた線が全回線止まり、指令所から届かなくなった発電所があるとき
-    const lost = key ? [] : carrierLost(G, l, t);
-    if (lost.length) {
+    const miss = cbMissReport(G, lc, l, t, name, info.what); // 1.63.0 切れなかったら、事故の問題ではなくこの報告を出す
+    const lost = key || miss ? [] : carrierLost(G, l, t);
+    if (miss) {
+      // 報告は cbMissReport で出した
+    } else if (lost.length) {
       const cWhat = `${info.what}この線の電力線搬送も途切れ、${lostNames(G, lost)}へ指令所から連絡がつかない。`;
       const cinc = raise(G, lc, 'carrierDown', { ...info, what: cWhat, cool: 6 });
       if (!cinc) addReport(G, { title: `${name}の故障（搬送の途絶）`, what: `${cWhat}修理に ${dur}時間。`, why: CARRIER_WHY, units: INCIDENTS.carrierDown.units });

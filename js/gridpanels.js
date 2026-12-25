@@ -15,6 +15,7 @@ import { goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, st
 import { bindOutlook, outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
 import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
+import { cbOverHtml } from './gridcbui.js';
 import { openFreqOverlay } from './gridfreqfx.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
@@ -308,7 +309,7 @@ export function listPanel(g, lc) {
     'list-lines',
     '送電線・配電線・変電所・変換所',
     `${eqTotal}${overCount ? ` ・ 過負荷 ${overCount}` : ''}`,
-    lineRows + subRows + convRows + fcRows + hvdcRows || '<p class="note">まだありません（建設から建てます）</p>',
+    cbOverHtml(g) + lineRows + subRows + convRows + fcRows + hvdcRows || '<p class="note">まだありません（建設から建てます）</p>',
     { vcls: overCount ? 'ng' : '' },
   );
 

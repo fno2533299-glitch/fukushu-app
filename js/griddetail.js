@@ -14,7 +14,7 @@ import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
-  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, whyHtml, yenPayHtml,
+  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, cbDialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
 import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
@@ -26,6 +26,7 @@ import { bessDetailHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
 import { ugFailText, ugLine } from './gridugui.js';
+import { cbSec } from './gridcbui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
@@ -1083,6 +1084,7 @@ export function linePanel(g, lc, id) {
     <p class="small">危険：${hazardText(l.hazards)} ・ 対策：${optNames.length ? optNames.join('・') : 'なし'} ・ 故障の目安 1日あたり ${(hz.perDay * 100).toFixed(2)}%${l.cableKm > 0 ? ` ・ ケーブル損傷 1年に ${cutPerYear.toFixed(1)}回ほど` : ''}${ugFailText(g, lc, l, t)}</p>
     ${optOnKeys.length ? `<p class="small">地図の印：${optOnKeys.map(optKey).join(' ／ ')}</p>` : ''}
     <p class="small">送れる量を超えて 120% までは温度が上がるだけ（故障しやすくなる）。120% を2時間超えると保護装置で切れる。</p>`;
+  const cbS = cbSec(g, l); // 1.63.0
   const loopBody = !K.dc && f && !l.hzTrip && liveC > 0 ? loopSecHtml(g, lc, l, f, hzNet, liveC, cap1) : '';
   return {
     title: A.esc(Gm.lineName(g, l)),
@@ -1095,6 +1097,7 @@ export function linePanel(g, lc, id) {
       ${dSec('lstat', `状態と設備${info('util')}`, stTxt, statBody)}
       ${loopBody ? dSec('lloop', `流れの分かれ方と相差角${info('angle')}`, f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
+      ${cbS ? dSec('lcb', `短絡電流と遮断器${info('cb')}`, cbS.sum, cbS.body) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}${J.confTail(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
     bind: ({ $, onAll }) => {
@@ -1102,6 +1105,7 @@ export function linePanel(g, lc, id) {
       onAll('[data-up500]', 'click', () => up500Dialog(id));
       onAll('[data-upline]', 'click', () => upDialog(id));
       onAll('[data-rewire]', 'click', () => rewireDialog(id));
+      onAll('[data-cbswap]', 'click', () => cbDialog(id));
       onAll('[data-reclose]', 'click', async () => {
         const g2 = G();
         const r = Gm.recloseLine(g2, learningNow(), id);

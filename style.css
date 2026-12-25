@@ -2830,3 +2830,13 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gwiretbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 .gwiretbl tr.on td { font-weight: 600; background: var(--m1); }
 .gwires .btn { flex: 1 1 40%; }
+/* 1.63.0 短絡電流と遮断器 */
+.gcbend { margin: 6px 0; }
+.gcbend p { margin: 0 0 3px; }
+.gcbbar { display: block; position: relative; height: 10px; border-radius: 5px; background: var(--line); }
+.gcbbar i { display: block; height: 100%; border-radius: 5px; background: var(--primary); }
+.gcbbar.ng i { background: var(--ng); }
+.gcbbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+.gcbover { margin: 6px 0 10px; }
+.gcbover .btn { display: block; width: 100%; margin: 4px 0; }
+.gcbover .btn small { display: block; }

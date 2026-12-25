@@ -22,6 +22,7 @@ import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { vreBuildHtml } from './gridvreui.js';
 import { ugBuildHtml } from './gridugui.js';
+import { cbPreviewHtml, cbSwapBody } from './gridcbui.js';
 import { rewireBody, wireBuildHtml, wireChoices } from './gridwireui.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
@@ -218,7 +219,7 @@ export function circuitDialog(id) {
   sheet(
     `<h2>回線を増やす</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}（いま ${l.n}回線${adding}）に、同じルートでもう1回線。送れる量が増え、1回線が止まっても残りで送れる。</p>
-    ${qc.ok ? `${costRowHtml(qc, g, lc)}<p class="small">残高 ${coinText(balance())}${qc.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（工事の間も今の回線は動く）</p>${yenPayHtml(qc, g, lc, '増設する')}` : whyHtml(qc)}`,
+    ${qc.ok ? `${costRowHtml(qc, g, lc)}<p class="small">残高 ${coinText(balance())}${qc.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（工事の間も今の回線は動く）</p>${cbPreviewHtml(g, { line: { ...l, n: qc.nextN } })}${yenPayHtml(qc, g, lc, '増設する')}` : whyHtml(qc)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-bgo]', 'click', (e) => pay(qc, `${Gm.LINES[l.kind].short}の回線の増設`, () => Gm.addCircuit(G(), learningNow(), id), null, 'circuit', e.currentTarget.dataset.bgo));
@@ -287,8 +288,31 @@ export function rewireDialog(id, sel = null) {
     },
   );
 }
+// 1.63.0 遮断器の取り替え
+export function cbDialog(id, sel = null) {
+  const g = G(), lc = learningNow();
+  const l = g.lines.find((x) => x.id === id);
+  if (!l) return;
+  const list = Gm.cbUps(g, lc, l);
+  const k = sel || list[list.length - 1];
+  const q = k ? Gm.quoteCb(g, lc, id, k) : null;
+  sheet(
+    `<h2>遮断器を取り替える</h2>
+    <p class="small">${A.esc(Gm.lineName(g, l))}（${l.n}回線）の両端。1 回線ずつ取り替えるので、工事の間も線は止まらない。</p>
+    ${list.length ? `<div class="gseg gwires">${list.map((x) => `<button class="btn small ${x === k ? 'on' : ''}" data-cb="${x}">${Gm.CB_TYPES[x].name}</button>`).join('')}</div>` : ''}
+    ${cbSwapBody(g, lc, l, k)}
+    ${!q ? '<p class="small">これより大きな電流を切れる遮断器は、いまはない</p>' : q.ok ? `${costRowHtml(q, g, lc)}<p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}</p>${yenPayHtml(q, g, lc, '工事を始める')}` : whyHtml(q)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-cb]', 'click', (e) => cbDialog(id, e.currentTarget.dataset.cb));
+      onAll('[data-bgo]', 'click', (e) => pay(q, `${Gm.lineName(g, l)}の遮断器の取り替え`, () => Gm.startCb(G(), learningNow(), id, k), null, 'cb', e.currentTarget.dataset.bgo));
+    },
+  );
+}
 const optDesc = (key, O) =>
-  key === 'reactor'
+  key === 'clr'
+    ? '線のリアクタンスを増やして、短絡電流を抑える（1 回線の容量を基準に 10%。線の電圧は下がりやすくなる）'
+  : key === 'reactor'
     ? '充電電流を打ち消し、海底ケーブルで送れる量を増やす（L を半分に）'
     : key === 'bury'
       ? '海底ケーブルの錨や漁具による損傷を半分に減らす'
@@ -993,6 +1017,8 @@ export function renderBuildCardInto(sb) {
       riverLine = `<p class="small">今日の川の水（${A.esc(Gm.FLOW_REGION_NAME[reg])}）：<b>${Math.round(fk * 100)}%</b>（${A.esc(Gm.flowState(fk))}${g.flow?.[reg]?.rain ? '・雨' : ''}）</p>`;
     }
     notes = `${riverLine}${protoWarn(q)}${minOver ? `<div class="gswarn">最低出力 ${kw(minOver.minKw)} が、いまの需要の上限 ${kw(minOver.dmax)} を上回る。需要が増えるまでは、出した電気の一部を捨てることになる（保守費はかかる）</div>` : ''}${dualHint}`;
+    const cbPre = D.ac && q.ok ? cbPreviewHtml(g, { plant: { id: 'new', type: U.B.type, kw: U.B.size, site: U.B.site, hz: q.freq || U.B.hz || g.hz || 50, readyAt: 0 } }) : ''; // 1.63.0
+    notes += cbPre;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
     doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb, rx: U.B.rx });
@@ -1047,6 +1073,11 @@ export function renderBuildCardInto(sb) {
     notes = `${protoWarn(q)}${q.ok && q.hzDiff ? `<p class="gwarnhz">${A.esc(q.warn)}</p>` : ''}${q.ok && q.loop ? `<p class="small gloopnote">${A.esc(Gm.LOOP_NOTE)}</p>` : ''}${q.ok && q.needSub.length ? `<div class="gswarn">建設はできますが、${q.needSub.map((x) => Gm.nodeOf(g, x).name).join('・')}に変電所（建設 → 変圧器）を建てるまで電気は流れません。</div>` : ''}`;
     optsHtml = wireHtml + (opts ? `<details class="gopts"><summary>対策（${Object.values(U.B.opts).filter(Boolean).length}）${r[U.B.route].hazards.length ? `<span class="ghaz">この区間：${hazardText(r[U.B.route].hazards, true)}</span>` : ''}</summary>${opts}</details>` : '');
     perf = `<p class="small">1回線で送れる量 ${kw(capNow)} ・ いっぱいに流すと損失 ${(lossFull * 100).toFixed(1)}%${lossFull > 0.1 ? '（<b class="gneg">大きい</b>）' : ''}${run275 ? '（太い電線なのでふつうの 275 kV より損失が小さい。あとから 500 kV に上げられる）' : ''}</p>${straitNote}${cableNote}`;
+    if (q.ok && !K.dc) {
+      const nl = { id: 'new', a: U.B.from, b: U.B.to, kind: U.B.lk, km: q.km, n: 1, opts: { ...U.B.opts }, readyAt: 0, cb: Gm.cbDefault(g, lc), ...(run275 ? { runKv: 275 } : {}), ...(q.ugKm > 0 ? { ugKm: q.ugKm } : q.cableKm > 0 ? { cableKm: q.cableKm } : {}), ...(q.sideA ? { sideA: q.sideA } : {}), ...(q.sideB ? { sideB: q.sideB } : {}) };
+      Gm.clrSync(nl, 0);
+      notes += cbPreviewHtml(g, { line: nl }); // 1.63.0
+    }
     what = `${run275 ? '交流 500 kV（275 kV で使用）' : K.short}（${(q.km || 0).toFixed(1)} km）`;
     doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275, wire: U.B.wire, ug: U.B.ug });
   } else if (U.B.kind === 'hvdc') {
@@ -1243,6 +1274,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'up500') act('up500', r), mark(r.line.id, 'work');
   else if (kind === 'up') act('up', r), mark(r.line.id, 'work');
   else if (kind === 'rewire') act('rewire', r), mark(r.line.id, 'work'); // 1.60.0
+  else if (kind === 'cb') act('cb', r), mark(r.line.id, 'work'); // 1.63.0
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0
   else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
   if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);
