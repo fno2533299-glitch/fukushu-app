@@ -6,6 +6,7 @@ import { buildHours, eraStatus, gateCheck, lineUnitKm } from './gridbuild.js';
 import { isInv } from './gridbess.js';
 import { lineVEnd, lineXohm, plantVNode, townVNode } from './gridnet.js';
 import { techCheck } from './gridtech.js';
+import { srcMhOf } from './gridstab.js';
 
 export const CB_TYPES = {
   oil: { name: '油遮断器', ka: 10, era: 2, costK: 0.6 },
@@ -74,7 +75,7 @@ export function faultModel(G, { t = Infinity, lines = G.lines, plants = G.plants
     const A = Array.from({ length: n }, (_, k) => { const r = new Float64Array(m); r[n + k] = 1; return r; });
     for (const [a, b, l] of es) {
       if (!loc.has(a) || a === b) continue;
-      const y = (lineKv(l) ** 2 / SB) / Math.max(lineXohm(l, f0, l.n), 1e-9), i = loc.get(a), j = loc.get(b);
+      const y = (lineKv(l) ** 2 / SB) / Math.max(lineXohm(l.srcMh ? { ...l, srcMh: 0 } : l, f0, l.n), 1e-9), i = loc.get(a), j = loc.get(b);
       A[i][i] += y; A[j][j] += y; A[i][j] -= y; A[j][i] -= y;
     }
     for (const s of gs) A[loc.get(s.i)][loc.get(s.i)] += s.b;
@@ -175,6 +176,7 @@ export function cbTick(G, t, lc = null) {
   if (!G.cbRule163) cbMigrate(G);
   for (const l of G.lines) {
     if (l.opts?.clr && !l.clrMh) clrSync(l, t);
+    if (l.opts?.src && !l.srcMh && !(l.optAt?.src > t)) l.srcMh = srcMhOf(l); // 1.64.0
     if (l.cbNext && l.cbAt <= t) {
       l.cb = l.cbNext;
       delete l.cbNext; delete l.cbAt; delete l.cbKa;
@@ -184,6 +186,7 @@ export function cbTick(G, t, lc = null) {
 // 電圧を上げたあと：遮断器はその電圧の、いまふつうのものになる
 export function cbAfterUp(G, lc, l) {
   if (l.opts?.clr && l.clrMh) l.clrMh = Math.round(clrMhOf(l) * 1000) / 1000;
+  if (l.srcMh) l.srcMh = srcMhOf(l);
   if (!cbLine(l)) return;
   const k = lc ? cbDefault(G, lc) : 'oil', cur = CB_TYPES[cbKey(l)];
   if (!cur || CB_TYPES[k].ka > cur.ka) (l.cb = k), delete l.cbKa;

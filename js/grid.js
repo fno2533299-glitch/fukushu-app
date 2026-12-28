@@ -20,6 +20,7 @@ export * from './gridinertia.js'; // 1.57.0 慣性
 export * from './gridnight.js'; // 1.59.0 深夜電力
 export * from './gridug.js'; // 1.61.0 地中ケーブル
 export * from './gridcb.js'; // 1.63.0 短絡電流と遮断器
+export * from './gridstab.js'; // 1.64.0 過渡安定度
 export * from './gridincv.js'; // 1.62.0 電圧と周波数の事故の問題
 export * from './griddrive.js'; // 1.34.0 工場のベクトル制御（抄紙機の駆動の相談）
 export * from './gridtech.js';

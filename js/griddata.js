@@ -389,7 +389,7 @@ export const CABLE_L = 0.35;
 // 1.61.0 ケーブルの長さ：海底（cableKm）か、陸の地中（ugKm。gridug.js）。どちらか一方だけ
 export const cabKm = (l) => l?.cableKm || l?.ugKm || 0;
 export const UG_K = 4; // 地中の部分の建設費（架空の倍率）
-export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - cabKm(l)) + CABLE_L * cabKm(l) + (l.clrMh || 0); // 1.63.0 限流リアクトル
+export const lineLmh = (l) => (LINE_L[l.kind] ?? LINE_L0) * Math.max(0, (l.km || 0) - cabKm(l)) + CABLE_L * cabKm(l) + (l.clrMh || 0) - (l.srcMh || 0); // 1.63.0 限流リアクトル・1.64.0 直列コンデンサ
 // 1.14.0 交流の海底ケーブル：充電電流で送れる量が減る（分路リアクトルで L が L/2 に）
 export const CABLE_C = { 66: 0.30, 110: 0.28, 154: 0.25, 275: 0.20, 500: 0.18 }; // µF/km（ゲームの値）
 // 1.40.0 交流潮流：架空線の対地静電容量 µF/km（ゲームの値。どの電圧も同じ）
@@ -428,6 +428,7 @@ export const LINE_OPTS = {
   // 1.15.0 保安通信の電力線搬送：66 kV 以上の交流の線だけ。費用は線の費用の 5%（costK。ゲームの値）×回線数。線が止まると回線も止まる（gridctrl.js）
   carrier: { name: '電力線搬送', hazard: null, era: 3, minKv: 66, gates: ['comm'], costK: 0.05 },
   clr: { name: '限流リアクトル', hazard: null, era: 5, minKv: 66, gates: ['loop'], costK: 0.1 }, // 1.63.0 短絡電流を抑える（gridcb.js）
+  src: { name: '直列コンデンサ', hazard: null, era: 5, minKv: 110, gates: ['stab'], costK: 0.25 }, // 1.64.0 線のリアクタンスの半分を打ち消す（gridstab.js）
 };
 export const optCostK = (o) => LINE_OPTS[o]?.costK ?? OPT_K;
 // 1.6.1 後付けの対策：既設の線に後から足す。費用は建設のときに足す場合（線の費用の 20%・回線の数だけ）の RETRO_K 倍（後から工事するぶん割増）。
@@ -727,6 +728,7 @@ export const GATES = {
   cycle: ['generation-U05', 'generation-U06'], // 1.36.0 火力の改造の研究（再生・再熱・超臨界圧・燃料の転換。1問正解）
   genCool: ['generation-U07'], // 1.36.0 研究「発電機の水素冷却」（1問正解）
   loop: ['transmission-1-U08', 'power-system-U04', 'denken2-denryoku-U08'], // 1.37.0 送電線の輪（1問正解）
+  stab: ['transmission-1-U09', 'transmission-1-U10'], // 1.64.0 直列コンデンサ（1問正解）
   sps: ['power-system-U14'], // 1.37.0 研究「事故波及防止リレー」（1問正解）
   var: ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'denken2-denryoku-U05', 'machinery-1-U08'], // 1.41.0 調相（電力用コンデンサ・分路リアクトル・同期調相機）
   tap: ['transmission-1-U07'], // 1.41.0 タップ（変電所の送り出し電圧）
@@ -764,7 +766,7 @@ export const PERF = {
   wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'],
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'],
 };
-export const GATE_NAMES = { pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
+export const GATE_NAMES = { stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

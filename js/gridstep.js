@@ -250,6 +250,11 @@ export function step(G, lc) {
     p.offAt = null;
     p.downUntil = t + p._fail.dur;
     delete p.downWhy;
+    if (p._fail.oos) { // 1.64.0 脱調・電源制限（報告は swingReport で出した）
+      p.downWhy = p._fail.oos;
+      delete p._fail;
+      continue;
+    }
     const nm = nodeOf(G, p.site).name;
     if (p._fail.cav) {
       const T = TURBINES[p.turb] || TURBINES.francis;

@@ -39,10 +39,10 @@ export function cbSwapBody(g, lc, l, sel) {
   const cur = Gm.cbKey(l, g.t), s = Gm.cbState(g, l, { t: g.t });
   const rows = [cur, ...Gm.cbUps(g, lc, l)].map((k) => {
     const C = Gm.CB_TYPES[k], q = k === cur ? null : Gm.quoteCb(g, lc, l.id, k);
-    return `<tr${k === sel ? ' class="on"' : ''}><td>${C.name}</td><td class="num">${k === cur ? s.ka : C.ka} kA</td><td class="num">${k === cur ? 'いま' : q.ok ? `${q.cost.toLocaleString('ja-JP')} コイン` : '—'}</td></tr>`;
+    return `<tr${k === sel ? ' class="on"' : ''}><td>${C.name}</td><td class="num">${k === cur ? s.ka : C.ka} kA</td><td class="num">${Gm.CB_SEC[k].toFixed(2)} 秒</td><td class="num gnw">${k === cur ? 'いま' : q.ok ? `${q.cost.toLocaleString('ja-JP')} コイン` : '—'}</td></tr>`;
   }).join('');
   return `<p class="small">${s.ends.map((e) => `${nm(g, e.town)}の側の短絡電流 <b>${ka(e.ka)}</b>`).join(' ・ ')}</p>
-    <table class="gwiretbl"><tr><th>遮断器</th><th class="num">切れる電流</th><th class="num">費用</th></tr>${rows}</table>`;
+    <table class="gwiretbl"><tr><th>遮断器</th><th class="num">切れる<br>電流</th><th class="num">切れる<br>まで</th><th class="num">費用</th></tr>${rows}</table>`;
 }
 
 // 建てる前：いちばん大きく変わる所と、足りなくなる遮断器の数。小さいうちは出さない

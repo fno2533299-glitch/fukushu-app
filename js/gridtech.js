@@ -301,7 +301,7 @@ export const TECHS = [
   { id: 'oilConv', era: 5, year: 1951, conf: true, opt: true, name: '重油専焼への転換', gates: ['cycle'], k: 20, days: 10, opens: [{ mod: 'toOil' }], opensText: '海沿いの石炭火力の改造「燃料の転換（石炭 → 重油）」', src: '清水火力（中部電力）1951' },
   { id: 'reheat', era: 6, year: null, yearText: '1950 年代半ば', conf: false, opt: true, name: '高温高圧・再熱', gates: ['cycle'], k: 25, days: 12, opens: [{ mod: 'reheat' }], opensText: '大型の石炭火力の改造「高温高圧＋再熱」', src: '未確認（三重火力 1955）' },
   { id: 'sc', era: 6, year: 1968, conf: true, opt: true, after: 'reheat', name: '超臨界圧', gates: ['cycle'], k: 30, days: 14, opens: [{ mod: 'sc' }], opensText: '大型の石炭火力・重油火力の改造「超臨界圧（貫流ボイラ）」', src: '姫路第二 4 号（1968、超臨界圧・初の 2 段再熱）' },
-  { id: 'sps', era: 6, year: null, conf: false, opt: true, name: '事故波及防止リレー', gates: ['sps'], k: 20, days: 10, opens: [{ sps: true }], opensText: '事故波及防止リレー（送電線が切れたとき、隣の線を守るために負荷を自動で切る）', src: '未確認' }, // 1.37.0
+  { id: 'sps', era: 6, year: null, conf: false, opt: true, name: '事故波及防止リレー', gates: ['sps'], k: 20, days: 10, opens: [{ sps: true }], opensText: '事故波及防止リレー（送電線が切れたとき、隣の線を守るために負荷を、脱調を防ぐために発電機を、自動で切る）', src: '科博「電力系統と電力系統技術発展の系統化調査」2020（1965 年の御母衣の事故のあと、各社が対策を入れた。初めて使った年は未確認）' }, // 1.37.0
   { id: 'coalConv', era: 6, year: 1981, conf: true, opt: true, oilShock: true, name: '石炭への再転換', gates: ['cycle'], k: 22, days: 10, opens: [{ mod: 'toCoal' }], opensText: '重油の火力の改造「燃料の転換（重油 → 石炭）」', src: '西条 1・2 号（四国電力 1981〜84）' },
   { id: 'dss', era: 6, year: 1983, conf: true, opt: true, oilShock: true, name: '毎日の起動停止（DSS）', gates: ['econ'], k: 22, days: 10, opens: [{ dss: true }], opensText: '大型・重油・LNG の火力を夜に止めて朝に動かす運転', src: '相生 3 号（関西電力 1983）。日立評論 69 巻 10 号（1987-10）' },
   // 1.58.0

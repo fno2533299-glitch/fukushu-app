@@ -2841,3 +2841,18 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gcbover { margin: 6px 0 10px; }
 .gcbover .btn { display: block; width: 100%; margin: 4px 0; }
 .gcbover .btn small { display: block; }
+/* 1.64.0 安定度（等面積法の図） */
+.gstab { display: block; width: 100%; max-width: 380px; height: auto; margin: 6px 0; }
+.gstab text { font-size: 9px; fill: var(--muted); }
+.gstab .tpm { fill: var(--text); }
+.gstab .ax { stroke: var(--line); stroke-width: 1; }
+.gstab polyline { fill: none; }
+.gstab .c0 { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.gstab .c1 { stroke: var(--ng); stroke-width: 1.8; }
+.gstab .c2 { stroke: var(--primary); stroke-width: 2; }
+.gstab .pm { stroke: var(--text); stroke-width: 1.2; }
+.gstab .cut { stroke: var(--text); stroke-width: 1; stroke-dasharray: 2 2; }
+.gstab .acc { fill: var(--ng); opacity: .28; }
+.gstab .dec { fill: var(--ok); opacity: .28; }
+.gnw { white-space: nowrap; }
+.gh-short, .gh-series { fill: none; stroke: var(--primary); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }

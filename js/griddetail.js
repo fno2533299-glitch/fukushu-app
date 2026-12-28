@@ -27,6 +27,7 @@ import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
 import { ugFailText, ugLine } from './gridugui.js';
 import { cbSec } from './gridcbui.js';
+import { stabSec } from './gridstabui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 
@@ -1085,6 +1086,7 @@ export function linePanel(g, lc, id) {
     ${optOnKeys.length ? `<p class="small">地図の印：${optOnKeys.map(optKey).join(' ／ ')}</p>` : ''}
     <p class="small">送れる量を超えて 120% までは温度が上がるだけ（故障しやすくなる）。120% を2時間超えると保護装置で切れる。</p>`;
   const cbS = cbSec(g, l); // 1.63.0
+  const stS = stabSec(g, l, Gm.techDone(g, 'sps', lc)); // 1.64.0
   const loopBody = !K.dc && f && !l.hzTrip && liveC > 0 ? loopSecHtml(g, lc, l, f, hzNet, liveC, cap1) : '';
   return {
     title: A.esc(Gm.lineName(g, l)),
@@ -1098,6 +1100,7 @@ export function linePanel(g, lc, id) {
       ${loopBody ? dSec('lloop', `流れの分かれ方と相差角${info('angle')}`, f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
       ${cbS ? dSec('lcb', `短絡電流と遮断器${info('cb')}`, cbS.sum, cbS.body) : ''}
+      ${stS ? dSec('lstab', `安定度${info('stab')}`, stS.sum, `${stS.body}${unitButtons(Gm.STAB_UNITS)}`) : ''}
       ${fact ? dSec('hist', '史実と出典', J.confText(fact.conf), `<p class="small gfact">${A.esc(fact.text)}（出典 ${A.esc(fact.src)}${J.confTail(fact.conf)}） <button class="link" data-sources>出典の一覧</button></p>`) : ''}
       ${dSec('rm', '撤去', '', '<button class="btn small" data-rm>この線を撤去</button>')}`,
     bind: ({ $, onAll }) => {

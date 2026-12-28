@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：建設・両サイクル・申し込み・収益の使い道・収支のまとめ・経営再建
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { stabTick } from './gridstab.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
 import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
@@ -607,6 +608,7 @@ export function startUpLine(G, lc, id) {
 export const lineUnitKm = (l) => LINES[l.kind].cost * (l.proto ? 3 : 1); // 1 km・1 回線
 export function finishUpgradeLines(G, t, lc = null) {
   cbTick(G, t, lc);
+  stabTick(G, t);
   for (const l of G.lines) {
     if (l.up500At && l.up500At <= t) {
       delete l.up500At;

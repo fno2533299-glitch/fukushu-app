@@ -340,6 +340,15 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
       addMoneyRepair(money, t, cost);
       Object.assign(info, { line: l.id, dur: Gm.CB_BROKEN_H, cost, what: `${Gm.lineName(G, l)}の事故を遮断器で切れなかった（${tag}）。` });
     }
+  } else if (key === 'swing') {
+    // 1.64.0 線の事故で脱調：出力のいちばん大きい発電所の発電機が全部止まる
+    const l = G.lines.find((x) => Gm.cbLine(x) && !x.hzTrip && x.readyAt <= t && Gm.lineCircuits(x, t) > 0);
+    const top = G.plants.filter((p) => Gm.plantH(p) && p.readyAt <= t && !(p.downUntil > t)).sort((a, b) => (G.last?.plants?.[b.id] || 0) - (G.last?.plants?.[a.id] || 0))[0];
+    if (top) {
+      const ps = G.plants.filter((p) => p.site === top.site && Gm.plantH(p) && p.readyAt <= t && !(p.downUntil > t));
+      for (const p of ps) Object.assign(p, { on: false, onAt: null, offAt: null, downUntil: t + Gm.OOS_H, downWhy: '脱調' });
+      Object.assign(info, { ...(l ? { line: l.id } : {}), plants: ps.map((p) => p.id), dur: Gm.OOS_H, cost: 0, what: `${l ? `${Gm.lineName(G, l)}の事故で、` : ''}${Gm.nodeOf(G, top.site).name}の ${ps.length} 台が脱調した（${tag}）。` });
+    }
   } else if (key in Gm.VF_INCIDENTS) {
     // 1.62.0 電圧と周波数：需要のいちばん大きい町と、その町のある網
     const town = [...new Set(G.loads.map((l) => l.town))].sort((a, b) => (G.last?.towns?.[b]?.demand || 0) - (G.last?.towns?.[a]?.demand || 0))[0] || Gm.startId(G) || 'T1';
