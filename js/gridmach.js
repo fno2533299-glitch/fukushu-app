@@ -486,6 +486,19 @@ export function hotModelsTableHtml(grid, { interactive = false } = {}) {
     <p class="gm-note">1 日 20 t の水を ${Gm.HOT_T0} ℃ から ${Gm.HOT_T1} ℃ にする場合。H＝電熱ボイラ、P3・P4＝ヒートポンプ（数字は COP）。D＝昼に沸かす（18 円/kWh）、N＝夜にためる（9 円/kWh）。</p>`;
 }
 
+// 1.70.0 エレベーターの型番の表
+export function liftModelsTableHtml(grid, { interactive = false } = {}) {
+  const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'lift');
+  if (!ms.length) return '<p class="small">まだありません（相談の設計画面の「型番として残す」で残せます。ほかの相談の型番と合わせて 20 個まで）。</p>';
+  const man = (v) => `${Math.round(v / 1e4).toLocaleString('ja-JP')} 万円`;
+  const rows = [...ms].reverse().map((x) => {
+    const ev = Gm.evaluateLift(x.d);
+    return `<tr class="${x.delivered ? 'adopt' : ''}"${interactive ? ` data-elload="${esc(x.id)}"` : ''}><td>${esc(x.id)}${x.delivered ? '（納品）' : ''}</td><td>${ev.pass ? '○' : '×'}</td><td class="num">${ev.need.toFixed(1)} kW</td><td class="num">${ev.q ? `${ev.q.I.toFixed(1)} A` : '−'}</td><td class="num">${ev.day.toFixed(1)} kWh</td><td class="num">${man(ev.cost)}</td><td class="num">${man(ev.cost15)}</td></tr>`;
+  }).join('');
+  return `<div class="gc-scroll"><table class="gc-tbl"><thead><tr><th>型番</th><th>条件</th><th>要る出力</th><th>電流</th><th>電気/日</th><th>設備費</th><th>15 年</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="gm-note">おもり N＝なし・C＝かごと同じ・H＝かご＋半分。電動機 IM＝誘導・S＝表面磁石・I＝埋込磁石と、出力 kW・進み角。R＝抵抗、G＝回生。</p>`;
+}
+
 // 1.34.0 抄紙機の駆動の型番の表（元が取れる年数は おまかせ＝直流・速度発電機と比べる）
 export function driveModelsTableHtml(grid, { interactive = false } = {}) {
   const ms = (grid?.mach?.models || []).filter((x) => x.kind === 'drive');
@@ -1186,6 +1199,13 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
             <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
           </div>`;
           }
+          if (a.kind === 'lift') {
+            return `<div class="gc-card gc-askrow">
+            <p class="spread"><b>${esc(tname)}のビル（エレベーター）</b><small>あと ${leftD} 日</small></p>
+            <p class="small">${esc(Gm.LIFT_TRIGGERS[a.trigger] || Gm.LIFT_TRIGGERS.app)}：おもり・電動機・電流の進み角・回生を選ぶ</p>
+            <button type="button" class="btn primary gwide" data-gcop="${esc(a.id)}">設計画面を開く</button>
+          </div>`;
+          }
           if (a.kind === 'light') {
             return `<div class="gc-card gc-askrow">
             <p class="spread"><b>${esc(tname)}の商店街（売り場の照明）</b><small>あと ${leftD} 日</small></p>
@@ -1220,6 +1240,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       ${asks.length ? `<p><button type="button" class="btn gwide" data-gcjumpmodels>型番の一覧（${models.length}／${Gm.MACH_MAX_MODELS}）</button></p>` : ''}
       <h3 class="gc-h">受付中の相談</h3>
       ${askRows}
+      <p><button type="button" class="btn gwide" data-gcop="try-lift">エレベーターの設計を試す</button></p>
       <h3 class="gc-h" data-gc="modelsHead">残した型番（${models.length}／${Gm.MACH_MAX_MODELS}）</h3>
       <div data-gc="modelsWrap"></div>
       ${models.some((x) => x.kind === 'train') ? `<h3 class="gc-h">電車の制御装置の型番</h3>${trainModelsTableHtml(grid)}` : ''}
@@ -1227,6 +1248,7 @@ export function openConsultListSheet({ grid, focusModels = false, onOpenConsult 
       ${models.some((x) => x.kind === 'drive') ? `<h3 class="gc-h">抄紙機の駆動の型番</h3>${driveModelsTableHtml(grid)}` : ''}
       ${models.some((x) => x.kind === 'cell') ? `<h3 class="gc-h">電解槽の型番</h3>${cellModelsTableHtml(grid)}` : ''}
       ${models.some((x) => x.kind === 'hot') ? `<h3 class="gc-h">湯の設備の型番</h3>${hotModelsTableHtml(grid)}` : ''}
+      ${models.some((x) => x.kind === 'lift') ? `<h3 class="gc-h">エレベーターの型番</h3>${liftModelsTableHtml(grid)}` : ''}
     </div>
   </div>`;
 

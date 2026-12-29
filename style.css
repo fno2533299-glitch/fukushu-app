@@ -2380,6 +2380,15 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gtownsvg .trun .tbulbl { stroke: #ff7a45; }
 @keyframes tcellb { 0% { transform: translateY(0); opacity: .95; } 100% { transform: translateY(-20px); opacity: 0; } }
 .gtownsvg .tdark .tvecled { fill: #2a5a3e; }
+/* 1.70.0 ビルのエレベーター */
+.gtownsvg .trun .tliftc { animation: tliftc 7s ease-in-out infinite alternate; }
+.gtownsvg .trun .tliftw { animation: tliftw 7s ease-in-out infinite alternate; }
+@keyframes tliftc { 0%, 12% { transform: none; } 88%, 100% { transform: translateY(-32px); } }
+@keyframes tliftw { 0%, 12% { transform: none; } 88%, 100% { transform: translateY(34px); } }
+.gliftc input[type=range] { width: 100%; min-height: 40px; }
+.gliftc .gm-pane { border-top: 1px solid var(--line); border-radius: 12px; margin-top: 10px; }
+.gliftc sub { font-size: 0.72em; line-height: 0; }
+@media (prefers-reduced-motion: reduce) { .gtownsvg .trun .tliftc, .gtownsvg .trun .tliftw { animation: none; } }
 .gdrive .gd-eq { font-size: 0.78rem; overflow-wrap: anywhere; }
 .gdrive .gd-cap { margin-top: 2px; }
 .gdrive .gc-seg button[disabled] { opacity: 0.4; }

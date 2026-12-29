@@ -29,6 +29,7 @@ import { applyLampLight, initLampLife, lightOpen, lightTowns, maybeAskOnLamp, pi
 import { maybeAskDriveOnFactory } from './griddrive.js';
 import { maybeAskCellOnFactory } from './gridcell.js';
 import { applyHot, hotRate, maybeAskHotOnFactory } from './gridhot.js';
+import { maybeAskLiftOnShop } from './gridlift.js';
 import { nightDayKwh, nightYen } from './gridnight.js';
 import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techCheck, techDone, techOf } from './gridtech.js';
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
@@ -1609,6 +1610,7 @@ export function acceptApp(G, appId) {
       applyTramTrain(G, ld, { modelId: pick.model?.id || null, d: pick.d, auto: pick.auto });
     }
   }
+  if (app.type === 'shop') maybeAskLiftOnShop(G, ld); // 1.70.0 町の動力（現代から）：30% でビルからエレベーターの相談
   // 1.32.0 電灯（戦後復興から）：30% で商店街から売り場の照明の相談。来なければ残した型番のいちばん安いもの（なければ今の白熱電球）
   if (app.type === 'lamp' && lightOpen(G)) {
     const ask = maybeAskOnLamp(G, ld);

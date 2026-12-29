@@ -94,6 +94,7 @@ export async function openConsultListFromGrid(focusModels = false) {
 }
 
 export async function openConsultFromGrid(askId) {
+  if (askId === 'try-lift') return openLiftConsultFromGrid(null); // 1.70.0 設計を試すだけ
   const g = G();
   const kind = (g?.mach?.asks || []).find((a) => a.id === askId)?.kind;
   if (kind === 'train') return openTrainConsultFromGrid(askId); // 1.29.0
@@ -101,6 +102,7 @@ export async function openConsultFromGrid(askId) {
   if (kind === 'drive') return openDriveConsultFromGrid(askId); // 1.34.0
   if (kind === 'cell') return openCellConsultFromGrid(askId); // 1.53.0
   if (kind === 'hot') return openHotConsultFromGrid(askId); // 1.55.0
+  if (kind === 'lift') return openLiftConsultFromGrid(askId); // 1.70.0
   const M = await import('./gridmach.js');
   M.openConsultSheet({
     grid: g,
@@ -246,6 +248,35 @@ export async function openHotConsultFromGrid(askId) {
       const r = Gm.deliverHotAuto(g, id);
       if (!r.ok) return r;
       await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}の染物工場は、今の油のボイラを使い続ける（見返りなし）`);
+      return r;
+    },
+  });
+}
+
+// 1.70.0 ビルの相談（エレベーター）。askId がないときは試すだけ
+export async function openLiftConsultFromGrid(askId) {
+  const T = await import('./gridliftui.js');
+  const g = G();
+  T.openLiftConsultSheet({
+    grid: g,
+    askId,
+    unitButtonsHtml: unitButtons(Gm.LIFT_UNITS),
+    onGoUnit: goUnit,
+    onSave: async (d) => {
+      const r = Gm.saveLiftModel(g, d);
+      if (r.ok) await save();
+      return r;
+    },
+    onDeliver: async (id, d) => {
+      const r = Gm.deliverLift(g, id, d);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}のビルに ${r.id} を納めた（相談料 +${yenShort(r.fee)}）。${r.eff}`);
+      return r;
+    },
+    onAuto: async (id) => {
+      const r = Gm.deliverLiftAuto(g, id);
+      if (!r.ok) return r;
+      await refreshConsultUi(`${Gm.nodeOf(g, r.town)?.name || r.town}のビルは、歯車つきの標準のエレベーターにした（見返りなし）`);
       return r;
     },
   });

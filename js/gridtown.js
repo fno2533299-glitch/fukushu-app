@@ -257,6 +257,7 @@ export function townSceneState(g, townId) {
     buildings.splice(at >= 0 ? at + 1 : buildings.length, 0, { id: 'cell1', kind: 'cell', idx: 0 });
   }
   // 1.55.0 納めた町には、工場の横に湯の設備（入りきらない分は、2 つ目の工場・家・店の場所を使う）
+  const liftD = Gm.townLiftDesign(g, townId), lift = liftD ? { id: Gm.liftModelId(liftD), d: liftD } : null; // 1.70.0 納めた町のビルにエレベーター
   const hot = Gm.townHot(g, townId);
   if (hot) {
     hot.run = hot.now > 0.5 && rate >= 0.5;
@@ -303,6 +304,7 @@ export function townSceneState(g, townId) {
     shopLight || '',
     vecDrive ? 'vec' : '',
     cell ? `cell${cell.use}` : '',
+    lift ? `lift${lift.id}` : '',
     hot ? `hot${hot.ev.id}${Math.round((hot.level || 0) * 8)}` : '',
     `b${hasLoad ? bustle.stage : 1}`,
     tev ? tev.key : '',
@@ -358,6 +360,7 @@ export function townSceneState(g, townId) {
     vecDrive,
     cell,
     hot,
+    lift,
     ctrl,
     bustle,
     tev,
@@ -719,7 +722,7 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       text = `夏の昼の冷房と、テレビなどの家電（いま ${kw(st.demandBy.cool?.nowKw || 0)}／契約 ${kw(st.demandBy.cool?.maxKw || 0)}）。夏の山を押し上げる。`;
       break;
     case 'shop':
-      text = `町の動力（いま ${kw(st.demandBy.shop?.nowKw || 0)}／契約 ${kw(st.demandBy.shop?.maxKw || 0)}）。昼の 10〜15 時に小さなモータで精米機や工作機械を回し、看板の灯りは夜も使う。${lightNote(g, townId)}`;
+      text = `町の動力（いま ${kw(st.demandBy.shop?.nowKw || 0)}／契約 ${kw(st.demandBy.shop?.maxKw || 0)}）。昼の 10〜15 時に小さなモータで精米機や工作機械を回し、看板の灯りは夜も使う。${lightNote(g, townId)}${st.lift ? `エレベーターは ${st.lift.id}（${Gm.liftDesignName(st.lift.d)}）。` : ''}`;
       break;
     case 'factory': {
       const f = st.demandBy.factory;
@@ -1069,6 +1072,7 @@ export function townSvgHtml(st) {
              <g transform="translate(${x + 32} 276)"><circle r="11" fill="#6b7793"/><g class="tgear"><path d="M0 -9 V9 M-9 0 H9 M-6 -6 L6 6 M-6 6 L6 -6" stroke="#d7dce8" stroke-width="2.2"/></g></g>
              ${winRect(x + 62, 256, 20, 18)}`
           : `${winRect(x + 12, 256, 22, 18)}${winRect(x + 56, 256, 22, 18)}`}
+        ${st.lift && b.idx === 0 ? `<g class="tlift"><rect x="${x + (b.cut ? 25 : 0) + 38}" y="248" width="15" height="54" fill="#1d2530" stroke="#aeb8c4" stroke-width="1.2"/><circle cx="${x + (b.cut ? 25 : 0) + 45.5}" cy="251.5" r="2.4" fill="#c9cfdb"/>${st.lift.d.cw === 'none' ? '' : `<rect x="${x + (b.cut ? 25 : 0) + 48.6}" y="255" width="3" height="9" fill="#c9b48c" class="tliftw"/>`}<rect x="${x + (b.cut ? 25 : 0) + 40}" y="288" width="7.6" height="12" rx="1" fill="#ffe9a8" class="tliftc"/></g>` : ''}
       </g>`;
     } else if (b.kind === 'factory') {
       const x = b.x;

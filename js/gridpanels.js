@@ -368,6 +368,8 @@ export function listPanel(g, lc) {
         if (cAsk?.at === gg.t && cAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の肥料工場から相談が届いた（水の電気分解）`, { label: '相談を見る', onClick: () => openConsultFromGrid(cAsk.id) });
         const hAsk = a.type === 'factory' ? Gm.hotAskForTown(gg, a.town) : null; // 1.55.0
         if (hAsk?.at === gg.t && hAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の染物工場から相談が届いた（染めに使う湯）`, { label: '相談を見る', onClick: () => openConsultFromGrid(hAsk.id) });
+        const eAsk = a.type === 'shop' ? Gm.liftAskForTown(gg, a.town) : null; // 1.70.0
+        if (eAsk?.at === gg.t && eAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}のビルから相談が届いた（エレベーター）`, { label: '相談を見る', onClick: () => openConsultFromGrid(eAsk.id) });
         if (lAsk?.at === gg.t && lAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の商店街から相談が届いた（売り場の照明）`, { label: '相談を見る', onClick: () => openConsultFromGrid(lAsk.id) });
         if (tf) band(J.factText(tf));
         tutEv('app:accept');
