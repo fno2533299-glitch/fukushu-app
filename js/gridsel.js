@@ -925,7 +925,7 @@ const AX_LINE = {
 function ccBuildHtml(g, lc, p) {
   const btns = Object.entries(Gm.CC_CLASSES).map(([k, C]) => {
     const ok = ccOpen(g, lc, k);
-    return `<button type="button" class="gturbbtn${k === p.gt ? ' on' : ''}" data-bgt="${k}"${ok ? '' : ' disabled'}><b>${C.name}</b><small>1 台 ${kw(C.unit)}</small><small>建設費 ×${C.cost.toFixed(2)}</small>${ok ? '' : `<small class="gt-why">研究「${A.esc(Gm.techOf(C.tech)?.name || '')}」</small>`}</button>`;
+    return `<button type="button" class="gturbbtn${k === p.gt ? ' on' : ''}" data-bgt="${k}"${ok ? '' : ' disabled'}><b>${C.name}</b><small>1 台 ${kw(C.unit)}</small><small>建設費 ×${C.cost.toFixed(2)}</small>${ok ? '' : `<small class="gt-why">研究すると選べる</small>`}</button>`;
   }).join('');
   const n = Gm.ccUnits(p), air = Gm.airNow(g);
   const ax = Object.entries(Gm.CC_AXES).map(([k, X]) => `<button type="button" class="btn small ${k === p.ax ? 'on' : ''}" data-bax="${k}"${k === 'multi' && n < 2 ? ' disabled' : ''}>${X.name}</button>`).join('');

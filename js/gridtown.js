@@ -519,7 +519,7 @@ export function plantTownSvg(st) {
       return `<g data-k="plant" data-did="${p.id}" data-plant="${p.id}" class="tobj tplant${p.run ? ' trun' : ''}${N ? (p.run ? ' tplit' : ' tpdk') : ''}${p.build ? ' tpbuild' : ''}">
         <rect x="${p.x - PLANT_SLOT / 2 + 4}" y="150" width="${PLANT_SLOT - 8}" height="180" fill="transparent"/>
         ${smoke}${s}${build}
-        <text x="${p.x}" y="318" text-anchor="middle" font-size="10.5" fill="#fff">${D.short} ${Gm.fmtKw(p.kw)}${more}</text>
+        <text x="${p.x}" y="318" text-anchor="middle" font-size="10.5" fill="#fff">${D.short} ${Gm.fmtKw(p.kw)}${p.type === 'ccFire' && more ? `<tspan x="${p.x}" dy="12">${more.trim()}</tspan>` : more}</text>
       </g>`;
     })
     .join('');

@@ -16,7 +16,7 @@ export function ccViewState(g, lc, p) {
   const n = Gm.ccUnits(p), down = Gm.ccDown(p, t), eff = Gm.plantEff(p, lc, g), h = ((t % 24) + 24) % 24;
   return {
     p, t, C: Gm.ccClass(p), multi: Gm.ccMulti(p), n, down, out, x, eff, hi: Gm.plantTop(p), lo: Gm.plantLo(p),
-    chain: Gm.ccChain(p), run: Gm.ccRunUnits(p, x), running: Gm.plantReady(p, t) && out > 1e-6,
+    chain: Gm.ccChain(p), run: Math.min(n - down, Gm.ccRunUnits(p, x)), running: Gm.plantReady(p, t) && out > 1e-6,
     effNow: x > 1e-6 ? Gm.partEff(p, lc, g, x) : null, label: Gm.plantStatus(g, lc, p).label,
     air: Gm.airNow(g, t), cap: Gm.capNow(g, p, t, false, lc), cost: Gm.fuelPrice(g, t, p.site, 'lng') / eff,
     start: Gm.startInfo(g, lc, p), min: Gm.plantMin(p), siteName: Gm.nodeOf(g, p.site)?.name || p.site, era: g.era || 1, hz: p.hz || g.hz || 50,
@@ -41,7 +41,7 @@ export function ccSceneSvg(vs, sel = null) {
   s += `<path d="M0 205Q90 150 190 190T420 165T660 185T900 150V300H0z" fill="${n ? '#24382f' : '#9dbb8c'}"/>` + R(0, 236, W, 64, n ? '#4b463d' : '#a89b84') + R(0, 236, W, 4, n ? '#625b4e' : '#c6bba6');
   // 建屋
   s += R(286, 84, 404, 154, '#d9d6cd', 'stroke="#8f8b80"') + R(286, 76, 404, 12, '#7d97a8') + R(296, 96, 384, 142, '#eef1f3');
-  s += L(560, 70, 'タービン建屋');
+  s += L(640, 70, 'タービン建屋');
   // 煙突と排熱回収ボイラ
   s += pt('stack', `<path d="M36 238L42 40H66L72 238z" fill="#ece7dc" stroke="#8f8878"/>${R(41, 46, 26, 12, '#c0392b')}${R(40, 72, 28, 12, '#c0392b')}`, 34, 36, 40, 202);
   s += pt('hrsg', `${R(96, 122, 152, 114, 'url(#gcstl)', EDGE)}<path d="M248 122L282 160V204L248 236z" fill="url(#gcstl)" ${EDGE}/><path d="M96 150H70V200H96z" fill="url(#gcstl)" ${EDGE}/>${[[226, COL.st], [196, COL.st], [166, '#b98ad0'], [136, COL.wt], [112, COL.wt]].map(([x, c]) => `<path d="M${x} 130V228M${x - 7} 130V228" stroke="${c}" stroke-width="4" fill="none"/>`).join('')}${[118, 158, 198].map((x) => `<ellipse cx="${x}" cy="114" rx="15" ry="8" fill="#cfd8df" ${EDGE}/>`).join('')}`, 68, 104, 216, 134);
@@ -54,7 +54,7 @@ export function ccSceneSvg(vs, sel = null) {
   s += pt('comb', `${R(342, 152, 42, 60, '#f3d9b8', `rx="8" ${EDGE}`)}<g class="gp-flames"><path class="gp-flame" d="M352 200q8-30 0-42q16 14 10 42z" fill="#6fa8ff"/><path class="gp-flame" d="M366 200q8-30 0-42q16 14 10 42z" fill="#6fa8ff" style="animation-delay:.2s"/></g>`, 340, 148, 46, 68);
   s += P('M363 232V212', '#9aa7b2', 5);
   s += pt('comp', `<path d="M386 166L450 150V214L386 198z" fill="url(#gcstl)" ${EDGE}/>${[398, 410, 422, 434].map((x) => `<path d="M${x} ${163 - (x - 398) / 4}V${201 + (x - 398) / 4}" stroke="${COL.air}" stroke-width="3"/>`).join('')}`, 384, 146, 70, 72);
-  s += L(312, 228, 'ガスタービン', 10) + L(364, 144, '燃焼器', 10) + L(424, 228, '空気圧縮機', 10) + L(433, 98, '空気', 10);
+  s += L(312, 228, 'ガスタービン', 10) + L(364, 144, '燃焼器', 10) + L(424, 228, '空気圧縮機', 10) + L(480, 124, '空気', 10);
   // 蒸気タービン・発電機。多軸型は、ガスタービンにも発電機が付き、蒸気タービンは別の軸
   const gen = (x, k, w = 44) => pt(k, `${R(x, 160, w, 44, '#4d7f6a', 'rx="6" stroke="#2f5445" stroke-width="2"')}${R(x + 6, 166, w - 12, 5, '#7fb39c')}${R(x + 6, 176, w - 12, 5, '#7fb39c')}`, x - 4, 156, w + 8, 52);
   if (m) s += R(538, 172, 14, 20, '#eef1f3') + gen(474, 'gen1', 40) + L(494, 154, '発電機', 10);
@@ -67,7 +67,7 @@ export function ccSceneSvg(vs, sel = null) {
   s += '<path d="M674 176H726V196" fill="none" stroke="#8a5a2b" stroke-width="4"/>' + pt('tr', R(712, 198, 42, 40, '#6f7d88', 'rx="3" stroke="#46525c"') + [716, 724, 732, 740, 748].map((x) => R(x, 204, 3, 28, '#94a2ad')).join('') + [720, 733, 746].map((x) => R(x, 184, 4, 15, '#a4552f')).join(''), 708, 180, 50, 60) + L(733, 176, '主変圧器');
   s += `<g stroke="${n ? '#8b98a3' : '#5d6871'}" stroke-width="2.4" fill="none" pointer-events="none"><path d="M786 238L800 90L814 238M789 206L811 180M811 206L789 180M792 176L808 150M808 176L792 150M780 118H820M776 142H824"/></g>`;
   s += pt('sea', '<path d="M756 252H900V300H748z" fill="#3b86b8"/><path class="gp-wave" d="M770 266q8-5 16 0t16 0 16 0 16 0 16 0 16 0 16 0" fill="none" stroke="#cfe8f5" stroke-width="1.6"/>' + L(838, 288, '海水'), 750, 252, 148, 46);
-  s += L(486, 118, `${m ? 'ガスタービン' : '同じ軸'} ${vs.n} 台のうち ${vs.running ? vs.run : 0} 台が運転中${vs.down ? `（故障 ${vs.down}）` : ''}`, 12);
+  s += L(430, 60, `${m ? 'ガスタービン' : '同じ軸'} ${vs.n} 台のうち ${vs.running ? vs.run : 0} 台が運転中${vs.down ? `（故障 ${vs.down}）` : ''}`, 12);
   return s;
 }
 const POS = { stack: 54, hrsg: 172, gt: 314, comb: 363, comp: 418, intake: 433, gen1: 494, st: 574, cond: 578, gen: 652, tr: 733, sea: 838 };
@@ -114,7 +114,7 @@ export function ccTsHtml(vs) {
   const liq = SAT_LIQ.filter((p) => p[1] >= 33 && p[1] <= STEAM.ts).map((p) => `${X(xs(p[0])).toFixed(1)} ${Y(p[1]).toFixed(1)}`);
   s += `<path d="${pl([...liq, `${X(xs(STEAM.sf))} ${Y(STEAM.ts)}`, `${X(xs(STEAM.sg))} ${Y(STEAM.ts)}`, `${X(xs(STEAM.s))} ${Y(STEAM.T)}`, `${X(xs(7.05))} ${Y(33)}`])}Z" class="gp-seg" style="fill:rgba(63,143,214,.28);stroke:#3f8fd6" stroke-linejoin="round"/>`;
   const lab = (sx, t, txt, an = 'start', dx = 4, dy = 0) => `<text x="${X(sx) + dx}" y="${Y(t) + dy}" text-anchor="${an}" class="gp-ptl">${txt}</text>`;
-  s += lab(q.s2, q.T2 - K, '圧縮', 'start', 6, 2) + lab((q.s2 + q.s3) / 2, 900, '燃焼', 'end', -6, 0) + lab(q.s3, q.T3 - K, `入口 ${vs.C.T3} ℃`, 'end', -8, 4) + lab(q.s4, q.T4 - K, `排ガス 約 ${vs.C.T4} ℃`, 'end', -4, -6) + lab(xs(4), 170, '蒸気', 'middle', 0, 3);
+  s += lab(q.s2, q.T2 - K, '圧縮', 'start', 4, 16) + lab((q.s2 + q.s3) / 2, 900, '燃焼', 'end', -6, 0) + lab(q.s3, q.T3 - K, `入口 ${vs.C.T3} ℃`, 'end', -8, 4) + lab(q.s4, q.T4 - K, `排ガス 約 ${vs.C.T4} ℃`, 'end', -4, -6) + lab(xs(4), 170, '蒸気', 'middle', 0, 3);
   return `<svg class="gp-ts" viewBox="0 0 340 204" role="img" aria-label="T-s 線図">${s}</svg><p class="gp-note">橙＝ガスタービン（ブレイトンサイクル）、青＝蒸気（ランキンサイクル）。ガスタービンが捨てる約 ${vs.C.T4} ℃ の熱で蒸気を作るので、同じ燃料から 2 回仕事を取り出せる。囲んだ面積が仕事にあたる。</p>`;
 }
 export function ccEffHtml(vs) {
@@ -128,9 +128,9 @@ export function ccEffHtml(vs) {
 // 台数の切り替え：出力ごとの効率（実線＝いちばん少ない台数で動かす階段、点線＝燃料費の計算に使う、ならした線）
 export function ccUnitHtml(vs) {
   const p = vs.p, X = (x) => 36 + x * 296, base = vs.eff, eAt = (x) => (base * x) / Gm.ccStepFuel(p, x), eS = (x) => (base * x) / Gm.partFactor(x, Gm.partOf(p));
-  const e0 = base * 0.8, e1 = base * 1.03, Y = (e) => 150 - ((e - e0) / (e1 - e0)) * 136, u = Gm.CC_UNIT_MIN;
-  let s = [0.85, 0.9, 0.95, 1].map((k) => `<path d="M36 ${Y(base * k)}H332" class="gp-grid"/><text x="33" y="${Y(base * k) + 3}" text-anchor="end" class="gp-ax">${(base * k * 100).toFixed(0)}%</text>`).join('');
-  s += [0, 0.25, 0.5, 0.75, 1].map((x) => `<text x="${X(x)}" y="164" text-anchor="middle" class="gp-ax">${x * 100}%</text>`).join('') + '<text x="332" y="178" text-anchor="end" class="gp-ax">発電所の出力</text><text x="2" y="8" class="gp-ax">送電端の効率</text>';
+  const e0 = Math.min(base * 0.84, eAt(vs.min), eS(vs.min)) * 0.97, e1 = base * 1.03, Y = (e) => 150 - ((e - e0) / (e1 - e0)) * 136, u = Gm.CC_UNIT_MIN;
+  let s = [0.7, 0.8, 0.9, 1].filter((k) => base * k > e0).map((k) => `<path d="M36 ${Y(base * k)}H332" class="gp-grid"/><text x="33" y="${Y(base * k) + 3}" text-anchor="end" class="gp-ax">${(base * k * 100).toFixed(0)}%</text>`).join('');
+  s += [0, 0.25, 0.5, 0.75, 1].map((x) => `<text x="${X(x)}" y="164" text-anchor="${x === 1 ? 'end' : 'middle'}" class="gp-ax">${x * 100}%</text>`).join('') + '<text x="332" y="178" text-anchor="end" class="gp-ax">発電所の出力</text><text x="2" y="8" class="gp-ax">送電端の効率</text>';
   const line = (f, a, b, k = 24) => Array.from({ length: k + 1 }, (_, i) => { const x = a + ((b - a) * i) / k; return `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(Math.max(e0, f(x))).toFixed(1)}`; }).join('');
   for (let n = 1; n <= vs.n; n++) {
     const a = Math.max((n - 1) / vs.n + 1e-5, (u * n) / vs.n), b = n / vs.n;

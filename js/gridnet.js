@@ -9,7 +9,7 @@ import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './g
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { coolAt, applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
-import { airTemp, ccDownK, ccRunUnits, ccTempK, ccTripN, ccUnits } from './gridcc.js';
+import { ccDown, airTemp, ccDownK, ccRunUnits, ccTempK, ccTripN, ccUnits } from './gridcc.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
@@ -2398,7 +2398,7 @@ function plantWhy(G, p, r, t) {
   if (!r || r.load <= 0) return !hasContract ? { k: 'noDemand' } : { k: 'noLoad' };
   if (p.convUntil > t && out >= cap - 1e-6) return { k: 'conv', cap }; // 1.10.0 周波数をそろえる工事の間は 8 割まで
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
-  if (out >= cap - 1e-6) return { k: 'water', cap };
+  if (out >= cap - 1e-6) return p.type === 'ccFire' ? { k: 'cc', cap, T: airNow(G, t), dn: ccDown(p, t) } : { k: 'water', cap };
   const min = Math.min(plantMin(p) * p.kw, cap);
   if (G.acRules && p.noStop && out <= min + 1e-6) return { k: 'noStop' };
   if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep', ...(ctrlStage(G, t) < 5 ? { dss: true } : {}) };
@@ -2591,6 +2591,7 @@ export function plantWhyText(G, p, w) {
     case 'lowOff': return '待機：最低出力で回し続けるより、止めてまた動かすほうが燃料が少ないので、給電の自動が止めた（要る時刻に間に合うよう、また起動する）';
     case 'wasteOff': return '待機：最低出力の余りが出る時間なので給電の自動が止めた（要る時刻に間に合うよう、また起動する）';
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
+    case 'cc': return `全開で運転中：いま出せるのは ${fmtKw(w.cap)} まで（気温 ${w.T.toFixed(0)} ℃${w.dn ? `・${w.dn} 台が故障` : ''}）`; // 1.69.0
     case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;
     case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
     case 'noDemand': return 'つながった町に需要がない';
