@@ -348,6 +348,7 @@ export function listPanel(g, lc) {
       onAll('[data-inc]', 'click', (e) => incidentScreen(e.currentTarget.dataset.inc));
       onAll('[data-accept]', 'click', async (e) => {
         const a = gg.apps.find((x) => x.id === e.currentTarget.dataset.accept);
+        const as = tutOn() ? null : Gm.assessApp(gg, learningNow(), a.id); // 1.66.0 まだ届かないときは、次にすることを出す
         Gm.acceptApp(gg, a.id);
         const ask = a.type === 'factory' ? Gm.askForTown(gg, a.town) : null;
         const tf = a.type === 'tram' && Gm.isJapan(gg) ? J.tramFactOf(a.town) : null;
@@ -355,7 +356,8 @@ export function listPanel(g, lc) {
         await save();
         drawPanel(true);
         live();
-        act('accept', a);
+        if (as?.ease > 1) act('accept', { ...a, need: as.badge }, { label: '地図で建てる場所を見る', onClick: () => focusOn('node', a.town, false) });
+        else act('accept', a);
         if (ask?.at === gg.t && ask?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の工場から相談が届いた`, { label: '相談を見る', onClick: () => openConsultFromGrid(ask.id) });
         const tAsk = a.type === 'tram' ? Gm.trainAskForTown(gg, a.town) : null; // 1.29.0
         if (tAsk?.at === gg.t && tAsk?.trigger === 'app') band(`${Gm.nodeOf(gg, a.town).name}の電鉄から相談が届いた（新しい電車の制御装置）`, { label: '相談を見る', onClick: () => openConsultFromGrid(tAsk.id) });

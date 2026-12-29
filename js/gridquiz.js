@@ -6,7 +6,7 @@ import * as L from './logic.js';
 import * as Dv from './griddev.js';
 import * as Mn from './gridmenu.js';
 import { U } from './gridstate.js';
-import { A, bindDevBand, demoNoQuestion, detailOpen, DEV, devBand, drawPanel, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
+import { A, bindDevBand, demoNoQuestion, detailOpen, DEV, devBand, drawPanel, enterDemo, G, learningNow, live, onGrid, save, screen, setPanel, store, sync, tutOn, yenShort } from './gridui.js';
 import { act, announceDone, band } from './gridfx.js';
 import { costRowHtml, goUnit, openSel, pay, sheet, unitButtons, yenPayHtml } from './gridsel.js';
 import { closeTownView } from './gridmap.js';
@@ -410,7 +410,7 @@ async function answerIncident(inc, q, order, choiceId) {
 // ---- 1.5.2 チュートリアル：案内の文字だけ。押す場所だけを明るくし（スポットライト）、近くに吹き出し ----
 // 手順は gridmenu.js の TUTORIAL（対象・文・進む条件の配列）。練習の島は本番とは別の系統（kv「gridTutorial」）で、
 // 本番の kv「grid」・回答記録・コイン（gachaLog）・称号などには書かない（書き込みはすべて makeStore を通る）。終わったら消す
-export const T = { i: 0, hasInc: false, offered: false, until: 0, raf: 0, scrolled: -1 };
+export const T = { i: 0, hasInc: false, offered: false, fromDemo: false, until: 0, raf: 0, scrolled: -1 };
 export async function offerTutorial() {
   if (DEV.on || T.offered) return;
   T.offered = true;
@@ -432,9 +432,11 @@ export async function offerTutorial() {
 }
 export async function startTutorial() {
   if (DEV.running) return;
+  T.fromDemo = DEV.on && DEV.demo; // 1.66.0 デモから始めたときは、終わったらデモに戻る
   if (DEV.on && !DEV.tut) {
-    await save(); // 開発者モードからは、開発者の系統を保存してから
+    await save(); // 開発者モード・デモからは、その系統を保存してから
     DEV.on = false;
+    DEV.demo = false;
   }
   document.querySelector('.modal.gsheet')?.remove();
   DEV.state = Mn.tutorialState(Date.now());
@@ -468,6 +470,11 @@ async function endTutorial() {
   U.B = null;
   U.sel = null;
   U.panel = null;
+  if (T.fromDemo) {
+    T.fromDemo = false;
+    await enterDemo({ ask: false });
+    return band('チュートリアルを終えて、デモの系統に戻った');
+  }
   await sync();
   await screen(null);
   band('チュートリアルを終えて、本番の系統に戻った');
@@ -506,6 +513,8 @@ export function tutEv(name) {
   const st = Mn.TUTORIAL[T.i];
   if (st?.on === name) setTimeout(() => tutGo(T.i + 1), 60);
 }
+// デモから始めたチュートリアルでは、戻る先の言葉を「デモ」にする
+export const tutWords = (s) => (T.fromDemo ? Mn.tutDemoText(s) : s);
 function tutDraw() {
   const st = Mn.TUTORIAL[T.i];
   let el = document.querySelector('.gtut');
@@ -516,8 +525,8 @@ function tutDraw() {
   }
   const nextLabel = st.next ? (typeof st.next === 'string' ? st.next : '次へ') : '';
   el.innerHTML = `<div class="gtsh" data-sh="t"></div><div class="gtsh" data-sh="b"></div><div class="gtsh" data-sh="l"></div><div class="gtsh" data-sh="r"></div><div class="gtring" hidden></div>
-    <div class="gtbub" role="dialog" aria-live="polite"><p>${A.esc(st.text)}</p>
-      <div class="gtbtns"><button class="btn small" data-tskip>${st.after === 'finish' ? '' : 'とばす'}</button><span class="gtno">${T.i + 1} / ${Mn.TUTORIAL.length}</span>${nextLabel ? `<button class="btn primary small" data-tnext>${A.esc(nextLabel)}</button>` : '<span class="gtwait" data-twait hidden></span>'}</div></div>`;
+    <div class="gtbub" role="dialog" aria-live="polite"><p>${A.esc(tutWords(st.text))}</p>
+      <div class="gtbtns"><button class="btn small" data-tskip>${st.after === 'finish' ? '' : 'とばす'}</button><span class="gtno">${T.i + 1} / ${Mn.TUTORIAL.length}</span>${nextLabel ? `<button class="btn primary small" data-tnext>${A.esc(tutWords(nextLabel))}</button>` : '<span class="gtwait" data-twait hidden></span>'}</div></div>`;
   el.querySelector('[data-tskip]').onclick = () => (st.after === 'finish' ? null : tutSkipDialog());
   if (st.after === 'finish') el.querySelector('[data-tskip]').hidden = true;
   const nx = el.querySelector('[data-tnext]');
@@ -535,7 +544,7 @@ function tutSkipDialog() {
   if (!el || el.querySelector('[data-tquit]')) return;
   const box = document.createElement('div');
   box.className = 'gtq';
-  box.innerHTML = '<p class="small">チュートリアルをやめて、本番の系統に戻りますか。</p><div class="gtbtns"><button class="btn small" data-tstay>続ける</button><button class="btn small primary" data-tquit>やめる</button></div>';
+  box.innerHTML = `<p class="small">チュートリアルをやめて、${T.fromDemo ? 'デモ' : '本番'}の系統に戻りますか。</p><div class="gtbtns"><button class="btn small" data-tstay>続ける</button><button class="btn small primary" data-tquit>やめる</button></div>`;
   el.append(box);
   box.querySelector('[data-tstay]').onclick = () => box.remove();
   box.querySelector('[data-tquit]').onclick = endTutorial;

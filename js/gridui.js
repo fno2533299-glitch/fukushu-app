@@ -24,7 +24,7 @@ import { drainMissions, listPanel, summaryPanel } from './gridpanels.js';
 import { managePanel, rebuildDialog } from './gridmanage.js';
 import { runPanel } from './gridrun.js';
 import { supplyPanel } from './gridsupply.js';
-import { incidentEffectLine, offerTutorial, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
+import { incidentEffectLine, offerTutorial, startTutorial, tutWords, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
 export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
 
@@ -792,7 +792,8 @@ async function exitDev() {
 // ---- 1.5.3 デモ：問題データなしで試す（データ管理の「動く系統を試す（デモ）」、URL の ?demo）。kv「gridDemo」 ----
 // 本番の kv「grid」・回答記録・コイン（gachaLog）などには書かない（書き込みはすべて makeStore を通る）
 export const wantsDemo = Dv.wantsDemo;
-export async function enterDemo() {
+// 1.66.0 続きがあれば「続きから／最初から」、始めたばかりならチュートリアルをすすめる（ask: false は出さない。チュートリアルから戻ったとき）
+export async function enterDemo({ ask = true } = {}) {
   if (DEV.running) return;
   if (DEV.on) await save();
   const now = Date.now();
@@ -811,6 +812,39 @@ export async function enterDemo() {
   delete G().eraUpFrom;
   await save();
   await screen(null);
+  if (ask) demoStartSheet();
+}
+function demoStartSheet() {
+  const g = G();
+  const tut = '<button class="btn gwide" data-demotut>チュートリアルを見る（5分ほど）</button>';
+  if (Mn.isFreshGrid(g))
+    return sheet(
+      `<h2>動く系統のデモ</h2>
+      <p>発電所を建て、線を引いて、町に電気を届けるゲームです。はじめての人は、練習の東京で動かし方をひととおり試せます。</p>
+      <div class="gbtns2"><button class="btn" data-demogo>すぐ始める</button><button class="btn primary" data-demotut>チュートリアルを見る</button></div>
+      <p class="small">チュートリアルは5分ほどです。あとからでも、経営のパネルの「そのほか」で見られます。</p>`,
+      bindDemoStart,
+    );
+  sheet(
+    `<h2>デモの続き</h2>
+    <p>前に開いたデモの続きがあります：<b>${A.esc(eraName(g.era || 1))} ・ ${Gm.yearOf(g.t) + 1}年目 ・ ${A.esc(Gm.placeName(g))}</b></p>
+    <div class="gbtns2"><button class="btn" data-demonew>最初から</button><button class="btn primary" data-demogo>続きから</button></div>
+    <p class="small">「最初から」を選ぶと、このデモの続きは消えます（本番の系統・記録は変わりません）。</p>
+    ${tut}`,
+    bindDemoStart,
+  );
+}
+function bindDemoStart({ onAll, close }) {
+  onAll('[data-demogo]', 'click', close);
+  onAll('[data-demotut]', 'click', () => (close(), startTutorial()));
+  onAll('[data-demonew]', 'click', async () => {
+    close();
+    await A.db.putKV(Dv.DEMO_KEY, Dv.newDevState(Date.now(), 'japan', null, { demo: true }));
+    DEV.on = false; // いまの続きを保存し直さない
+    DEV.demo = false;
+    await enterDemo({ ask: false });
+    demoStartSheet();
+  });
 }
 async function exitDemo() {
   if (DEV.running) return A.toast('早送りの途中です');
@@ -862,7 +896,7 @@ export function devBand() {
   if (DEV.demo)
     return `<div class="gdevband gdemoband"><span><b>デモ（記録には残りません）</b><small>問題データなしで試せます</small></span>
     <span class="gdevbtns"><button class="btn small" data-devops>${devSpeedText()}</button><button class="btn small" data-devout>抜ける</button></span></div>`;
-  if (DEV.tut) return '<div class="gdevband gtutband"><span><b>チュートリアル（練習の東京）</b><small>本番の系統・コイン・記録は変わりません</small></span></div>';
+  if (DEV.tut) return `<div class="gdevband gtutband"><span><b>チュートリアル（練習の東京）</b><small>${tutWords('本番の系統・コイン・記録は変わりません')}</small></span></div>`;
   if (!DEV.on) return '';
   return `<div class="gdevband"><span><b>開発者モード</b><small>本番の記録には影響しません</small></span>
     <span class="gdevbtns"><button class="btn small" data-devops>${devSpeedText()}</button><button class="btn small" data-devout>抜ける</button></span></div>`;

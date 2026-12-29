@@ -561,12 +561,23 @@ export function renderDetailInto(sb) {
 export const typeStatus = Mn.typeStatus;
 export function buildPanel(g, lc) {
   const from = U.buildFor?.site || U.buildFor?.from;
+  // 1.66.0 まだ先の時代の設備は、区分ごとに 1 行に畳む（later に集めて、sect が後ろに付ける）
+  let later = [];
   const item = (kind, key, name, sub, picHtml) => {
     const s = typeStatus(lc, kind, key, g);
     const id = `${kind}:${key}`;
     const here = U.buildFor?.site && ((kind === 'plant' && !Gm.siteAllows(g, key, U.buildFor.site)) || (kind === 'fc' && !Gm.fcSiteAllows(g, U.buildFor.site)));
-    return `<button class="gbitem${s.ok && !here ? '' : ' locked'}" data-bitem="${id}">${picHtml}<span class="gbtx"><b>${name}${s.ok && s.proto ? ' <span class="tag">試作</span>' : ''}</b><small>${here ? 'この場所には建てられない' : s.ok ? sub : A.esc(s.why)}</small></span><span class="go">${s.ok && !here ? '›' : ''}</span></button>
+    const html = `<button class="gbitem${s.ok && !here ? '' : ' locked'}${s.era ? ' later' : ''}" data-bitem="${id}">${picHtml}<span class="gbtx"><b>${name}${s.ok && s.proto ? ' <span class="tag">試作</span>' : ''}</b><small>${here ? 'この場所には建てられない' : s.ok ? sub : A.esc(s.why)}</small></span><span class="go">${s.ok && !here ? '›' : ''}</span></button>
       ${U.whyOpen === id && !s.ok ? `<div class="gwhy">${whyHtml(s)}</div>` : ''}`;
+    if (!s.era) return html;
+    later.push(html);
+    return '';
+  };
+  const sect = (key, html) => {
+    const n = later.length;
+    const box = n ? `<details class="gsub" data-dsec="build-later-${key}"${detailOpen.has(`build-later-${key}`) ? ' open' : ''}><summary>この先の時代の設備<span class="v">${n} 種類</span></summary>${later.join('')}</details>` : '';
+    later = [];
+    return html + box;
   };
   const priceStr = (pr, suffix = '') => (pr.yen > 0 ? `${A.num(pr.cost)} コイン${suffix}＋${yenShort(pr.yen)}${suffix}` : `${A.num(pr.cost)} コイン${suffix}`);
   const range = (D) => {
@@ -575,35 +586,35 @@ export function buildPanel(g, lc) {
     const pr = Gm.buildPrice(ok[0][1], Gm.plantEra(Object.keys(Gm.PLANTS).find((k) => Gm.PLANTS[k] === D), ok[0][0]), lc, D.perf);
     return `${kw(ok[0][0])}〜${kw(ok[ok.length - 1][0])} ・ ${priceStr(pr)}〜`;
   };
-  const plants = Object.entries(Gm.PLANTS).map(([k, D]) => item('plant', k, D.name, range(D), pic(k, 'mini'))).join('');
-  const lines = Object.entries(Gm.LINES).map(([k, K]) => {
+  const plants = sect('plant', Object.entries(Gm.PLANTS).map(([k, D]) => item('plant', k, D.name, range(D), pic(k, 'mini'))).join(''));
+  const lines = sect('line', Object.entries(Gm.LINES).map(([k, K]) => {
     const pr = Gm.buildPrice(K.cost, K.era, lc, K.perf);
     return item('line', k, K.name, `1回線で ${kw(K.cap)} まで ・ ${priceStr(pr, '/km')}`, linePic(k));
   }).join('')
-    + item('hvdc', 'hvdc', Gm.HVDC.name, `150・300・600 MW ・ 変換所 2 か所＋直流の線 ・ ${priceStr(Gm.buildPrice(Gm.hvdcConvCost(Gm.HVDC_SIZES[0]) + Gm.HVDC.lineCost * 50, Gm.HVDC.era, lc, Gm.HVDC.perf))}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは北本（函館〜上北）' : ''}`, pic('hvdc', 'mini'));
+    + item('hvdc', 'hvdc', Gm.HVDC.name, `150・300・600 MW ・ 変換所 2 か所＋直流の線 ・ ${priceStr(Gm.buildPrice(Gm.hvdcConvCost(Gm.HVDC_SIZES[0]) + Gm.HVDC.lineCost * 50, Gm.HVDC.era, lc, Gm.HVDC.perf))}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは北本（函館〜上北）' : ''}`, pic('hvdc', 'mini')));
   const maxSub = Gm.SUB_SIZES.filter((m) => Gm.eraStatus(g, Gm.subSizeEra(m), 0, lc) !== 'no').slice(-1)[0] || 100;
   const subPr = Gm.buildPrice(Gm.subCost(Gm.SUB_SIZES[0]), Gm.subSizeEra(Gm.SUB_SIZES[0]), lc, Gm.TR.perf);
-  const subs = item('sub', 'tr', '変圧器（変電所）', `0.1〜${maxSub} MVA ・ ${priceStr(subPr)}〜 ・ 1つの町に2台まで`, pic('sub', 'mini'));
-  const convs = Object.entries(Gm.CONVS)
+  const subs = sect('sub', item('sub', 'tr', '変圧器（変電所）', `0.1〜${maxSub} MVA ・ ${priceStr(subPr)}〜 ・ 1つの町に2台まで`, pic('sub', 'mini')));
+  const convs = sect('conv', Object.entries(Gm.CONVS)
     .map(([k, D]) => {
       const pr = Gm.buildPrice(Gm.convCost(k, Gm.CONV_SIZES[0]), D.era, lc, D.perf);
       return item('conv', k, D.name, `300 kW〜3 MW ・ 効率 ${Math.round(D.eff[0] * 100)}〜${Math.round(D.eff[1] * 100)}% ・ ${priceStr(pr)}〜 ・ 変圧器のある町に2台まで`, pic(k, 'mini'));
     })
-    .join('');
-  const fcs = Object.entries(Gm.FCS)
+    .join(''));
+  const fcs = sect('fc', Object.entries(Gm.FCS)
     .map(([k, D]) => {
       const pr = Gm.buildPrice(Gm.fcCost(k, Gm.FC_SIZES[0]), D.era, lc, D.perf);
       return item('fc', k, D.name, `150・300 MW ・ 効率 ${Math.round(D.eff * 100)}% ・ ${priceStr(pr)}〜${Gm.modeOf(g) === 'history' ? ' ・ 史実モードは佐久間・新信濃' : ''}`, pic(k, 'mini'));
     })
-    .join('');
+    .join(''));
   // 1.15.0 給電指令所と保安通信（マイクロ波）。電力線搬送は線の対策（線の「対策を足す」）
   const ctrlPr = Gm.buildPrice(Gm.CTRL.cost, Gm.CTRL.era, lc, null);
   const microPr = Gm.buildPrice(Gm.MICRO.term, Gm.MICRO.era, lc, 'micro');
   const labPr = Gm.labPrice(g);
-  const ctrls = item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('ctrl', 'mini'))
-    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('micro', 'mini'));
-  const labsHtml = item('lab', 'lab', Gm.labName(g.era), `同時に研究できる枠 +1（いま ${(g.labs || []).length}／${Gm.LAB.max}つ・最大4枠） ・ ${(g.labs || []).length >= Gm.LAB.max ? '上限' : priceStr(labPr)}`, pic('lab', 'mini'));
-  const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。</p>';
+  const ctrls = sect('ctrl', item('ctrl', 'ctrl', Gm.CTRL.name, `系統に 1 か所 ・ 動いている変圧器のある町 ・ ${priceStr(ctrlPr)}${g.ctrl ? ` ・ いま${A.esc(Gm.ctrlName(g))}` : ''}`, pic('ctrl', 'mini'))
+    + item('link', 'micro', Gm.MICRO.name, `どの 2 地点でも（${Gm.MICRO.maxKm} km まで）・ ${priceStr(microPr)}＋距離 ・ 線の事故では切れない`, pic('micro', 'mini')));
+  const labsHtml = sect('lab', item('lab', 'lab', Gm.labName(g.era), `同時に研究できる枠 +1（いま ${(g.labs || []).length}／${Gm.LAB.max}つ・最大4枠） ・ ${(g.labs || []).length >= Gm.LAB.max ? '上限' : priceStr(labPr)}`, pic('lab', 'mini')));
+  const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。まだ先の時代の設備は、区分ごとに畳んであります。</p>';
   return {
     title: '建設',
     html: `${head}
@@ -613,7 +624,8 @@ export function buildPanel(g, lc) {
       ${U.buildFor?.from ? '' : `<h3>周波数変換所（FC）</h3>${fcs}`}
       ${U.buildFor ? '' : `<h3>給電指令所と保安通信</h3>${ctrls}<p class="small">電力線搬送は、66 kV 以上の交流の線の「対策を足す」で付ける。</p>`}
       ${U.buildFor?.from ? '' : `<h3>研究所</h3>${labsHtml}`}`,
-    bind: ({ onAll }) =>
+    bind: ({ onAll }) => {
+      onAll('[data-dsec]', 'toggle', (e) => (e.currentTarget.open ? detailOpen.add(e.currentTarget.dataset.dsec) : detailOpen.delete(e.currentTarget.dataset.dsec)));
       onAll('[data-bitem]', 'click', (e) => {
         const [kind, key] = e.currentTarget.dataset.bitem.split(':');
         const s = typeStatus(learningNow(), kind, key, G());
@@ -624,7 +636,8 @@ export function buildPanel(g, lc) {
         if (U.buildFor?.site && kind === 'plant' && !Gm.siteAllows(G(), key, U.buildFor.site)) return A.toast('この場所には建てられない種類です');
         if (U.buildFor?.site && kind === 'fc' && !Gm.fcSiteAllows(G(), U.buildFor.site)) return A.toast('この場所には FC を建てられません');
         enterBuild(kind, key, U.buildFor?.site || U.buildFor?.from || null);
-      }),
+      });
+    },
   };
 }
 // 建設できない理由に「この単元を解く」を付ける

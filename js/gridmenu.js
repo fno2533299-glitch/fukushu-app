@@ -423,7 +423,7 @@ export function actText(g, kind, x = {}) {
     case 'incident':
       return `事故「${x.title}」：${x.settled ? '標準の被害で片づけた' : x.correct ? '正しく対処した' : '対処を誤った'}${x.text ? `。${x.text}` : ''}`;
     case 'accept':
-      return `${nodeName(g, x.town)}の${Gm.LOADS[x.type].name}（${Gm.fmtKw(x.kw)}）の申し込みを受けた`;
+      return `${nodeName(g, x.town)}の${Gm.LOADS[x.type].name}（${Gm.fmtKw(x.kw)}）の申し込みを受けた${x.need ? `。まだ届かない：${x.need}` : ''}`;
     case 'hold':
       return `${nodeName(g, x.town)}の${Gm.LOADS[x.type].name}（${Gm.fmtKw(x.kw)}）の申し込みを保留した（いつでも受けられる）`;
     case 'reserve':
@@ -757,10 +757,13 @@ export const TUTORIAL = [
   { id: 'supply', target: '[data-dockp="supply"]', text: '需給：需要と発電のグラフ、周波数、需要の上限（レベルと定着で広がる）。', next: true },
   { id: 'manage', target: '[data-dockp="manage"]', text: '経営：収益の推移、時代と学習、別の地方から始める。このチュートリアルも、ここからもう一度見られます。', next: true },
   { id: 'gate1', target: '[data-dockp="build"]', text: '最後に「建設」を押します。', on: 'panel:build' },
-  { id: 'gate2', target: '.gbitem.locked', text: '灰色の種類は、関係する単元を解く（大きな設備は1問定着）と建てられます。押すと理由と「この単元を解く」が出ます（練習の東京では、直流のほかは解いていない扱い）。', next: true },
+  { id: 'gate2', target: '.gbitem.locked:not(.later)', text: '灰色の種類は、関係する単元を解く（大きな設備は1問定着）と建てられます。押すと理由と「この単元を解く」が出ます（練習の東京では、直流のほかは解いていない扱い）。', next: true },
   { id: 'zoom', target: '[data-zoom="all"]', before: 'closePanel', text: '地図は2本指で拡大・縮小、1本指で動かせます。2本指で縮めると列島全体が見えます（「全体」「始めた町」のボタンでも）。時代が進むと、建てられる範囲が広がります。', next: true },
   { id: 'end', text: '練習はここまでです。本番の系統に戻ります。電気が届くと収益が入り、解くほど建てられる設備と需要が広がります。', next: '本番の系統へ', after: 'finish' },
 ];
+
+// 1.66.0 デモから始めたとき：戻る先の「本番」を「デモ」に読み替える
+export const tutDemoText = (s) => s.replace('本番の系統・コイン・記録', 'デモの系統').replace('本番の系統', 'デモの系統');
 
 // 手順の前後にすること（練習の島の系統だけを動かす。規則は変えず、時間をとばすだけ）。
 // 戻り値：{ ok, inc }。advance(n)：n 刻み進める関数（画面側で Dv.advance を渡す）
