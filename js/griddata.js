@@ -173,13 +173,14 @@ export function hydroUnits(kw, node = null) {
   return kw <= 2000 ? 1 : kw >= 300000 ? 4 : 2;
 }
 export const specificSpeed = (rpm, pKw, H) => (H > 0 && pKw > 0 ? (rpm * Math.sqrt(pKw)) / Math.pow(H, 1.25) : 0);
+export const HYDRO_MIN_POLES = 4; // 1.65.2：水車発電機の標準回転速度の表（JEC-4001）は 4 極（50 Hz 1,500・60 Hz 1,800 rpm）から
 export function turbineRpm(turbKey, H, pUnitKw, hz = 50) {
   const T = TURBINES[turbKey] || TURBINES.francis;
   const nozzles = turbKey === 'pelton' ? peltonNozzles(pUnitKw) : 1;
   const pCalc = pUnitKw / nozzles;
   const nsLim = T.nsMax(H);
   let poles = 120, rpm = (120 * hz) / 120, ns = specificSpeed(rpm, pCalc, H), overPoles = true;
-  for (let p = 2; p <= 120; p += 2) {
+  for (let p = HYDRO_MIN_POLES; p <= 120; p += 2) {
     const n = (120 * hz) / p;
     const s = specificSpeed(n, pCalc, H);
     if (s <= nsLim + 1e-9) {

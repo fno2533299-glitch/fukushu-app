@@ -369,7 +369,9 @@ function nsSvg(spec) {
   const W = 340, Hh = 196, x0 = 34, x1 = 330, y0 = 14, y1 = 172;
   const lx = (h) => x0 + ((Math.log10(Math.max(2, Math.min(2000, h))) - Math.log10(2)) / (Math.log10(2000) - Math.log10(2))) * (x1 - x0);
   const ly = (ns) => y1 - ((Math.log10(Math.max(5, Math.min(1500, ns))) - Math.log10(5)) / (Math.log10(1500) - Math.log10(5))) * (y1 - y0);
+  const regs = []; // 水車の名前の場所（「いま」の字を重ねないため）
   const band = (hs, hiFn, loFn, fill, label, lxH, lyNs) => {
+    regs.push([lx(lxH), ly(lyNs) - 9, lx(lxH) + label.length * 9, ly(lyNs) + 2]);
     const top = hs.map((h) => `${lx(h).toFixed(1)},${ly(hiFn(h)).toFixed(1)}`);
     const bot = [...hs].reverse().map((h) => `${lx(h).toFixed(1)},${ly(loFn(h)).toFixed(1)}`);
     return `<polygon points="${top.concat(bot).join(' ')}" fill="${fill}"/><text x="${lx(lxH).toFixed(1)}" y="${ly(lyNs).toFixed(1)}" class="gp-nsreg">${label}</text>`;
@@ -386,14 +388,18 @@ function nsSvg(spec) {
   g += band([150, 250, 400, 700, 1200, 2000], (h) => Gm.TURBINES.pelton.nsMax(h), () => 12, 'rgba(217,116,31,.22)', 'ペルトン', 520, 16);
   g += band([15, 30, 60, 120, 250, 450, 600], (h) => Gm.TURBINES.francis.nsMax(h), (h) => Math.max(45, 7000 / (h + 40) + 22), 'rgba(47,111,223,.18)', 'フランシス', 110, 110);
   g += band([15, 30, 60, 100, 160, 200], (h) => Gm.TURBINES.diag.nsMax(h), (h) => Math.max(120, 7500 / (h + 25) + 45), 'rgba(30,138,76,.18)', '斜流', 48, 220);
-  g += band([2, 5, 10, 20, 40, 70], (h) => Gm.TURBINES.prop.nsMax(h), (h) => Math.max(240, 10000 / (h + 45) + 70), 'rgba(138,75,184,.18)', 'プロペラ', 12, 460);
+  g += band([2, 5, 10, 20, 40, 70], (h) => Gm.TURBINES.prop.nsMax(h), (h) => Math.max(240, 10000 / (h + 45) + 70), 'rgba(138,75,184,.18)', 'プロペラ', 3, 290);
   // フランシス上限の破線
   const fPts = [10, 20, 40, 80, 150, 300, 500, 700].map((h, i) => `${i ? 'L' : 'M'}${lx(h).toFixed(1)},${ly(Gm.TURBINES.francis.nsMax(h)).toFixed(1)}`).join('');
   g += `<path d="${fPts}" fill="none" stroke="#2f6fdf" stroke-width="1.3" stroke-dasharray="3 2"/>`;
   // この発電所の点
   const px = lx(spec.H), py = ly(spec.ns);
   g += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="6" fill="rgba(200,55,45,.22)"/><circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.4" fill="#c8372d" stroke="#fff" stroke-width="1"/>`;
-  g += `<text x="${(px + (px > 270 ? -8 : 8)).toFixed(1)}" y="${(py - 5).toFixed(1)}" text-anchor="${px > 270 ? 'end' : 'start'}" class="gp-nspt">いま</text></svg>`;
+  // 「いま」の字：点の右上 → 左上 → 右下 → 左下 の順に、水車の名前と重ならず図の中に入る所へ（1.65.2）
+  const at = [[8, -5], [-28, -5], [8, 13], [-28, 13]].map(([dx, dy]) => [px + dx, py + dy]);
+  const free = ([x, y]) => x >= x0 && x + 20 <= x1 && y - 9 >= y0 && y + 2 <= y1 && regs.every((r) => x + 20 < r[0] || x > r[2] || y + 2 < r[1] || y - 9 > r[3]);
+  const [nx, ny] = at.find(free) || at[px > 270 ? 1 : 0];
+  g += `<text x="${nx.toFixed(1)}" y="${ny.toFixed(1)}" class="gp-nspt">いま</text></svg>`;
   return g;
 }
 
@@ -401,10 +407,9 @@ export function hydroNsTabHtml(vs, ui = {}) {
   const { spec, type } = vs;
   const mismatch = type !== 'pumped' && spec.turbOff !== 0;
   const nozNote = spec.turb === 'pelton' && spec.nozzles > 1 ? `（${spec.nozzles} ノズルなので 1 ノズルあたり ${num(spec.pCalc)} kW）` : '';
-  const unitNote = spec.units > 1 ? `（${spec.units} 台なので 1 台あたり ${Gm.fmtKw(spec.pUnit)}）` : '';
   return `${nsSvg(spec)}
     <p class="gp-big"><i>n</i><sub>s</sub> ＝ <i>N</i> √<i>P</i> ÷ <i>H</i><sup>5/4</sup> ＝ ${Math.round(spec.rpm)} × √${num(spec.pCalc)} ÷ ${fmtH(spec.H)}<sup>5/4</sup> ＝ <b>${Math.round(spec.ns)}</b></p>
-    <p class="gp-note">同期回転数 <i>N</i> ＝ 120 × ${spec.hz} Hz ÷ ${spec.poles} 極 ＝ <b>${Math.round(spec.rpm)} rpm</b>（比速度の上限 ${Math.round(spec.nsLim)} 以内で最も速い回転数）${unitNote}${nozNote}。${spec.histRpm ? `史実の回転数は ${esc(spec.histRpmText)} rpm。` : ''}</p>
+    <p class="gp-note">同期回転数 <i>N</i> ＝ 120 × ${spec.hz} Hz ÷ ${spec.poles} 極 ＝ <b>${Math.round(spec.rpm)} rpm</b>（${Gm.HYDRO_MIN_POLES} 極以上で、比速度の上限 ${Math.round(spec.nsLim)} 以内の最も速い回転数）。<i>P</i> は定格出力（${Gm.fmtKw(spec.pUnit)}${spec.units > 1 ? `・${spec.units} 台のうちの 1 台` : ''}）${nozNote}なので、いまの出力が変わっても <i>n</i><sub>s</sub> は同じ。${spec.histRpm ? `史実の回転数は ${esc(spec.histRpmText)} rpm。` : ''}</p>
     <p class="gp-note">2018 年の規格では、技術の進歩で上限が少し緩くなった（例：フランシス 33000 ÷ (H ＋ 55) ＋ 30）。</p>
     <p class="gp-note"><b>${esc(spec.T.name)}</b>：${esc(TURB_DESC[spec.turb])}</p>
     ${spec.histTurb ? `<p class="gp-note">この地点の史実の水車：${esc(Gm.TURBINES[spec.histTurb]?.name || spec.histTurb)}。</p>` : ''}

@@ -704,7 +704,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .hstate.ok { color: var(--ok); } .hstate.warn { color: var(--idk); background: var(--idk-bg); } .hstate.bad { color: #fff; background: var(--ng); }
 .gscreen .gdevband { margin: 6px 8px 0; flex: none; }
 .btn.grebuild { flex: none; display: block; width: auto; margin: 6px 8px 0; min-height: 44px; }
-.gmid { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--sea); }
+.gmid { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; background: var(--sea); } /* 1.65.2：hidden だと scrollIntoView やフォーカスで中身ごと動いてしまう（地図が画面より大きいため）。clip は動かない */
 .gmapbox { position: absolute; inset: 0; touch-action: none; } /* 1.5.2：パネル・カードを開いても地図は縮めない・動かさない。1.6.0：指で拡大・移動（ページは動かさない） */
 .gmapbox .gmap { width: 100%; height: 100%; }
 /* 1.6.0 拡大・移動：下の層（海岸線）と上の層（線・地点）。動かしている間は CSS の transform だけで動かす */
@@ -728,7 +728,8 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gterkey { position: absolute; left: 8px; bottom: 8px; z-index: 1; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; transition: opacity .15s; }
 .gterkey .btn { margin: 0; min-height: 44px; min-width: 44px; padding: 4px 10px; background: var(--card); opacity: .92; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); }
 .gterbox { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 10px; background: var(--card); opacity: .94; box-shadow: 0 1px 6px rgba(0, 0, 0, .15); font-size: 0.72rem; line-height: 1.3; }
-.gterbox span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.gterbox span { display: flex; align-items: center; gap: 6px; }
+.gterbox span > i, .gterbox span > svg { flex: none; }
 .gterbox i { display: inline-block; width: 16px; height: 11px; border-radius: 3px; border: 1px solid var(--line); }
 .gterbox i.k0 { background: var(--land); } .gterbox i.k1 { background: var(--gt1); } .gterbox i.k2 { background: var(--gt2); } .gterbox i.k3 { background: var(--gt3); }
 .gterbox i.kr { height: 0; border: 0; border-top: 2px solid var(--griver); border-radius: 0; }
@@ -1187,7 +1188,9 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gterbox i.ku3 { height: 0; border: 0; border-top: 3px solid var(--ng); border-radius: 0; }
 .gterbox i.kh50 { height: 0; border: 0; border-top: 5px solid var(--gh50); border-radius: 0; opacity: .5; }
 .gterbox i.kh60 { height: 0; border: 0; border-top: 5px solid var(--gh60); border-radius: 0; opacity: .5; }
-.gterbox { max-height: min(54vh, 380px); overflow-y: auto; }
+.gterkey { max-width: calc(100% - 16px); max-height: calc(100% - 16px); } /* 1.65.2：地図の中に収める */
+.gterkey .btn { flex: none; }
+.gterbox { max-width: min(100%, 240px); min-height: 0; max-height: min(54vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
 .gfacts li { margin: 3px 0; }
 
 /* ---- 1.8.0 史実モードと自由モード ---- */
@@ -2389,8 +2392,8 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gplant .gm-wrap { position: relative; }
 .gp-body { padding: 6px 0 90px; }
 .gp-body > * { margin-left: 12px; margin-right: 12px; }
-.gp-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
-.gp-chip { flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 0.74rem; white-space: nowrap; color: var(--muted); }
+.gp-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 2px 0 4px; } /* 1.65.2：横に流すと右の札（燃料費・待機）が隠れるので折り返す */
+.gp-chip { flex: none; max-width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1px 9px; font-size: 0.74rem; color: var(--muted); }
 .gp-chip b { color: var(--text); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
 .gp-chip.gp-stopc { color: var(--ng); border-color: var(--ng); font-weight: 700; }
 .gp-pick { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
@@ -2671,8 +2674,8 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gp-ns { display: block; width: 100%; max-width: 360px; height: auto; margin: 2px auto 4px; }
 .gp-ns .gp-grid { stroke: var(--line); stroke-width: 0.7; }
 .gp-ns .gp-ax { font-size: 8px; fill: var(--muted); }
-.gp-ns .gp-nsreg { opacity: 0.9; }
-.gp-ns .gp-nspt { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.35)); }
+.gp-ns .gp-nsreg { font-size: 9px; font-weight: 600; fill: var(--text); }
+.gp-ns .gp-nspt { font-size: 9.5px; font-weight: 700; fill: #c8372d; paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .gp-hwarn { margin: 4px 0 0; padding: 5px 8px; border-radius: 6px; background: var(--idk-bg); color: var(--idk); font-size: 0.78rem; font-weight: 600; }
 .gp-sc .gp-hspin { animation: gpsp var(--gprs, 1s) linear infinite; }
 .gp-sc .gp-hspin.gp-rev { animation-direction: reverse; }
@@ -2713,7 +2716,7 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gt-band .gt-blb { font-size: 9px; fill: var(--text); font-weight: 600; }
 .gt-band .gt-blb.on { fill: var(--primary); font-weight: 800; }
 .gt-band .gt-bcav { fill: color-mix(in srgb, var(--ng) 22%, transparent); stroke: var(--ng); stroke-width: 0.6; stroke-dasharray: 2 2; }
-.gt-band .gt-brng { fill: color-mix(in srgb, var(--primary) 35%, transparent); stroke: var(--primary); stroke-width: 1; }
+.gt-band .gt-brng { font-size: 8.5px; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: var(--card); stroke-width: 2.4px; stroke-linejoin: round; }
 .gt-band .gt-bnow { stroke: #d97706; stroke-width: 1.8; stroke-dasharray: 3 2; }
 .gt-band .gt-bnowt { font-size: 8.5px; font-weight: 700; fill: #b45309; }
 
@@ -2761,6 +2764,7 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 @media (prefers-color-scheme: dark) {
   .gt-band .gt-bnow { stroke: #fbbf24; }
   .gt-band .gt-bnowt { fill: #fcd34d; }
+  .gp-ns .gp-nspt { fill: #ff8a80; }
 }
 @media (prefers-reduced-motion: reduce) {
   .gt-cut .gt-spinp { animation: none; }

@@ -220,7 +220,7 @@ export function runPanel(g, lc) {
   const wasteLine = wasteByNet.size
     ? `<p class="small gneg">最低出力で捨てた分（直近7日の1日あたり）：${[...wasteByNet].map(([nm, v]) => `${nm} ${kwh(v)}/日`).join(' ・ ')}</p>`
     : '';
-  const legend = `<div class="ggkey"><span><i style="background:var(--ok)"></i>燃料費≦料金</span><span><i style="background:var(--ng)"></i>燃料費＞料金</span><span><i style="border-left:2px solid var(--text);height:12px;width:0"></i>料金 ${avgTariff.toFixed(1)} 円</span>${econ && lamNow != null ? `<span>λ（いま）${lamNow.toFixed(1)} 円</span>` : ''}</div>`;
+  const legend = `<div class="ggkey"><span><i style="background:var(--ok)"></i>燃料費≦料金</span><span><i style="background:var(--ng)"></i>燃料費＞料金</span><span><i style="border-left:2px solid var(--text);height:12px;width:0"></i>料金 ${avgTariff.toFixed(1)} 円${info('tariff')}</span>${econ && lamNow != null ? `<span>λ（いま）${lamNow.toFixed(1)} 円</span>` : ''}</div>`;
   const orderGateNote = !lc.gate.econ ? `<p class="small">並べ替えは、電力系統工学「等増分燃料費」を1問正解すると使えます</p>${unitButtons(T.gate.econ)}` : '';
   const commExplain = stage > 0 ? '<br><b>マイクロ波</b>：段5 の総合自動給電まで入る<br><b>搬送</b>：AFC・経済負荷配分・起動停止計画まで（段5 の自動には入らない）<br><b>未接続</b>：指令所の指令が届かない。優先順位のまま動く' : '';
   const prioNote = econ

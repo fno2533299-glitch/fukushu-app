@@ -96,7 +96,7 @@ export function turbBandSvg(spec, siteName = '') {
     const active = spec.turb === r.k;
     s += `<text x="${x0 - 5}" y="${y + 14}" text-anchor="end" class="gt-blb${active ? ' on' : ''}">${r.nm}${r.game ? '*' : ''}</text>`;
     // キャビテーション帯（反動水車で 1.5 × hi 以上）
-    if (T.react && T.hi * 1.5 < 2000) {
+    if (T.reaction && T.hi * 1.5 < 2000) {
       const cx1 = lx(T.hi * 1.5);
       s += `<rect x="${cx1.toFixed(1)}" y="${y + 7}" width="${(x1 - cx1).toFixed(1)}" height="7" rx="2" class="gt-bcav"/>`;
     }
