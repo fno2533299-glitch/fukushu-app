@@ -1,6 +1,6 @@
 // 1.54.0 太陽光・風力の画面：建てる画面の 1 日の出力、発電所の詳細、需給パネルの天気、運転パネルの「先に使う」の行、グラフの帯
 import * as Gm from './grid.js';
-import { batBands, batLegend, hBat } from './gridbessui.js';
+import { batBands, batLegend, hBat, loneText } from './gridbessui.js';
 import { inertiaNote } from './gridinertiaui.js';
 import { info } from './help.js';
 
@@ -106,7 +106,9 @@ export function vreRunHtml(g) {
     const l = list.filter((p) => p.type === k);
     return l.length ? `${Gm.PLANTS[k].short} ${l.length} か所 <b>${kw(l.reduce((a, p) => a + (g.last?.plants?.[p.id] || 0), 0))}</b>` : '';
   }).concat(rn ? `屋根の太陽光 ${rn} 町 <b>${kw(rv.reduce((a, b) => a + b, 0))}</b>` : '').filter(Boolean).join('・');
-  return `<div class="rplant gvfirst"><div class="rpmain"><p class="spread"><b>先に使う（燃料なし）</b>${cut > 1 ? `<span class="st st-min">${kw(cut)} 抑えている</span>` : ''}</p><p class="small">${part}</p></div></div>`;
+  const pvs = list.filter((p) => p.type === 'pv');
+  const dark = pvs.length && pvs.every((p) => Gm.pvFactor(g, p.site, g.t) <= 0) ? '<br>夜なので太陽光は出ない' : '';
+  return `<div class="rplant gvfirst"><div class="rpmain"><p class="spread"><b>先に使う（燃料なし）</b>${cut > 1 ? `<span class="st st-min">${kw(cut)} 抑えている</span>` : ''}</p><p class="small">${part}${dark}${loneText(g, (p) => Gm.isVre(p.type), '発電しても送れない')}</p></div></div>`;
 }
 
 // 1.54.1 町の詳細：住宅の屋根の太陽光と、配電線の先の電圧

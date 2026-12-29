@@ -67,11 +67,20 @@ export function bessSupply(g) {
       ${y ? `<p class="small">今年：蓄電池から <b>${mwh(y.o || 0)}</b>（入れた ${mwh(y.i || 0)}）${y.sv > 1 ? `<br>抑えずに・捨てずに済んだ量 ${mwh(y.sv)}` : ''}</p>` : ''}<p class="small note">${bessInertia(g)}</p>`,
   };
 }
+// 1.67.1 変圧器のある町に線でつながっていない太陽光・風力・蓄電池の数（0 kW の理由が、時間帯なのか、つながっていないのかがわかるように）
+export function loneText(g, test, why) {
+  const n = (g.plants || []).filter((p) => {
+    if (!test(p) || p.readyAt > g.t) return false;
+    const c = Gm.acComponent(g, p.site, Gm.isSplitSite(g, p.site) ? p.hz || null : null);
+    return !(g.subs || []).some((x) => x.readyAt <= g.t && c.has(x.town));
+  }).length;
+  return n ? `<br><b class="gcaut">${n} か所は町につながっていない</b>（${why}）` : '';
+}
 // 運転パネル：優先順位の一覧の下の 1 行
 export function bessRunHtml(g) {
   const s = Gm.bessSum(g);
   if (!s) return '';
-  return `<div class="rplant gvfirst"><div class="rpmain"><p class="spread"><b>蓄電池（自動）</b><span class="st ${s.inn > 0.05 ? 'st-pump' : s.out > 0.05 ? 'st-run' : 'st-wait'}">${s.inn > 0.05 ? '充電中' : s.out > 0.05 ? '放電中' : '待機'}</span></p><p class="small">${s.n} か所・残り ${p0(s.k)}・${s.inn > 0.05 ? `入れている <b>${kw(s.inn)}</b>` : `出している <b>${kw(s.out)}</b>`}<br>余りと夜の余力でためて、残りの需要の山を削る</p></div></div>`;
+  return `<div class="rplant gvfirst"><div class="rpmain"><p class="spread"><b>蓄電池（自動）</b><span class="st ${s.inn > 0.05 ? 'st-pump' : s.out > 0.05 ? 'st-run' : 'st-wait'}">${s.inn > 0.05 ? '充電中' : s.out > 0.05 ? '放電中' : '待機'}</span></p><p class="small">${s.n} か所・残り ${p0(s.k)}・${s.inn > 0.05 ? `入れている <b>${kw(s.inn)}</b>` : `出している <b>${kw(s.out)}</b>`}<br>余りと夜の余力でためて、残りの需要の山を削る${loneText(g, (p) => p.type === 'bess', 'ためることも出すこともできない')}</p></div></div>`;
 }
 // 1 年のリザルト（b：y.bess）
 export function bessYearHtml(b) {

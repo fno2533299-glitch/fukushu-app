@@ -11,7 +11,7 @@ import {
   pct, pic, PIC, picSrc, save, seen, setPanel, timeLabel, tutOn, yen, yenShort,
 } from './gridui.js';
 import { act, band, drainAlerts, focusOn } from './gridfx.js';
-import { goUnit, haulShort, lineCircuitStatus, openSel, plantState, plantWhy, stateOf, unitButtons } from './gridsel.js';
+import { goUnit, haulShort, lineFlowText, openSel, plantState, plantWhy, stateOf, unitButtons } from './gridsel.js';
 import { bindOutlook, outlookHtml, removeDialog, sourcesSheet } from './griddetail.js';
 import { incidentScreen, openConsultForTownFromGrid, openConsultFromGrid, openMotorFromGrid, tutEv } from './gridquiz.js';
 import * as Eu from './grideconui.js';
@@ -270,7 +270,7 @@ export function listPanel(g, lc) {
     const down = l.hzTrip || l.downUntil > t || Gm.lineCircuits(l, t) <= 0;
     const b = utilBadge(util, l.readyAt > t, down);
     if (b.over) overCount++;
-    const st = lineCircuitStatus(l, t);
+    const st = lineFlowText(g, l, t);
     const sub = `${l.km.toFixed(1)} km・${l.n}回線${l.cAdd?.length ? `（+${l.cAdd.length}増設工事中）` : ''} ・ ${st !== '送電中' ? st : `使用率 ${pct(util)}`}`;
     return eqRowHtml(`data-goline="${l.id}"`, b, A.esc(Gm.lineName(g, l)), A.esc(sub), util);
   }).join('');

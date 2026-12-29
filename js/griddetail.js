@@ -13,7 +13,7 @@ import {
 import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
-  circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineCircuitStatus, openSel, optDialog, pay,
+  circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineFlowText, openSel, optDialog, pay,
   plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, cbDialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
@@ -1053,7 +1053,7 @@ export function linePanel(g, lc, id) {
   const capNowTotal = cap1 * liveC;
   const capNormalTotal = cap1 * l.n;
   const cutPerYear = l.cableKm > 0 ? Gm.cableCutRate(l, t) * Gm.YEAR_DAYS : 0;
-  const stTxt = lineCircuitStatus(l, t);
+  const stTxt = lineFlowText(g, l, t);
   const chips = [
     dChip('電圧', K.dc ? '直流 200 V' : `${kvLine} kV`),
     dChip('長さ', `${l.km.toFixed(1)} km`),
@@ -1097,7 +1097,7 @@ export function linePanel(g, lc, id) {
       ${Cu.lineCtrlLine(g, l)}
       <div class="gsrow2">${actBtns.join('')}</div>
       ${dSec('lstat', `状態と設備${info('util')}`, stTxt, statBody)}
-      ${loopBody ? dSec('lloop', `流れの分かれ方と相差角${info('angle')}`, f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? '<p class="small">送電していないため計算なし（送電を再開すると出る）</p>' : ''}
+      ${loopBody ? dSec('lloop', `流れの分かれ方と相差角${info('angle')}`, f.loop ? '輪の中の線' : '枝の線', loopBody) : !K.dc ? `<p class="small">${stTxt === '流れなし' ? '電気が流れていないため計算なし（発電所と、変圧器のある町の両方につながると流れる）' : '送電していないため計算なし（送電を再開すると出る）'}</p>` : ''}
       ${loopBody ? acLineSecHtml(g, lc, l, f, hzNet, liveC) : ''}
       ${cbS ? dSec('lcb', `短絡電流と遮断器${info('cb')}`, cbS.sum, cbS.body) : ''}
       ${stS ? dSec('lstab', `安定度${info('stab')}`, stS.sum, `${stS.body}${unitButtons(Gm.STAB_UNITS)}`) : ''}

@@ -1345,6 +1345,11 @@ export function lineCircuitStatus(l, t) {
   if (ds.length === 1) return `${l.n}回線のうち 1回線が修理中（あと ${Mn.hoursText(ds[0].until - t)}）`;
   return `${l.n}回線のうち ${ds.length}回線が修理中（${ds.map((d) => `あと ${Mn.hoursText(d.until - t)}`).join('・')}）`;
 }
+// 1.67.1 線は無事でも、電気が流れていないとき（発電所か町につながっていない・需要がない）は「流れなし」。一覧の札と同じ言葉
+export function lineFlowText(g, l, t = g.t) {
+  const st = lineCircuitStatus(l, t);
+  return st === '送電中' && !((g.last?.lines?.[l.id]?.p || 0) > 1e-3) ? '流れなし' : st;
+}
 export function plantState(g, p) {
   const t = g.t;
   const out = g.last?.plants[p.id] || 0;

@@ -82,6 +82,7 @@ export function turbBandSvg(spec, siteName = '') {
     { k: 'diag', nm: '斜流', col: '#1e8a4c', game: true },
     { k: 'prop', nm: 'プロペラ', col: '#8a4bb8', game: false },
   ];
+  let nums = ''; // 範囲の数字は、この地点の縦線の上に重ねる（1.67.1：線が数字を横切らないように）
   let s = `<svg class="gt-band" viewBox="0 0 ${W} ${H}" role="img" aria-label="落差と水車の帯の図">`;
   for (const tick of [1, 3, 10, 30, 100, 300, 1000, 2000]) {
     const x = lx(tick).toFixed(1);
@@ -102,11 +103,12 @@ export function turbBandSvg(spec, siteName = '') {
     }
     s += `<rect x="${bx1.toFixed(1)}" y="${y + 4}" width="${Math.max(4, bx2 - bx1).toFixed(1)}" height="13" rx="3" fill="${r.col}" opacity="${active ? '0.88' : '0.35'}" stroke="${r.col}" stroke-width="${active ? '1.6' : '0.8'}"/>`;
     const mid = (bx1 + bx2) / 2;
-    s += `<text x="${mid.toFixed(1)}" y="${y + 13}" text-anchor="middle" class="gt-brng">${T.lo}〜${T.hi}</text>`;
+    nums += `<text x="${mid.toFixed(1)}" y="${y + 13}" text-anchor="middle" class="gt-brng">${T.lo}〜${T.hi}</text>`;
   });
   // この地点の縦線
   const hx = lx(spec.H);
   s += `<line x1="${hx.toFixed(1)}" x2="${hx.toFixed(1)}" y1="${y0 - 4}" y2="${y0 + rowH * 4 + 2}" class="gt-bnow"/>`;
+  s += nums;
   s += `<circle cx="${hx.toFixed(1)}" cy="${y0 - 4}" r="3" fill="#c8372d"/>`;
   const anchor = hx > 250 ? 'end' : hx < 110 ? 'start' : 'middle';
   const tx = hx > 250 ? hx - 5 : hx < 110 ? hx + 5 : hx;
