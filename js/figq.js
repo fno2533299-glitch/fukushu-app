@@ -1,9 +1,86 @@
 // 1.49.1 解説に付ける動く図の一覧（どの問題に、どの図を、どの見せ方で出すか）。app.js はこの表だけを先に読む
-// fig：図の名前／mode：'d' 差をつける・'c' 両方を同じだけ動かす／vd・vc：最初の入力（mV）／i0：テール電流（mA）／tan：V_i＝0 の接線
+// 差動対（figlive.js）……mode：'d' 差をつける・'c' 両方を同じだけ動かす／vd・vc：最初の入力（mV）／i0：テール電流（mA）／tan：V_i＝0 の接線
+// 1.65.0 で足した図（単位は V・A・Ω・s・H・F が基本。値は問題文のもの。問題文にない値を図のために置いたときは eg に書いて、画面にも出す）
+//   chop・inv：figchop.js／wire3・pf・feeder・fer：figline.js／cs・reg・r2r：figmos.js
+const LC = 'L ＝ 1 µH・C ＝ 10 µF・負荷 1.5 Ω は図のための例';
+const buckIc = { fig: 'chop', E: 5, d: 0.6, T: 1e-6, L: 1e-6, C: 10e-6, R: 1.5, sync: true, eg: LC };
+const boost2 = { fig: 'chop', mode: 'boost', E: 100, d: 0.5, T: 1e-4, L: 1e-3, C: 1, R: 20, dr: [0.1, 0.8], eg: '電源 100 V・負荷 20 Ω・L ＝ 1 mH・10 kHz は図のための例' };
+const leg3 = { fig: 'chop', bridge: true, E: 200, T: 2e-3, L: 50e-3, load: 'i', I: 10, d: 0.75, tabs: [['buck', '電動機として<br>動かす'], ['regen', '回生ブレーキ']], at: { buck: { d: 0.75 }, regen: { d: 0.2 } }, eg: '電流 10 A・L ＝ 50 mH は図のための例' };
+const bal3 = { fig: 'wire3', E: 100, r: 0.15, rn: 0.2, i1: 75, i2: 50 };
+const xfmr = { fig: 'pf', p: 500, pf: 0.9, unit: 'kW', addPf: 0.8, add: 200, addMax: 300, cap: 750, qcMax: 450 };
+const line2 = { fig: 'feeder', V: 6600, sec: [{ R: 0.6, X: 0.6 }, { R: 0.6, X: 0.6 }], loads: [{ I: 200, pf: 0.8 }, { I: 100, pf: 0.6 }], ref: 260, yr: [5700, 6650], start: { ib: 100, pf: 0.6 } };
+const pi66 = { fig: 'fer', vs: 66, x: 200, b: 0.8 };
+const pi66eg = { ...pi66, eg: '送電端 66 kV・X ＝ 200 Ω・B ＝ 0.8 mS は図のための例' };
+const inv300 = { fig: 'inv', E: 300, v: 1 };
+
 export const FIG_QUESTIONS = {
   'ic-a-Q18': { fig: 'diffpair', mode: 'd', vd: 104, i0: 1 },
   'ic-a-Q33': { fig: 'diffpair', mode: 'd', vd: 52, i0: 1 },
   'ic-a-Q34': { fig: 'diffpair', mode: 'd', vd: 0, i0: 0.52, tan: true },
   'ic-a-Q20': { fig: 'diffpair', mode: 'c', vd: 52, vc: 500, i0: 1 },
   'ic-a-Q39': { fig: 'diffpair', mode: 'c', vd: 52, vc: 500, i0: 1 },
+  'ic-a-Q59': { fig: 'r2r' },
+
+  // 降圧・昇圧・昇降圧・回生
+  'denken3-kikai-Q54': { fig: 'chop', E: 400, d: 0.6, T: 1e-4, L: 1e-3, R: 10 },
+  'denken3-kikai-Q61': leg3,
+  'denken3-kikai-Q62': { ...leg3, mode: 'regen', d: 0.2 },
+  'denken3-kikai-Q83': { fig: 'chop', E: 100, d: 0.5, T: 1e-4, L: 1e-3, R: 5, eg: '100 V・5 Ω・1 mH・10 kHz は図のための例' },
+  'denken3-kikai-Q84': { fig: 'chop', E: 100, d: 0.5, T: 1e-4, L: 1e-3, R: 2, eg: 'L ＝ 1 mH・10 kHz は図のための例' },
+  'machinery-2-Q50': { fig: 'chop', E: 240, d: 0.625, T: 2e-4, L: 2e-3, load: 'm', Ea: 132, Ra: 0.4, dr: [0.57, 0.75], step: 0.005, eg: 'L ＝ 2 mH は図のための例' },
+  'machinery-2-Q52': { fig: 'chop', bridge: true, mode: 'regen', E: 400, d: 0.6, T: 2e-4, L: 5e-3, load: 'm', Ea: 170, Ra: 0.5, dr: [0.585, 0.65], step: 0.005, eg: 'L ＝ 5 mH・5 kHz は図のための例' },
+  'electronic-c-Q106': buckIc,
+  'electronic-c-Q109': { ...buckIc, L: 0.5e-6, dv: true, slideL: true, eg: '負荷 1.5 Ω は図のための例' },
+  'electronic-c-Q110': { ...buckIc, d: 0.5, dv: true, eg: `${LC}（V<sub>m</sub> 5 V、T 1 µs）` },
+  'electronic-c-Q112': buckIc,
+  'electronic-c-Q107': { fig: 'chop', mode: 'boost', E: 3, d: 0.75, T: 1e-6, L: 1e-6, C: 1, R: 12, dr: [0.1, 0.8], eg: 'L ＝ 1 µH・1 MHz・負荷 12 Ω は図のための例' },
+  'electronic-c-Q108': { fig: 'chop', mode: 'inv', E: 12, d: 1 / 3, T: 1e-6, L: 10e-6, C: 1, R: 6, dr: [0.1, 0.8], eg: 'L ＝ 10 µH・1 MHz・負荷 6 Ω は図のための例' },
+  'machinery-2-Q31': { fig: 'chop', mode: 'inv', E: 120, d: 0.6, T: 1e-4, L: 2e-3, C: 1, R: 18, dr: [0.1, 0.8], tabs: [['inv', '昇降圧チョッパ'], ['boost', '昇圧チョッパ']], eg: '負荷 18 Ω・L ＝ 2 mH・10 kHz は図のための例' },
+  'denken2-kikai-Q101': boost2,
+  'denken2-kikai-Q103': boost2,
+  'denken2-kikai-Q104': boost2,
+  'denken2-kikai-Q105': boost2,
+
+  // 三相インバータ
+  'machinery-2-Q32': inv300,
+  'machinery-2-Q33': { ...inv300, v: 'auto', plot: 'rms' },
+  'machinery-2-Q68': { ...inv300, v: 'auto', plot: 'hex' },
+
+  // 単相3線式
+  'denken3-denryoku-Q13': { fig: 'wire3', E: 105, r: 0.06, rn: 0.06, i1: 55, i2: 60, i3: 45 },
+  'denken3-denryoku-Q19': { ...bal3, mode: 'bal' },
+  'denken3-denryoku-Q20': { ...bal3, mode: 'bal' },
+  'denken3-denryoku-Q51': { ...bal3, i1: 80, i2: 20, mode: 'cut' },
+  'denken2-denryoku-Q66': { ...bal3, i1: 50, i2: 50 },
+  'denken2-denryoku-Q69': { ...bal3, i1: 80, i2: 20, mode: 'cut' },
+  'denken2-denryoku-Q70': { ...bal3, i1: 80, i2: 20, mode: 'cut' },
+
+  // 力率改善・配電線の電圧・フェランチ現象
+  'denken3-denryoku-Q33': { fig: 'pf', p: 120, pf: 0.6, unit: 'kVA', addPf: 0.6, add: 200 / 3, addMax: 100, cap: 200, qcMax: 200, qc: 280 / 3 },
+  'denken3-denryoku-Q59': { ...xfmr, qc: 0 },
+  'denken3-denryoku-Q60': { ...xfmr, qc: 123 },
+  'denken3-denryoku-Q39': line2,
+  'denken3-denryoku-Q40': line2,
+  'power-system-Q01': { fig: 'feeder', V: 6600, sec: [{ R: 0.6, X: 0.3 }, { R: 0.6, X: 0.3 }], loads: [{ I: 60, pf: 0.9 }, { I: 60, pf: 0.9 }], ref: 160, yr: [6350, 6850], start: { pv: 160 }, names: ['住宅', '住宅＋太陽光'], eg: '数字はどれも図のための例。太陽光は力率 1 で計算' },
+  'power-system-Q59': { fig: 'feeder', V: 22000, kv: true, sec: [{ R: 4, X: 11 }], loads: [{ I: 2000 / (Math.sqrt(3) * 22 * 0.8), pf: 0.8 }], ref: 60, yr: [20600, 22200], start: { qc: 1000 }, names: ['負荷＋コンデンサ'] },
+  'denken3-denryoku-Q79': { ...pi66, start: { len: 1, p: 0 } },
+  'denken3-denryoku-Q80': { ...pi66, start: { len: 1, p: 0 } },
+  'denken2-denryoku-Q93': { ...pi66eg, start: { len: 1, p: 0 } },
+  'denken2-denryoku-Q95': { ...pi66eg, start: { len: 1, rc: 0 } },
+  'transmission-1-Q25': { ...pi66eg, start: { len: 1, rc: 0 } },
+
+  // ソース接地の大信号・リニアレギュレータ
+  'electronic-c-Q16': { fig: 'cs', vb: 0.84, a: 0 },
+  'electronic-c-Q28': { fig: 'cs', vb: 0, a: 1 },
+  'electronic-c-Q29': { fig: 'cs', vb: 1.18, a: 0 },
+  'electronic-c-Q30': { fig: 'cs', vb: 1.1, a: 0.3 },
+  'electronic-c-Q31': { fig: 'cs', vb: 0.84, a: 0.34 },
+  'electronic-c-Q32': { fig: 'cs', vb: 0.64, a: 0.34, vt: 0.3, vts: true },
+  'electronic-c-Q33': { fig: 'cs', vb: 1.05, a: 0.1 },
+  'electronic-c-Q97': { fig: 'reg', type: 'n', vm: 5, vo: 3, vt: 0.5, K: 5e-3, R: 300, Rr: [150, 900, 10] },
+  'electronic-c-Q99': { fig: 'reg', type: 'p', vm: 5, vo: 3, vt: 0.5, K: 10e-3, R: 300, Rr: [60, 600, 5], eg: '数字は図のための例' },
+  'electronic-c-Q100': { fig: 'reg', type: 'p', vm: 5, vo: 3, vt: 0.5, K: 10e-3, R: 300, Rr: [60, 600, 5] },
+  'electronic-c-Q101': { fig: 'reg', type: 'n', both: true, vm: 5, vo: 3, vt: 0.5, K: 10e-3, R: 300, Rr: [150, 900, 10], eg: '負荷 300 Ω・K ＝ 10 mS/V は図のための例' },
+  'electronic-c-Q102': { fig: 'reg', type: 'p', vm: 5, vo: 3, vt: 0.5, K: 5e-3, R: 150, Rr: [75, 600, 5] },
+  'electronic-c-Q103': { fig: 'reg', type: 'n', both: true, vm: 5.2, vo: 5, vt: 0.5, K: 25e-3, R: 5000, Rr: [2500, 20000, 500], eg: 'K ＝ 25 mS/V・負荷 5 kΩ は図のための例' },
 };

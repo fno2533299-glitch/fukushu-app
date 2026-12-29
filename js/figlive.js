@@ -40,9 +40,22 @@ function sayOf(S) {
 
 // 1 度に動くのは最後に出した図だけ（前の図のアニメーションは止める）
 let stopPrev = null;
-export function mount(el, questionId) {
+// 1.65.0 差動対のほかの図：出すときに、その図のファイルと共通の部品だけを読み込む
+const MORE = {
+  chop: () => import('./figchop.js').then((M) => M.chopFig), inv: () => import('./figchop.js').then((M) => M.invFig),
+  wire3: () => import('./figline.js').then((M) => M.wire3Fig), pf: () => import('./figline.js').then((M) => M.pfixFig), feeder: () => import('./figline.js').then((M) => M.feederFig), fer: () => import('./figline.js').then((M) => M.ferrantiFig),
+  cs: () => import('./figmos.js').then((M) => M.csFig), reg: () => import('./figmos.js').then((M) => M.regFig), r2r: () => import('./figmos.js').then((M) => M.r2rFig),
+};
+export async function mount(el, questionId) {
   const Q = FIG_QUESTIONS[questionId];
-  if (!el || !Q || Q.fig !== 'diffpair') return;
+  if (!el || !Q) return;
+  if (Q.fig === 'diffpair') return mountPair(el, Q);
+  const [F, { mountFlow }] = await Promise.all([MORE[Q.fig](), import('./figflow.js')]);
+  if (!el.isConnected) return;
+  stopPrev?.();
+  stopPrev = mountFlow(el, F(Q));
+}
+function mountPair(el, Q) {
   stopPrev?.();
   const reduce = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const S = { mode: Q.mode, vd: Q.vd ?? 0, vc: Q.vc ?? 0, tail: 'r', run: !reduce };
