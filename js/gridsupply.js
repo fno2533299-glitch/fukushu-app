@@ -358,7 +358,7 @@ function meritOrderHtml(g, lc, econPlants) {
   const Yh = (c) => Math.max(4, (c / cmax) * (base - top));
   const cols = { hydro: 'var(--ghydro)', coal: 'var(--gcoal)', oil: 'var(--goil)', lng: 'var(--glng)', nuclear: 'var(--gnuc)', dc: 'var(--gdc)' };
   let x0 = 0;
-  let lastLblX = -999;
+  let lastLblX = -999, lastWasteX = -999;
   let blocks = '';
   for (const p of cur.list) {
     const x1 = x0 + p.kw;
@@ -378,7 +378,8 @@ function meritOrderHtml(g, lc, econPlants) {
       const nm = p.name.length > 4 ? `${p.name.slice(0, 4)}…` : p.name;
       blocks += `<text x="${cx.toFixed(1)}" y="${base + 11}" text-anchor="middle">${A.esc(nm)}</text><text class="mut" x="${cx.toFixed(1)}" y="${base + 22}" text-anchor="middle">${p.cost > 0 ? `${p.cost.toFixed(1)}円` : '燃料なし'}</text>`;
     }
-    if (p.waste) {
+    if (p.waste && cx - lastWasteX >= 62) { // 隣と重なるときは、左の 1 つにまとめる
+      lastWasteX = cx;
       blocks += `<text x="${cx.toFixed(1)}" y="${Math.max(10, y - 3).toFixed(1)}" text-anchor="middle" style="fill:var(--ng)">捨てた分あり</text>`;
     }
     x0 = x1;

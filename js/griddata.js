@@ -442,6 +442,12 @@ export const SUB_SIZES = [0.1, 0.5, 1, 2, 5, 10, 30, 100, 300, 1000]; // MVA（1
 export const subSizeEra = (mva) => (mva >= 300 ? 6 : TR.era);
 export const subCost = (mva) => Math.max(2000, Math.round(mva * 1000));
 export const TR = { iron: 0.005, copper: 0.015, era: 2, build: 24, gates: ['tr'], perf: 'tr' };
+// 1.68.0 V 結線（説明と決まりは gridvv.js）。動いているあいだの容量と、損失の割合
+export const VV_H = 3; // 組み替えの時間（ゲーム用）
+export const VV_KV_MAX = 77; // Δ 結線の変圧器を使う電圧の上限
+export const vvOn = (s, t) => !!s.vv && s.vv.from <= t && s.vv.until > t;
+export const subMva = (s, t) => (vvOn(s, t) ? s.mva / Math.sqrt(3) : s.mva);
+export const subLossK = (s, t) => (s.lossK || 1) * (vvOn(s, t) ? 2 / Math.sqrt(3) : 1);
 // 1.23.0 変電所（変圧器）の保護リレー（建設のとき・後付け RETRO_K 倍）。時代・費用・効きはゲームの値
 export const SUB_INRUSH_RATE = 0.05;
 export const SUB_OPTS = {

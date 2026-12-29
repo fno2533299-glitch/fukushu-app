@@ -1,6 +1,7 @@
 // 動く系統の計算（1.14.5 で grid.js から分けた）：1刻み（ゲームの1時間）進める
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
+import { vvTick } from './gridvv.js';
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
@@ -183,6 +184,7 @@ export function step(G, lc) {
       });
     }
   }
+  vvTick(G);
   for (const s of G.subs) {
     let energized = false;
     if (!s.done && s.readyAt <= t) {

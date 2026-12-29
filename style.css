@@ -2884,3 +2884,17 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .fl-bar { fill: var(--primary); }
 .fl-bar.fl-b { fill: var(--fl-b); }
 .fl-bv { font-size: 12px; font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+
+/* 1.68.0 このアプリについて */
+.about h3 { margin: 16px 0 4px; font-size: 0.95rem; }
+.about p, .about li { font-size: 0.88rem; line-height: 1.7; }
+.about ul { margin: 4px 0; padding-left: 1.2em; }
+.about a { color: var(--primary); overflow-wrap: anywhere; }
+.aboutsrc summary { padding: 8px 0; font-size: 0.88rem; cursor: pointer; }
+/* 1.68.0 V 結線の図 */
+.gvv { display: block; width: 100%; max-width: 360px; height: auto; margin: 4px auto; }
+.gvv .cw { fill: none; stroke: var(--primary); stroke-width: 2.2; }
+.gvv .cx { stroke: var(--ng); stroke-width: 1.6; stroke-dasharray: 4 4; }
+.gvv .nd { fill: var(--text); }
+.gvv text { font-size: 10.5px; fill: var(--ng); }
+.gvv .big { font-size: 12px; font-weight: 700; fill: var(--text); }

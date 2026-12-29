@@ -4,6 +4,7 @@ import * as L from './logic.js';
 import * as GU from './gridui.js';
 import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
+import { aboutHtml } from './about.js';
 import { openGuide, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
@@ -2344,6 +2345,16 @@ function changelogSheet() {
   dlg.addEventListener('click', (e) => e.target === dlg && dlg.remove());
 }
 
+// このアプリについて（1.68.0）
+function aboutSheet() {
+  const dlg = document.createElement('div');
+  dlg.className = 'modal changelog about';
+  dlg.innerHTML = `<div class="sheet">${aboutHtml(S.data, window.APP_VERSION)}<div class="actions"><button class="btn primary" data-close>閉じる</button></div></div>`;
+  document.body.append(dlg);
+  dlg.querySelector('[data-close]').onclick = () => dlg.remove();
+  dlg.addEventListener('click', (e) => e.target === dlg && dlg.remove());
+}
+
 // ---- ホーム画面に追加の案内（1.15.1）----
 // iPhone・iPad の Safari のタブで開いているとき（アイコンから開いていないとき）だけ、ホームとデータ管理のいちばん上に帯を出す
 // Safari のタブとアイコンでは保存場所が別なので、× で閉じてもこの起動の間だけ（次に開いたらまた出す）。?demo で開いたときは出さない
@@ -2493,7 +2504,7 @@ function dataScreen() {
     </section>
     ${has ? demoCard : ''}
     <p class="note center">記録 ${S.logs.length}件 ／ 復習状態 ${Object.keys(S.states).length}問 ／ 版 ${esc(window.APP_VERSION || '')}</p>
-    <p class="center"><button class="btn small" data-guide>使い方</button> <button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
+    <p class="center"><button class="btn small" data-guide>使い方</button> <button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-about>このアプリについて</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
     () => {
       bindA2hsBand();
       on('[data-a2hs]', 'click', a2hsSheet);
@@ -2511,6 +2522,7 @@ function dataScreen() {
       });
       on('[data-export-reports]', 'click', exportReports);
       on('[data-changelog]', 'click', changelogSheet);
+      on('[data-about]', 'click', aboutSheet);
     },
   );
 }

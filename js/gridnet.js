@@ -3,7 +3,7 @@
 
 import {
   wireR, convEff, convsAt, DAM_HOURS, DISC_MAX, fcEff, fcsAt, fuelHaul, FUELS, gauss, HAZARD, HVDC, hvdcLoss, hvdcMaxRecv, hvdcName, HYDRO_COND_LOSS_RATE, hydroTurbK, isHydroType, LINE_OPTS, lineCap, lineCapAt, LINES,
-  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, nucInspDays, optOn, plantFuel, plantGov, plantLo, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR,
+  lineKv, lineLmh, LOADS, LOADS_PF_AC, nodeOf, nodesOf, nucInspDays, optOn, plantFuel, plantGov, plantLo, plantMin, plantTop, PLANTS, POND_HOURS, PUMPED_EFF, PUMPED_HOURS, SEASON_DAYS, seasonOf, shuntActiveAt, shuntMvar, SYNC_COND_LOSS_RATE, tanOf, TR, subLossK, subMva,
 } from './griddata.js';
 import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './gridevents.js';
 import { perfNow } from './gridbuild.js';
@@ -239,7 +239,7 @@ const linesAt = (G, n) => {
 export function netIronKw(G, net, t) {
   if (net.dc) return 0;
   let kw = 0;
-  for (const n of net.nodes) for (const s of subsAt(G, n, t)) kw += TR.iron * s.mva * 1000 * (s.lossK || 1);
+  for (const n of net.nodes) for (const s of subsAt(G, n, t)) kw += TR.iron * subMva(s, t) * 1000 * subLossK(s, t);
   return kw;
 }
 export function lineActive(G, l, t) {
@@ -1358,9 +1358,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
           sp += sign * f.p;
           sq += sign * f.q;
         }
-        const capK = ss.reduce((a, s) => a + s.mva, 0) * 1000;
+        const capK = ss.reduce((a, s) => a + subMva(s, t), 0) * 1000;
         const S = Math.hypot(sp, sq);
-        const lossK = ss.reduce((a, s) => a + (s.lossK || 1) * s.mva, 0) / (capK / 1000);
+        const lossK = ss.reduce((a, s) => a + subLossK(s, t) * subMva(s, t), 0) / (capK / 1000);
         const l = (TR.iron * capK + TR.copper * capK * (S / capK) ** 2) * lossK;
         subLoss += l;
         subs.set(n, { util: S / capK, loss: l });

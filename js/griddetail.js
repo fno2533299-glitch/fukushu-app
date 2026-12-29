@@ -390,7 +390,10 @@ export function nodePanel(g, lc, id) {
     : '';
   const subRows = n.town
     ? `<h3>変電所</h3>${subAcHead}${subs.length ? subs.map((x) => {
-        const stTxt = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `使用率 ${pct(g.last?.subs[id] || 0)}`;
+        const vvNow = Gm.vvOn(x, t);
+        const stTxt = x.downUntil > t && x.downWhy ? `${x.downWhy}で停止（あと ${Math.max(1, x.downUntil - t)}時間）` : stateOf(x, t) || `${vvNow ? `V 結線で応急運転（${Gm.fmtMva(Gm.subMva(x, t))} MVA・修理まであと ${Mn.hoursText(x.vv.until - t)}） ・ ` : ''}使用率 ${pct(g.last?.subs[id] || 0)}`;
+        const vq = x.trBrk > t && !x.vv ? Gm.vvCheck(g, x) : null; // 1.68.0 故障のあいだだけ出す
+        const vvHtml = vvNow ? `<p class="small">残りの 2 台で動かしている${info('vv')}。使用率が 120% を超えると故障しやすい。</p>` : vq ? (vq.ok ? `<p><button class="btn small" data-vv="${x.id}">残りの 2 台を V 結線にする</button>${info('vv')}</p>` : `<p class="small">V 結線${info('vv')}：${A.esc(vq.why)}</p>`) : '';
         const ri = Gm.subRelayInfo(x, t);
         const pendTxt = ri.pending.length ? `（${ri.pending.map((p) => `${p.name} 工事中 あと${Mn.hoursText(p.until - t)}`).join('・')}）` : '';
         const addBtn = Gm.subOptChoices(g, lc, x.id).length ? `<button class="btn small" data-subopt="${x.id}">対策を足す</button>` : '';
@@ -462,7 +465,7 @@ export function nodePanel(g, lc, id) {
           const varHtml = `<div class="spread grow gsubrow"><details class="gsubrel" data-dsec="${varKey}"${detailOpen.has(varKey) ? ' open' : ''}><summary>調相設備：${vNames.length ? A.esc(vNames.join('・')) : 'なし'}</summary><div class="in">${varBody}</div></details><button class="btn small" data-subvar="${x.id}">調相を足す</button></div>`;
           acSubExtra = `${tapHtml}${varHtml}`;
         }
-        return `<div class="gnodesub"><p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stTxt}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p><div class="spread grow gsubrow"><details class="gsubrel" data-dsec="${relKey}"${detailOpen.has(relKey) ? ' open' : ''}><summary>保護：${A.esc(ri.label)}${A.esc(pendTxt)}</summary><div class="in">${relBody}</div></details>${addBtn}</div>${acSubExtra}</div>`;
+        return `<div class="gnodesub"><p class="spread grow"><span>変圧器 ${x.mva} MVA ・ ${stTxt}</span><button class="btn small" data-rm="sub:${x.id}">撤去</button></p><div class="spread grow gsubrow"><details class="gsubrel" data-dsec="${relKey}"${detailOpen.has(relKey) ? ' open' : ''}><summary>保護：${A.esc(ri.label)}${A.esc(pendTxt)}</summary><div class="in">${relBody}</div></details>${addBtn}</div>${vvHtml}${acSubExtra}</div>`;
       }).join('') : '<p class="small">なし（11 kV 以上の送電線をつなぐには変電所が要る）</p>'}
        <h3>電鉄用の変換所</h3>${convs.length ? convs.map((x) => `<p class="spread grow"><span>${Gm.CONVS[x.type].short} ${kw(x.kw)}${x.proto ? '（試作）' : ''} ・ ${stateOf(x, t) || `使用率 ${pct(g.last?.convs?.[id] || 0)}`}</span><button class="btn small" data-rm="conv:${x.id}">撤去</button></p>`).join('') : loads.some((l) => l.type === 'tram') ? '<p class="small warn">なし（電鉄を動かすには交流の変圧器と電鉄用の変換所が要る）</p>' : '<p class="small">なし（電鉄の直流 600 V に変換する設備）</p>'}`
     : '';
@@ -691,6 +694,7 @@ export function nodePanel(g, lc, id) {
         drawDetail(true);
         band(r.condMode ? '止まっているときの調相運転を入にした' : '調相運転を切にした');
       });
+      onAll('[data-vv]', 'click', (e) => vvDialog(e.currentTarget.dataset.vv));
       onAll('[data-subtap]', 'click', (e) => {
         const [sid, tap] = e.currentTarget.dataset.subtap.split(':');
         subTapDialog(sid, Number(tap));
@@ -984,6 +988,34 @@ export function subTapDialog(sid, tap) {
         drawMap();
         drawDetail(true);
         band(`変電所のタップを ${r.tap.toFixed(3)} pu に変えた（${Gm.SUB_TAP_DOWN_H}時間停止）`);
+      }),
+  );
+}
+// 1.68.0 V 結線で応急運転：Δ と V の図・容量・損失を見せて選ぶ
+export function vvSvg() {
+  const coil = (x1, y1, x2, y2, cls) => { const n = 5, dx = (x2 - x1) / (n + 2), dy = (y2 - y1) / (n + 2), r = (Math.hypot(dx, dy) / 2).toFixed(1); let d = `M${x1} ${y1} l${dx.toFixed(1)} ${dy.toFixed(1)}`; for (let i = 0; i < n; i++) d += ` a${r} ${r} 0 0 1 ${dx.toFixed(1)} ${dy.toFixed(1)}`; return `<path d="${d} L${x2} ${y2}" class="${cls}"/>`; };
+  const tri = (ox, v) => `${coil(ox + 10, 86, ox + 50, 18, 'cw')}${coil(ox + 50, 18, ox + 90, 86, 'cw')}${v ? `<line x1="${ox + 10}" y1="86" x2="${ox + 90}" y2="86" class="cx"/><text x="${ox + 50}" y="101" text-anchor="middle" class="ng">故障した 1 台</text>` : coil(ox + 90, 86, ox + 10, 86, 'cw')}${[[10, 86], [50, 18], [90, 86]].map(([x, y]) => `<circle cx="${ox + x}" cy="${y}" r="3" class="nd"/>`).join('')}`;
+  return `<svg class="gvv" viewBox="0 0 300 128" role="img" aria-label="Δ 結線と V 結線">${tri(20, false)}<text x="150" y="58" text-anchor="middle" class="big">→</text>${tri(180, true)}<text x="70" y="122" text-anchor="middle" class="big">Δ 結線 100%</text><text x="230" y="122" text-anchor="middle" class="big">V 結線 57.7%</text></svg>`;
+}
+function vvDialog(sid) {
+  const g = G(), s = g.subs.find((x) => x.id === sid), q = Gm.vvCheck(g, s);
+  if (!q.ok) return A.toast(q.why);
+  const m = Gm.fmtMva;
+  sheet(
+    `<h2>V 結線で応急運転${info('vv')}</h2>${vvSvg()}
+    <p>${A.esc(Gm.nodeOf(g, s.town).name)}の変圧器（${s.mva} MVA）は、あと ${Mn.hoursText(q.until - g.t)} 修理にかかる。残りの 2 台をつなぎ替えると、${Gm.VV_H} 時間後から動かせる。</p>
+    <p>容量：${s.mva} × √3/3 ＝ <b>${m(q.mva)} MVA</b>${q.rest > 0 ? `（並列の変圧器と合わせて ${m(q.mva + q.rest)} MVA）` : ''}<br>故障の前に通っていた電気：<b>${m(q.use)} MVA</b>（V 結線では使用率 <b class="${q.util > 1.2 ? 'gneg' : ''}">${pct(q.util)}</b>）</p>
+    <p class="small">使えるのは、2 台の定格の合計の 86.6% まで。同じ電気を送ると、銅損は Δ 結線の 2 倍、鉄損は 2/3 になる。</p>
+    <button class="btn primary gwide" data-ok>V 結線にする（${Gm.VV_H}時間）</button>${unitButtons(Gm.VV_UNITS)}`,
+    ({ onAll, close }) =>
+      onAll('[data-ok]', 'click', async () => {
+        const r = Gm.startVv(G(), sid);
+        if (!r.ok) return A.toast(r.why);
+        await save();
+        close();
+        drawMap();
+        drawDetail(true);
+        band(`${Gm.nodeOf(G(), s.town).name}の変圧器を V 結線に組み替え始めた（${Gm.VV_H}時間）`);
       }),
   );
 }

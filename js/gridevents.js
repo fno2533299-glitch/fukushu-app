@@ -12,7 +12,7 @@ import {
   buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName, hydroCavK, isHydroType,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
-  fmtYen,
+  fmtYen, subMva,
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, lineVEndS, loadKw, nodeIdOf, P, plantReady, plantVNode, plantVNodeS, RESTRICT,
@@ -1195,6 +1195,9 @@ export function failures(G, lc, prev) {
     const out = subFailOutcome(s, t, { rawHours, baseCost: repairCost(s), protK: prot, ctrlK, earlyRoll });
     const { dur, cost, baseDur, info } = out;
     s.downUntil = t + dur;
+    s.trBrk = s.downUntil; // 1.68.0 変圧器の故障（V 結線にできる）
+    s.brkUse = util * G.subs.filter((x) => x.town === s.town && x.readyAt <= t && (x === s || x.downUntil <= t)).reduce((a, x) => a + subMva(x, t), 0); // 直前に通っていた電気（MVA）
+    delete s.vv;
     s.reEnergize = true;
     delete s.downWhy;
     recordRepair(G, cost);
