@@ -526,8 +526,8 @@ function tutDraw() {
   const nextLabel = st.next ? (typeof st.next === 'string' ? st.next : '次へ') : '';
   el.innerHTML = `<div class="gtsh" data-sh="t"></div><div class="gtsh" data-sh="b"></div><div class="gtsh" data-sh="l"></div><div class="gtsh" data-sh="r"></div><div class="gtring" hidden></div>
     <div class="gtbub" role="dialog" aria-live="polite"><p>${A.esc(tutWords(st.text))}</p>
-      <div class="gtbtns"><button class="btn small" data-tskip>${st.after === 'finish' ? '' : 'とばす'}</button><span class="gtno">${T.i + 1} / ${Mn.TUTORIAL.length}</span>${nextLabel ? `<button class="btn primary small" data-tnext>${A.esc(tutWords(nextLabel))}</button>` : '<span class="gtwait" data-twait hidden></span>'}</div></div>`;
-  el.querySelector('[data-tskip]').onclick = () => (st.after === 'finish' ? null : tutSkipDialog());
+      <div class="gtbtns"><button class="btn small" data-tskip>${st.after === 'finish' ? '' : st.stop || 'とばす'}</button><span class="gtno">${T.i + 1} / ${Mn.TUTORIAL.length}</span>${nextLabel ? `<button class="btn primary small" data-tnext>${A.esc(tutWords(nextLabel))}</button>` : '<span class="gtwait" data-twait hidden></span>'}</div></div>`;
+  el.querySelector('[data-tskip]').onclick = () => (st.after === 'finish' ? null : st.stop ? endTutorial() : tutSkipDialog());
   if (st.after === 'finish') el.querySelector('[data-tskip]').hidden = true;
   const nx = el.querySelector('[data-tnext]');
   if (nx)

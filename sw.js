@@ -1,10 +1,10 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.67.3';
-const CACHE = 'fukushu-1.67.3';
+const VERSION = '1.67.4';
+const CACHE = 'fukushu-1.67.4';
 const FILES = {
-  './': 'd8a67c1f5fb623d6',
-  './index.html': 'd8a67c1f5fb623d6',
+  './': '5f40daaf12374faa',
+  './index.html': '5f40daaf12374faa',
   './style.css': 'a43b51f89b10a49c',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/app.js': '74a71ce42e611df0',
@@ -35,7 +35,7 @@ const FILES = {
   './js/gridrun.js': 'ccfa8318e23e2ca5',
   './js/gridsupply.js': '2efe3d748ce353e3',
   './js/gridfreqfx.js': '8b8ba5bcba1c908f',
-  './js/gridquiz.js': '6137c211eb3f5031',
+  './js/gridquiz.js': '29983f6fd6d8a2b7',
   './js/gridctrlui.js': '4cba2810bd0b0e54',
   './js/grideconui.js': '906995bac9c47cd9',
   './js/griduc.js': '9b19f1e4d521dffe',
@@ -48,7 +48,7 @@ const FILES = {
   './vendor/three/three.min.js': '9274bbcec8d96168',
   './js/griddev.js': 'bb214160108ccce1',
   './js/demoq.js': 'a223769059c5c991',
-  './js/gridmenu.js': '71d6286b793574e2',
+  './js/gridmenu.js': '0a9fa880aa3187da',
   './js/gridimg.js': '5cb704425b02c901',
   './js/gridart.js': '516bf077df44b7af',
   './js/gridtown.js': 'e1051e885fca900f',
@@ -96,7 +96,7 @@ const FILES = {
   './js/gridmission.js': '61202a6875c8db77',
   './js/gridsea.js': '874551006f05b020',
   './js/gridrec.js': 'ebd6de1931a7c49d',
-  './js/changelog.js': 'f115d9917cae6ec3',
+  './js/changelog.js': '478d219618223fe7',
   './img/grid/G01.webp': '040ee8e97e954811',
   './img/grid/G02.webp': '4476c0a1b10fabe1',
   './img/grid/G03.webp': '2d47b092d4ca8433',
