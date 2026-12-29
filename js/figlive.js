@@ -113,8 +113,8 @@ function mountPair(el, Q) {
     el.querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.v) === S.vd));
     const g = i.t - 1;
     $('[data-part=fml]').innerHTML = d
-      ? `I<sub>C1</sub> ＝ I<sub>EE</sub>／(1＋e${sup('−V<sub>i</sub>／V<sub>T</sub>')}) ＝ ${i0()}／(1＋e${sup(`${S.vd > 0 ? '−' : ''}${(Math.abs(S.vd) / FIG_VT).toFixed(2)}`)}) ＝ <b>${f(i.a)}</b>${Q.tan ? `<br>V<sub>i</sub>＝0 での傾き g<sub>m</sub> ＝ I<sub>EE</sub>／4V<sub>T</sub> ＝ ${Q.i0}／0.104 ＝ <b>${+(Q.i0 / 0.104).toFixed(2)} mS</b>` : ''}`
-      : `下を流れる電流の変化 ＝ ${mv(S.vc)} ÷ ${S.tail === 'r' ? '4.35 kΩ' : '100 kΩ'} ＝ <b>${g < -1e-9 ? '−' : ''}${Math.abs(g).toFixed(3)} mA</b>（左右に半分ずつ）<br><span class="fl-note">V<sub>BE</sub> は 0.65 V のまま変わらないと見なす</span>`;
+      ? `I<sub>C1</sub> ＝ I<sub>EE</sub>／(1＋e${sup('−V<sub>i</sub>／V<sub>T</sub>')}) ＝ ${i0()}／(1＋e${sup(`${S.vd > 0 ? '−' : ''}${(Math.abs(S.vd) / FIG_VT).toFixed(2)}`)}) ＝ <b>${f(i.a)}</b>${Q.tan ? `<br>V<sub>i</sub>＝0 での傾き g<sub>m</sub> ＝ I<sub>EE</sub>／4V<sub>T</sub> ＝ ${Q.i0}／0.104 ＝ <b>${+(Q.i0 / 0.104).toFixed(2)} mS</b>` : ''}${Q.eg ? `<br><span class="fl-note">${Q.eg}</span>` : ''}`
+      : `下を流れる電流の変化 ＝ ${mv(S.vc)} ÷ ${S.tail === 'r' ? '4.35 kΩ' : '100 kΩ'} ＝ <b>${g < -1e-9 ? '−' : ''}${Math.abs(g).toFixed(3)} mA</b>（左右に半分ずつ）<br><span class="fl-note">V<sub>BE</sub> は 0.65 V のまま変わらないと見なす。テール電流 1 mA・4.35 kΩ・100 kΩ は図のための例</span>`;
     $('[data-part=say]').textContent = sayOf(S);
     $('[data-part=plot]').innerHTML = d ? plot(i) : '';
   }

@@ -37,12 +37,13 @@ export function wire3Fig(Q) {
     calc,
     texts: (S, C) => ({ a: A(C.a), b: A(C.b), n: S.mode === 'cut' ? '0 A' : Math.abs(C.n) < 0.05 ? '0 A' : `${C.n > 0 ? '← ' : ''}${A(C.n)}${C.n < 0 ? ' →' : ''}`, p: A(C.i1), q: A(C.i2), bu: A(C.m) }),
     fml: (S, C) => {
-      if (S.mode === 'cut') return `200 V に 2 つの負荷が直列 → 電流は同じ <b>${A(C.a)}</b><br>電圧は抵抗の比で分かれて <b>${num(C.va, 0)} V</b> と <b>${num(C.vb, 0)} V</b>${note('負荷は、100 V のとき上の電流が流れる抵抗として計算')}`;
+      const eg = Q.eg ? note(Q.eg) : '';
+      if (S.mode === 'cut') return `200 V に 2 つの負荷が直列 → 電流は同じ <b>${A(C.a)}</b><br>電圧は抵抗の比で分かれて <b>${num(C.va, 0)} V</b> と <b>${num(C.vb, 0)} V</b>${note('負荷は、100 V のとき上の電流が流れる抵抗として計算')}${eg}`;
       const E = Q.E || 100, sg = C.n >= 0 ? '−' : '＋', sh = C.n >= 0 ? '＋' : '−', n = num(Math.abs(C.n), 1);
       const v = `上の電圧 ＝ ${E} − ${num(Q.r, 2)}×${num(C.a, 1)} ${sg} ${num(Q.rn, 2)}×${n} ＝ <b>${num(C.va, 1)} V</b><br>下の電圧 ＝ ${E} − ${num(Q.r, 2)}×${num(C.b, 1)} ${sh} ${num(Q.rn, 2)}×${n} ＝ <b>${num(C.vb, 1)} V</b>`;
       if (Q.i3) return `${v}<br>一次電流 ＝ ${E}×(${num(C.a, 0)}＋${num(C.b, 0)})／6 600 ＝ <b>${num((E * (C.a + C.b)) / 6600, 2)} A</b>`;
       const c0 = wire3({ ...Q, ...S, mode: 'n' });
-      return S.mode === 'bal' ? `バランサの電流 ＝ 差の半分 ＝ <b>${A(C.m)}</b>、電圧線はどちらも <b>${A(C.a)}</b><br>線路の損失 ＝ <b>${num(C.loss, 0)} W</b>（つなぐ前 ${num(c0.loss, 0)} W から ${num(c0.loss - C.loss, 0)} W 減る）` : `中性線の電流 ＝ 差 ＝ <b>${A(C.n)}</b><br>線路の損失 ＝ ${num(Q.r, 2)}×(${num(C.a, 0)}²＋${num(C.b, 0)}²)＋${num(Q.rn, 2)}×${num(Math.abs(C.n), 0)}² ＝ <b>${num(C.loss, 0)} W</b>`;
+      return S.mode === 'bal' ? `バランサの電流 ＝ 差の半分 ＝ <b>${A(C.m)}</b>、電圧線はどちらも <b>${A(C.a)}</b><br>線路の損失 ＝ <b>${num(C.loss, 0)} W</b>（つなぐ前 ${num(c0.loss, 0)} W から ${num(c0.loss - C.loss, 0)} W 減る）${eg}` : `中性線の電流 ＝ 差 ＝ <b>${A(C.n)}</b><br>線路の損失 ＝ ${num(Q.r, 2)}×(${num(C.a, 0)}²＋${num(C.b, 0)}²)＋${num(Q.rn, 2)}×${num(Math.abs(C.n), 0)}² ＝ <b>${num(C.loss, 0)} W</b>${eg}`;
     },
     cap: () => '点の向きは、ある瞬間の電流の向き',
     say: (S, C) => {
@@ -75,7 +76,7 @@ export function pfixFig(Q) {
     calc,
     texts: (S, C) => ({ p: `${k(C.P)} kW`, ql: `${k(C.Q)} kvar`, qs: `${k(C.q)} kvar`, qc: `${k(S.qc)} kvar` }),
     cap: () => '青：有効電力　オレンジ：無効電力（遅れ）',
-    fml: (S, C) => `変圧器の皮相電力 ＝ √(${k(C.P)}²＋(${k(C.Q)}−${k(S.qc)})²) ＝ <b>${k(C.s)} kV·A</b>（容量 ${k(Q.cap)}）<br>力率 ＝ ${k(C.P)}／${k(C.s)} ＝ <b>${C.q < -0.5 ? '進み ' : ''}${num(C.pf, 2)}</b>`,
+    fml: (S, C) => `変圧器の皮相電力 ＝ √(${k(C.P)}²＋(${k(C.Q)}−${k(S.qc)})²) ＝ <b>${k(C.s)} kV·A</b>（容量 ${k(Q.cap)}）<br>力率 ＝ ${k(C.P)}／${k(C.s)} ＝ <b>${C.q < -0.5 ? '進み ' : ''}${num(C.pf, 2)}</b>${Q.eg ? note(Q.eg) : ''}`,
     say: (S, C) => (C.q < -0.5 ? 'コンデンサを入れすぎると、今度は進みになって無効電力が逆に流れる。また変圧器の負担が増えるよ。'
       : over(C) ? '変圧器の容量をこえている（過負荷）。コンデンサで無効電力を肩代わりしてあげよう。'
         : S.qc === 0 ? '無効電力も全部、変圧器が運んでいる状態だよ。' : 'コンデンサが負荷のすぐそばで無効電力を出すから、変圧器が運ぶ分が減る。空いた分だけ負荷を増やせるんだ。'),
