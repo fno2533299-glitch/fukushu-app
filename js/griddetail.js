@@ -379,7 +379,7 @@ export function nodePanel(g, lc, id) {
         p.turbWork && p.turbWork.until > t ? `水車の取り替え中 ${p.turbWork.n + 1}/${p.turbWork.units} 台` : '',
       ].filter(Boolean);
       return `（${parts.join('・')}）`;
-    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : '';
+    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : Gm.isCc(p) ? `（${Gm.ccClass(p).name}・${Gm.CC_AXES[Gm.ccMulti(p) ? 'multi' : 'single'].short}）` : '';
     return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${turbTag}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];

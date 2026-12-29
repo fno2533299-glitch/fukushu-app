@@ -314,7 +314,11 @@ export function plantDetailEconHtml(g, lc, p) {
         ? `<p class="small">起動 ${si.h[0]}〜${si.h[1]} 時間（止めていた長さで変わる）${info('dss')}・起動費 ${yen(si.cost[0])}〜${yen(si.cost[1])}</p>${si.off != null ? `<p class="small">止めて ${si.off} 時間。いま起動すると ${si.nowH} 時間・${yen(si.now)}</p>` : ''}`
         : `<p class="small">起動 ${D.start}時間${D.ac ? `・起動費 ${yen(si.now)}` : ''}・止めたら ${D.start}時間は起動できない</p>`;
     }
-    if (out > 1e-6 && x < 0.5) {
+    if (Gm.isCc(p)) { // 1.69.0
+      const n = Gm.ccUnits(p), dn = Gm.ccDown(p, g.t), air = Gm.airNow(g);
+      html += `<p class="small">${out > 1e-6 ? `${n} 台のうち ${Math.min(n - dn, Gm.ccRunUnits(p, x))} 台で運転` : `${n} 台`}${dn ? ` ・ <b class="gneg">${dn} 台が故障で停止</b>` : ''} ・ 気温 ${air.toFixed(0)} ℃ で出せる上限 ${Gm.fmtKw(Gm.capNow(g, p, g.t, false, lc))}${info('cc')}</p>`;
+    }
+    if (out > 1e-6 && x < 0.5 && !Gm.isCc(p)) {
       html += `<p class="small gconv">${A.esc(Gm.PART_WHY)}</p>${unitButtons(Gm.ED_UNITS)}`;
     }
     html += unitButtons(perfUnitsOf(lc, D.perf));

@@ -2205,10 +2205,10 @@ export function incidentDownHours(G, inc) {
   return Math.max(0, Math.round((x.downUntil || 0) - G.t));
 }
 // 1.14.3 発電所の最低出力がいまの需要の上限を上回るか
-export function minOverDmax(type, kw, dmax) {
+export function minOverDmax(type, kw, dmax, min = PLANTS[type]?.min) {
   const D = PLANTS[type];
-  if (!D || !(D.min > 0) || !(kw > 0) || !(dmax > 0)) return null;
-  const minKw = kw * D.min;
+  if (!D || !(min > 0) || !(kw > 0) || !(dmax > 0)) return null;
+  const minKw = kw * min;
   return minKw > dmax + 1e-6 ? { minKw, dmax } : null;
 }
 // 1.14.3 史実モード（E2〜）で電鉄の史実の町（まだ申し込みが来ていない・開いている町）への案内

@@ -2633,7 +2633,7 @@ export function govPreview(G, lc, spec) {
     beforeUnits = list.map((x) => toUnit(x));
     afterUnits = list.map((x) => (x === target ? toUnit(x, spec.gov) : toUnit(x)));
   } else {
-    const newP = { id: '__new__', type: spec.type, kw: spec.kw, site: spec.site, hz: f0, readyAt: t };
+    const newP = { id: '__new__', type: spec.type, kw: spec.kw, site: spec.site, hz: f0, readyAt: t, ...(spec.gt ? { gt: spec.gt, ax: spec.ax } : {}) };
     beforeUnits = [...basePlants.map((x) => toUnit(x)), toUnit(newP, { mode: 'free', droop: 0.05 })];
     afterUnits = [...basePlants.map((x) => toUnit(x)), toUnit(newP, spec.gov)];
   }

@@ -916,6 +916,23 @@ const RX_LINE = {
   pwr: '炉の熱を蒸気発生器で別の水へ渡す。装置が増えるが、タービン側はきれい',
   gcr: '黒鉛の中の天然ウランを、炭酸ガスで冷やす。大きくしにくい',
 };
+// 1.69.0 コンバインドサイクル：ガスタービンの級と軸の組み方
+const ccOpen = (g, lc, k) => !!Gm.CC_CLASSES[k] && (k === 't11' || !Gm.techCheck(g, lc, { gt: k }, false));
+const AX_LINE = {
+  single: 'ガスタービン・蒸気タービン・発電機を 1 本の軸につなぎ、同じものを何台も並べる。1 台ずつ止められるので、出力を下げるときは台数を減らす',
+  multi: '何台ものガスタービンの蒸気を、1 台の大きな蒸気タービンに集める。全力のときの効率は割合で 1.5% 高い。台数を減らすと蒸気側の効率が下がり、蒸気タービンが故障すると全部止まる',
+};
+function ccBuildHtml(g, lc, p) {
+  const btns = Object.entries(Gm.CC_CLASSES).map(([k, C]) => {
+    const ok = ccOpen(g, lc, k);
+    return `<button type="button" class="gturbbtn${k === p.gt ? ' on' : ''}" data-bgt="${k}"${ok ? '' : ' disabled'}><b>${C.name}</b><small>1 台 ${kw(C.unit)}</small><small>建設費 ×${C.cost.toFixed(2)}</small>${ok ? '' : `<small class="gt-why">研究「${A.esc(Gm.techOf(C.tech)?.name || '')}」</small>`}</button>`;
+  }).join('');
+  const n = Gm.ccUnits(p), air = Gm.airNow(g);
+  const ax = Object.entries(Gm.CC_AXES).map(([k, X]) => `<button type="button" class="btn small ${k === p.ax ? 'on' : ''}" data-bax="${k}"${k === 'multi' && n < 2 ? ' disabled' : ''}>${X.name}</button>`).join('');
+  return `<div class="gturbpick"><p class="small">ガスタービンの入口の温度${info('cc')}（建てたあとは変えられない）</p><div class="gturbgrid gccgrid">${btns}</div>
+    <p class="small">軸の組み方</p><div class="gseg">${ax}</div><p class="small">${AX_LINE[p.ax]}${n < 2 ? '。多軸型は、ガスタービンが 2 台以上のときだけ' : ''}</p>
+    <p class="small"><b>${kw(Gm.ccClass(p).unit)} × ${n} 台</b>。いまの気温 ${air.toFixed(0)} ℃ で出せるのは ${kw(p.kw * Gm.ccTempK(air))}（暑いほど下がる）</p></div>`;
+}
 export function renderBuildCardInto(sb) {
   const g = G(), lc = learningNow();
   let title = '', ctrl = '', price = '', notes = '', optsHtml = '', perf = '';
@@ -931,8 +948,15 @@ export function renderBuildCardInto(sb) {
     // 1.52.0 炉型：自分で選ぶまでは、地点の史実の型（入らない大きさなら沸騰水型）
     const isNuc = U.B.type === 'nuclear', nucNode = isNuc ? Gm.nodeOf(g, U.B.site) : null;
     if (isNuc && !(U.B.rxPick && Gm.rxFits(U.B.rx, U.B.size))) U.B.rx = Gm.defaultRx(nucNode, U.B.size);
-    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx });
-    const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}) };
+    // 1.69.0 コンバインドサイクル：自分で選ぶまでは、研究したいちばん新しい級・一軸型
+    const isCC = U.B.type === 'ccFire';
+    if (isCC) {
+      if (!U.B.gtPick || !ccOpen(g, lc, U.B.gt)) U.B.gt = Object.keys(Gm.CC_CLASSES).filter((k) => ccOpen(g, lc, k)).pop() || 't11';
+      U.B.ax ||= 'single';
+    }
+    const ccSpec = isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : {};
+    q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx, ...ccSpec });
+    const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}), ...(isCC ? { kw: U.B.size, ...ccSpec } : {}) };
     const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
     const isV = Gm.isInv(U.B.type), isBat = U.B.type === 'bess'; // 1.54.0・1.56.0
     const eff = isBat
@@ -940,7 +964,7 @@ export function renderBuildCardInto(sb) {
       : isV
       ? '燃料も起動もいらない。いつも先に使う'
       : D.coal
-      ? `熱効率 ${pct1(Gm.plantLo(asP))}〜${pct1(Gm.plantTop(asP))}%（いま ${(Gm.plantEff(asP, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.nucInspDays(asP)}日停止${Mn.realText(Gm.nucInspDays(asP) * 24)}（修理費なし）` : ''}`
+      ? `熱効率 ${pct1(Gm.plantLo(asP))}〜${pct1(Gm.plantTop(asP))}%（いま ${(Gm.plantEff(asP, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(isCC ? Gm.plantMin(asP) : D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.nucInspDays(asP)}日停止${Mn.realText(Gm.nucInspDays(asP) * 24)}（修理費なし）` : ''}`
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
         : U.B.type === 'dam'
@@ -984,6 +1008,7 @@ export function renderBuildCardInto(sb) {
       }).join('');
       turbCtrl = `<div class="gturbpick"><p class="small">炉型${info('reactor')}（建てたあとは変えられない）</p><div class="gturbgrid grxgrid">${btns}</div><p class="small">${RX_LINE[U.B.rx]}</p>${nucNode?.hRx ? `<p class="small">史実では ${Gm.REACTORS[nucNode.hRx].short}（${nucNode.year} 年）</p>` : ''}</div>`;
     }
+    if (isCC) turbCtrl = ccBuildHtml(g, lc, asP);
     if (isBat) turbCtrl = bessBuildHtml(g, U.B.size);
     else if (isV) turbCtrl = vreBuildHtml(g, U.B.type, U.B.site, U.B.size);
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
@@ -993,13 +1018,13 @@ export function renderBuildCardInto(sb) {
       const freqLine = q.freq ? `<p class="small">周波数 <b>${q.freq} Hz</b>（${q.newHz ? 'この網で初めて決める。あとから変えられない' : 'つながっている網の周波数'}）${q.newHz ? ' <button class="btn small" data-hz>選び直す</button>' : ''}</p>` : '';
       price = `${freqLine}${q.ok ? costRowHtml(q) : whyHtml(q)}`;
     }
-    const minOver = Gm.minOverDmax(U.B.type, U.B.size, Gm.gridDmax(g, lc));
+    const minOver = Gm.minOverDmax(U.B.type, U.B.size, Gm.gridDmax(g, lc), isCC ? Gm.plantMin(asP) : undefined);
     const dualHint = Gm.modeOf(g) === 'history' && Gm.isJapan(g) && Gm.DUAL_HZ.sites.includes(U.B.site) && Gm.DUAL_HZ.types.includes(U.B.type) && Gm.eraStatus(g, Gm.DUAL_HZ.era, 0, lc) !== 'no' && !Gm.gateCheck(lc, Gm.DUAL_HZ.gates, false)
       ? '<p class="small">建てたあと、発電所の詳細から両サイクルにできる</p>'
       : '';
     if (D.ac && !isV && lc.gate.freq && q.hz !== true) {
       const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
-      const pv = Gm.govPreview(g, lc, { site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
+      const pv = Gm.govPreview(g, lc, { ...ccSpec, site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
       const kCmp = `網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b>`;
       const dCmp = `いちばん大きい 1 台が外れたときの周波数の落ち込み：${Gm.govDropTxt(pv.dropBefore, pv.f0)} → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${Gm.govDropTxt(pv.dropAfter, pv.f0)}</b>（負荷遮断の 1 段目は 0.8 Hz）`;
       if (U.B.type === 'nuclear') {
@@ -1036,7 +1061,7 @@ export function renderBuildCardInto(sb) {
     notes += cbPre;
     perf = `<p class="small">${eff} ・ ${D.bs ? 'ブラックスタートできる' : 'ブラックスタートできない'}</p>${haul ? `<p class="small">${A.esc(haul)}</p>` : ''}`;
     what = `${D.short} ${kw(U.B.size)}`;
-    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb, rx: U.B.rx });
+    doBuild = () => Gm.buildPlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, gov: U.B.gov, turb: U.B.turb, rx: U.B.rx, ...ccSpec });
   } else if (U.B.kind === 'line') {
     const K = Gm.LINES[U.B.lk];
     if (U.B.lk === 'ac500' && U.B.run275 == null) U.B.run275 = !lc.blueprint?.line500 && !!lc.blueprint?.line275;
@@ -1206,6 +1231,8 @@ export function renderBuildCardInto(sb) {
   on('[data-bquit]', 'click', exitBuild);
   on('[data-bsize]', 'click', (e) => ((U.B.size = Number(e.currentTarget.dataset.bsize)), syncSheet(true)));
   on('[data-brx]', 'click', (e) => ((U.B.rx = e.currentTarget.dataset.brx), (U.B.rxPick = true), syncSheet(true)));
+  on('[data-bgt]', 'click', (e) => ((U.B.gt = e.currentTarget.dataset.bgt), (U.B.gtPick = true), syncSheet(true))); // 1.69.0
+  on('[data-bax]', 'click', (e) => ((U.B.ax = e.currentTarget.dataset.bax), syncSheet(true)));
   on('[data-bturb]', 'click', (e) => ((U.B.turb = e.currentTarget.dataset.bturb), syncSheet(true)));
   on('[data-bmva]', 'click', (e) => ((U.B.mva = Number(e.currentTarget.dataset.bmva)), syncSheet(true)));
   on('[data-bckw]', 'click', (e) => ((U.B.kw = Number(e.currentTarget.dataset.bckw)), syncSheet(true)));

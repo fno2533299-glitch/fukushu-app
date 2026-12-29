@@ -478,6 +478,17 @@ function plantTownBody(p) {
     s += `<path d="M${x + 22} 266 L${x + 24} 196 H${x + 32} L${x + 34} 266Z" fill="#a5533a" stroke="#6f3424" stroke-width=".8"/><rect x="${x + 22}" y="193" width="12" height="4" fill="#6f3424"/>`;
     return { s, sx: x + 28, sy: 190 };
   }
+  if (p.type === 'ccFire') {
+    // 1.69.0 コンバインドサイクル：LNG タンク・横に長い低い建屋・排熱回収ボイラと細い煙突を台数だけ（絵は 3 組まで）
+    const n = Math.min(3, Math.max(1, Gm.ccUnits(p)));
+    let s = `<rect x="${x - 60}" y="282" width="24" height="18" fill="#eeece6" stroke="#9a978e"/><path d="M${x - 60} 282 Q${x - 48} 272 ${x - 36} 282Z" fill="#e3e1da" stroke="#9a978e"/>`;
+    for (let i = n - 1; i >= 0; i--) {
+      const u = x - 26 + i * 27;
+      s += `<path d="M${u + 1} 262 L${u + 2} 176 H${u + 8} L${u + 9} 262Z" fill="#ece7dc" stroke="#8f8878" stroke-width=".8"/><path d="M${u + 2} 179h6v6h-6z M${u + 1.8} 191h6.4v6h-6.4z" fill="#c0392b"/><rect x="${u - 3}" y="248" width="23" height="28" fill="#b4bec6" stroke="#77828d" stroke-width=".8"/><path d="M${u + 1} 252v20M${u + 6} 252v20M${u + 11} 252v20M${u + 16} 252v20" stroke="#77828d" stroke-width=".7"/>`;
+    }
+    s += `<rect x="${x - 32}" y="270" width="86" height="30" fill="#d9d6cd" stroke="#8f8b80" stroke-width=".8"/><rect x="${x - 34}" y="267" width="90" height="4" fill="#7d97a8"/>${w(-26, 278, 8)}`;
+    return { s, sx: x - 21, sy: 172 };
+  }
   const big = p.type !== 'acCoal';
   const bh = big ? 96 : 62, top = 300 - bh;
   const stTop = { acCoal: 186, bigCoal: 136, oilFire: 128, lngFire: 122 }[p.type] || 150;
@@ -502,7 +513,7 @@ export function plantTownSvg(st) {
     .map((p, i) => {
       const D = Gm.PLANTS[p.type];
       const { s, sx, sy } = plantTownBody(p);
-      const smoke = `<g class="tsmokes">${[0, 1, 2].map((j) => `<circle cx="${sx}" cy="${sy}" r="${p.type === 'dcCoal' ? 5 : 7}" fill="${p.type === 'lngFire' ? '#eef1f4' : '#cfd3dc'}" class="tsmoke" style="animation-delay:${(j * 1.05).toFixed(2)}s"/>`).join('')}</g>`;
+      const smoke = `<g class="tsmokes">${[0, 1, 2].map((j) => `<circle cx="${sx}" cy="${sy}" r="${p.type === 'dcCoal' ? 5 : 7}" fill="${p.type === 'lngFire' || p.type === 'ccFire' ? '#eef1f4' : '#cfd3dc'}" class="tsmoke" style="animation-delay:${(j * 1.05).toFixed(2)}s"/>`).join('')}</g>`;
       const build = p.build ? `<g stroke="#d1862b" stroke-width="1.6" fill="none"><path d="M${p.x - 44} 300 V214 M${p.x - 44} 216 H${p.x + 6} M${p.x - 44} 230 L${p.x + 4} 216"/></g><text x="${p.x}" y="248" text-anchor="middle" font-size="10" font-weight="700" fill="#ffd36b">工事中</text>` : '';
       const more = i === st.plants.length - 1 && st.plantMore ? ` ほか ${st.plantMore} 台` : '';
       return `<g data-k="plant" data-did="${p.id}" data-plant="${p.id}" class="tobj tplant${p.run ? ' trun' : ''}${N ? (p.run ? ' tplit' : ' tpdk') : ''}${p.build ? ' tpbuild' : ''}">
