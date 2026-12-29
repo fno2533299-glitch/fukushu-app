@@ -2,6 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import { stabTick } from './gridstab.js';
+import { CC_AXES, CC_CLASSES, ccUnits, unitKwOf } from './gridcc.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
 import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
@@ -205,7 +206,7 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
@@ -225,6 +226,15 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   if (type === 'nuclear' && rx != null && rx !== '') {
     if (!R) return { ok: false, why: '知らない炉型' };
     if (!rxFits(rx, kw)) return { ok: false, why: `${R.short}は ${R.maxKw / 10000} 万 kW まで` };
+  }
+  // 1.69.0 コンバインドサイクル：ガスタービンの級と、軸の組み方（渡されなければ 1100 ℃級・一軸型）
+  const cc = type === 'ccFire' ? { gt: gt || 't11', ax: ax || 'single' } : null;
+  if (cc) {
+    const C = CC_CLASSES[cc.gt];
+    if (!C || !CC_AXES[cc.ax]) return { ok: false, why: '知らないガスタービン' };
+    const ct = cc.gt === 't11' ? null : techCheck(G, lc, { gt: cc.gt }, false);
+    if (ct) return { ...ct, why: `「${ct.techName}」を経営のパネルで研究すると選べる` };
+    if (cc.ax === 'multi' && ccUnits({ kw, gt: cc.gt }) < 2) return { ok: false, why: '多軸型は、ガスタービンが 2 台以上のときだけ' };
   }
   const node = nodeOf(G, site);
   if (isHydroType(type) && turb != null && turb !== '') {
@@ -251,16 +261,17 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   if (D.ac && !vre && !netF && hz !== 50 && hz !== 60) return { ok: false, why: '先に周波数（50 Hz／60 Hz）を決める', hz: true };
   let cost = size[1] * (proto ? 3 : 1);
   if (R) cost *= R.cost;
+  if (cc) cost *= CC_CLASSES[cc.gt].cost;
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };
@@ -2161,7 +2172,7 @@ export function overview(G, lc) {
   const day = Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0));
   const cap = firm.reduce((a, p) => a + capNow(G, p, t), 0) + bessFirm(ready.filter((p) => p.type === 'bess'), day); // 1.56.0 蓄電池は、山を削れる分だけ
   const peak = Math.max(...day, 0);
-  const biggest = Math.max(0, ...firm.map((p) => p.kw));
+  const biggest = Math.max(0, ...firm.map((p) => unitKwOf(p)));
   const accepted = G.loads.reduce((a, l) => a + l.kw, 0);
   return { cap, peak, biggest, accepted, pending: G.apps.reduce((a, l) => a + l.kw, 0), dmax: gridDmax(G, lc), reserveKw: G.reserve * peak };
 }

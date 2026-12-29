@@ -2,6 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import { vvTick } from './gridvv.js';
+import { unitKwOf } from './gridcc.js';
 import * as J from './gridjapan.js';
 import {
   AC_GRACE_H, AC_NET_CUT_H, AC_VCUT_HOLD_H, AC_VCUT_RESTORE_V, acGraceLeft, CONVS, DEBT_RATE, ERAS, FCS, GATES, HOUR_MS, hvdcName, hydroHeadOf, isJapan, lineCapAt, lineKv, LOADS, MAX_CATCHUP, MONTH_DAYS, newAcc, newEconDay, nodeOf, nodesOf,
@@ -892,7 +893,7 @@ export function step(G, lc) {
       const dP = r.dP || 0;
       const headSum = (r.aliveUnits || []).reduce((a, [, h, , lim]) => a + (lim ? 0 : h), 0);
       const resGoal = (r.load || 0) * G.reserve;
-      const biggestNet = Math.max(0, ...net.plants.filter((p) => p.readyAt <= t && !p.idle && (p.downUntil <= t || trip.has(p.id))).map((p) => p.kw));
+      const biggestNet = Math.max(0, ...net.plants.filter((p) => p.readyAt <= t && !p.idle && (p.downUntil <= t || trip.has(p.id))).map((p) => unitKwOf(p)));
       const limTxt = (r.govLimit || 0) > 0 ? `負荷制限の発電所が ${r.govLimit} 台あり、ガバナで応えられたのは ${fmtKw(r.govRespKw ?? r.govHead ?? 0)} だけだった。` : '';
       return `足りなかった ${fmtKw(dP)} のうち、回っていた発電機の余裕は ${fmtKw(headSum)} だけ（予備力の目標 ${Math.round(G.reserve * 100)}%＝${fmtKw(resGoal)}、いちばん大きい1台 ${fmtKw(biggestNet)}）。${limTxt}`;
     };

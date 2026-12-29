@@ -4,6 +4,7 @@
 import * as L from './logic.js';
 import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
+import { ccLo, ccMin, ccTop, isCc } from './gridcc.js';
 import { addReport, migrateApps121 } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
 import { ctrlMaintBase } from './gridctrl.js';
@@ -62,6 +63,8 @@ export const PLANTS = {
   bigCoal: { name: '大型の石炭火力', short: '大型火力', era: 4, ac: true, coal: true, fuel: 'coal', eff: [0.15, 0.28], start: 12, min: 0.4, bs: false, build: 240, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'bigcoal', blueprint: 'bigCoal', sizes: [[20000, 80000], [40000, 125000], [75000, 200000], [125000, 300000, { era: 6 }]] },
   oilFire: { name: '重油専焼の火力', short: '重油火力', era: 6, ac: true, coal: true, fuel: 'oil', eff: [0.28, 0.36], start: 8, min: 0.3, bs: false, build: 360, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[125000, 250000], [325000, 520000, { blueprint: 'bigOil' }], [600000, 840000, { blueprint: 'bigOil' }]] },
   lngFire: { name: 'LNG 火力', short: 'LNG 火力', era: 6, ac: true, coal: true, fuel: 'lng', eff: [0.33, 0.38], start: 6, min: 0.3, bs: false, build: 420, gates: ['gen', 'coal'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[350000, 650000], [600000, 1000000], [1000000, 1500000, { blueprint: 'bigLng' }]] },
+  // 1.69.0 コンバインドサイクル：効率・最低出力・部分負荷は級と軸の組み方で変わる（gridcc.js）。eff・min は 1100 ℃級・4 軸の値
+  ccFire: { name: 'コンバインドサイクル火力', short: 'コンバインド', era: 6, ac: true, coal: true, fuel: 'lng', eff: [0.368, 0.423], start: 2, min: 0.15, bs: false, build: 336, gates: ['gen', 'coal', 'cc'], masteredGate: true, perf: 'coal', at: 'coast', sizes: [[500000, 900000], [1000000, 1650000], [1500000, 2300000, { blueprint: 'bigLng' }]] },
   nuclear: { name: '原子力発電所', short: '原子力', era: 6, ac: true, coal: true, fuel: 'nuclear', eff: [0.31, 0.34], start: 72, min: 0.95, bs: false, build: 1440, gates: ['gen', 'nuclear'], masteredGate: true, perf: 'nuclear', at: 'nuclear', sizes: [[166000, 600000], [340000, 1100000], [460000, 1400000], [560000, 1650000, { blueprint: 'bigNuc' }]] },
   ror: { name: '流れ込み式の水力', short: '水力（流れ込み）', era: 2, ac: true, coal: false, start: 0, min: 0, bs: true, build: 120, gates: ['gen', 'hydro'], perf: 'hydro', at: 'hydro', sizes: [[200, 20000], [500, 27000], [1000, 38000], [2000, 60000], [5000, 80000, { era: 3 }], [10000, 105000, { era: 3 }], [20000, 150000, { era: 3 }]] },
   pond: { name: '調整池式の水力', short: '水力（調整池）', era: 3, ac: true, coal: false, start: 0, min: 0, bs: true, build: 240, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'pond', sizes: [[5000, 60000], [10000, 76000], [20000, 107000], [50000, 200000, { blueprint: 'pond50' }]] },
@@ -265,7 +268,7 @@ export const NUC_VIEW = {
 };
 export const plantViewable = (p) => {
   const t = typeof p === 'string' ? p : p?.type;
-  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear';
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire';
 };
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
@@ -279,6 +282,7 @@ export const LOW_MIN = { coal: 0.3, oil: 0.15, lng: 0.15 };
 export function plantMin(p) {
   const D = PLANTS[p?.type];
   if (!D) return 0;
+  if (isCc(p)) return ccMin(p); // 1.69.0
   if (p.low) return Math.min(D.min, LOW_MIN[plantFuel(p)] ?? D.min);
   return D.fuel === 'oil' && plantFuel(p) === 'coal' ? Math.max(D.min, COAL_MIN) : D.min;
 }
@@ -303,8 +307,8 @@ export function plantChain(p) {
   return { cycKey, boiler, cyc, gen, aux, top, fuel };
 }
 // 送電端の効率の上限（plantEff の hi。改造していなければ表の eff[1]。毎時の計算で何度も呼ぶので、改造なしは鎖を作らない）
-export const plantTop = (p) => (plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : (rxOf(p) || PLANTS[p.type]).eff[1]);
-export const plantLo = (p) => (rxOf(p) || PLANTS[p.type]).eff[0]; // 下限（1.52.0 原子力は炉型ごと）
+export const plantTop = (p) => (isCc(p) ? ccTop(p) : plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : (rxOf(p) || PLANTS[p.type]).eff[1]);
+export const plantLo = (p) => (isCc(p) ? ccLo(p) : (rxOf(p) || PLANTS[p.type]).eff[0]); // 下限（1.52.0 原子力は炉型ごと）
 // 1 時間に燃やす燃料 B ＝ 3600P ÷（η_発電端 × H）（t/h）。effSend：いまの送電端効率（plantEff）。η_発電端 ＝ effSend ÷（1 − 所内率）
 export function plantFuelTph(p, kw, effSend) {
   const type = typeof p === 'string' ? p : p?.type;
@@ -752,6 +756,7 @@ export const GATES = {
   pv: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U05'], // 1.54.0 太陽光とパワーコンディショナ
   wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.54.0 風力
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'], // 1.56.0 蓄電池
+  cc: ['generation-U07', 'denken3-denryoku-U02', 'denken2-denryoku-U02'], // 1.69.0 コンバインドサイクル
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -781,7 +786,7 @@ export const PERF = {
   wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'],
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'],
 };
-export const GATE_NAMES = { stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
+export const GATE_NAMES = { cc: 'コンバインドサイクル発電', stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

@@ -2,6 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 
 import { STAB_INCIDENT, STAB_NG_K, STAB_OK_K, STAB_UNITS, STAB_WHY, OOS_H, SHED_H, stabAfter, stabBefore, stabGraceLeft } from './gridstab.js';
+import { ccMulti, ccUnits, isCc, unitKwOf } from './gridcc.js';
 import { techDone } from './gridtech.js';
 import { cbMiss, CB_BACKUP_H, CB_BROKEN_H, CB_INCIDENT, CB_NG_K, CB_OK_K, CB_UNITS, CB_WHY } from './gridcb.js';
 import { ugAll, UG_DAYS, ugFailRate, ugShare, UG_UNITS, UG_WHY } from './gridug.js';
@@ -691,7 +692,7 @@ export function daily(G, lc) {
   const month = 24 * MONTH_DAYS;
   const acOn = G.plants.filter((p) => P(p).ac && !isInv(p.type) && p.readyAt <= t);
   if (acOn.length >= 2 && roll(0.03)) {
-    const biggest = Math.max(...acOn.map((p) => p.kw));
+    const biggest = Math.max(...acOn.map((p) => unitKwOf(p)));
     const peak = Math.max(...Array.from({ length: 24 }, (_, h) => [...townForecast(G, t + h).values()].reduce((a, b) => a + b, 0)));
     if (G.reserve * peak < Math.min(biggest, peak)) raise(G, lc, 'reserve', { what: `予備力の目標（${fmtKw(G.reserve * peak)}）が、最大の発電機1台分（${fmtKw(biggest)}）より小さい。`, cool: month });
   }
@@ -979,7 +980,7 @@ export function plantFailRate(G, p, t, lc, maint = G.maint) {
   if (isInv(p.type)) return 0; // 1.54.0 1 台ずつは小さく台数が多いので、発電機の事故は入れない
   const age = Math.max(0, (t - p.builtAt) / (24 * YEAR_DAYS));
   const perf = P(p).ac ? (perfNow(G, lc, P(p).perf) + perfNow(G, lc, 'gen')) / 2 : perfNow(G, lc, 'dc');
-  return 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p) * hydroCavK(G, p);
+  return (isCc(p) ? ccUnits(p) : 1) * 0.005 * (1 + 0.1 * age) * (maint === 'defer' ? 2.5 : 1) * (p.proto ? 3 : 1) * (1 - 0.5 * perf) * govFailK(p) * hydroCavK(G, p);
 }
 export function subFailRate(G, s, t, lc, util = 0, maint = G.maint) {
   const age = Math.max(0, (t - s.builtAt) / (24 * YEAR_DAYS));
@@ -1079,6 +1080,22 @@ export function failures(G, lc, prev) {
     if (cav) {
       dur = Math.round(dur * 1.5);
       cost = cost * 1.5;
+    }
+    // 1.69.0 コンバインドサイクル：外れるのは 1 軸だけ。多軸型は、1 台しかない蒸気タービンの故障（台数 ＋ 1 回に 1 回）なら全部止まる
+    if (isCc(p)) {
+      const n = ccUnits(p);
+      p.axDown = (p.axDown || []).filter((x) => x.until > t);
+      if (n - p.axDown.length > 1 && !(ccMulti(p) && rnd(G) < 1 / (n + 1))) {
+        cost /= n;
+        recordRepair(G, cost);
+        G.acc.fails++;
+        p.axDown.push({ at: t, until: t + dur });
+        const nm = nodeOf(G, p.site).name;
+        note(G, `${nm}のコンバインドサイクル：${ccMulti(p) ? 'ガスタービン' : '軸'} 1 台が故障（残りの ${n - p.axDown.length} 台は運転・${dur}時間停止）`);
+        addReport(G, { title: `${nm}のコンバインドサイクルで 1 台だけ故障`, what: `${nm}（${fmtKw(p.kw)}・${n} 台）で、${ccMulti(p) ? 'ガスタービン' : 'ガスタービンと蒸気タービンの軸'} 1 台（${fmtKw(p.kw / n)}）が故障した。残りの ${n - p.axDown.length} 台は動き続ける。直るまで ${dur} 時間。`, why: '台数を分けてあると、1 台の故障や点検が、ほかの台に広がらない', units: ['generation-U07', 'denken3-denryoku-U02'], ok: true });
+        continue;
+      }
+      delete p.axDown;
     }
     recordRepair(G, cost);
     G.acc.fails++;

@@ -9,6 +9,7 @@ import { addReport, fmtKw, HZCONV, lineName, RESTRICT_UNITS, townEvK } from './g
 import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { coolAt, applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
+import { airTemp, ccDownK, ccRunUnits, ccTempK, ccTripN, ccUnits } from './gridcc.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
 import { tramLoadFactor, tramVolt } from './gridtrain.js';
@@ -18,7 +19,7 @@ import { hotKw } from './gridhot.js';
 import { nightKw } from './gridnight.js';
 import { acFlow } from './gridac.js';
 import { BESS_DROOP, bessAt, bessPlan, bessRun, bessShadow, bessUsable, isInv, storeMax } from './gridbess.js';
-import { inertiaBase, inertiaShort, plantH, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
+import { inertiaBase, inertiaShort, plantH, spinKw, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
 import { isKeep as isKeepVre, isVre, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
 // ---- 設備の状態 ----
@@ -151,11 +152,22 @@ export function hydroRegions(G) {
   return FLOW_REGIONS.filter((r) => set.has(r));
 }
 // この1時間に出せる最大（水力は流量しだい。調整池式は池の水まで。揚水は池の水×往復効率）。1.10.0 周波数をそろえる工事の間は 8 割まで
+// 1.69.0 この 1 時間に外れた軸の分だけ、見込みの出力と上限を減らす（残りの軸は動き続ける）
+function ccAxisCut(u, out, t, info = null) {
+  const n = ccTripN(u.p, t);
+  if (!n) return;
+  const run = Math.max(1, ccRunUnits(u.p, (out.get(u.p.id) || 0) / u.p.kw)), lost = ((out.get(u.p.id) || 0) * Math.min(n, run)) / run;
+  out.set(u.p.id, (out.get(u.p.id) || 0) - lost);
+  u.cap = Math.max(0, u.cap - (u.p.kw * n) / ccUnits(u.p));
+  u.min = Math.min(u.min, u.cap);
+  info?.push({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.p.kw / ccUnits(u.p), out: lost, axis: true });
+}
 export function capNow(G, p, t, forCommit = false, lc = null) {
   return capRaw(G, p, t, forCommit, lc) * (p.convUntil > t ? HZCONV.capK : 1);
 }
 function capRaw(G, p, t, forCommit, lc = null) {
   if (isVre(p.type)) return vreKw(G, p, t); // 1.54.0 日射・風で決まる（屋根 roof は PLANTS にない）
+  if (p.type === 'ccFire') return p.kw * ccAirK(G, t) * ccDownK(p, t); // 1.69.0 気温と、止まっている軸
   if (!P(p).ac || P(p).coal) return p.kw;
   if (p.type === 'bess') return Math.min(p.kw, bessUsable(p)); // 1.56.0
   if (p.type === 'pumped') {
@@ -174,6 +186,9 @@ function capRaw(G, p, t, forCommit, lc = null) {
   const inflow = p.kw * k * f * (POND_HOURS / 24);
   return Math.min(capMax, (forCommit ? p.store / 2 : p.store) + inflow);
 }
+// 1.69.0 その時刻の気温と、コンバインドサイクルの出力の上限に掛かる割合
+export const airNow = (G, t = G.t) => airTemp(seasonOf(t), ((t % 24) + 24) % 24, { heat: !!evOn(G, 'heat', t), cold: !!evOn(G, 'cold', t) });
+export const ccAirK = (G, t = G.t) => ccTempK(airNow(G, t));
 export const evOn = (G, key, t = G.t) => G.events.find((e) => e.key === key && e.until > t) || null;
 export function fuelObj(G, fuel = 'coal') {
   const fk = fuel || 'coal';
@@ -1409,6 +1424,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
   };
   res.tripped = units.filter((u) => o.trip?.has(u.p.id)).map((u) => u.p.id);
   res.trippedInfo = units.filter((u) => o.trip?.has(u.p.id)).map((u) => ({ id: u.p.id, site: u.p.site, type: u.p.type, kw: u.kw, out: plan.out.get(u.p.id) || 0 }));
+  for (const u of alive) ccAxisCut(u, plan.out, t, res.trippedInfo); // 1.69.0 1 軸だけ外れたコンバインドサイクル
   const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
   let R = A + fcOut - fcIn + vl0.sum + est + (vre ? vre.X - vre.use : 0) - (bs ? bs.use : 0);
   let dP = R - sumOut; // 不足が正。最低出力のせいで余っている分（plan.waste）は、もともと捨てる予定
@@ -1416,9 +1432,9 @@ function runNet(G, lc, t, net, dem, fc, o) {
   // 1.54.0 見込みとの差：足りなければ抑えていた分を先に戻す。余れば、火力などを最低まで下げたあとの残りを、揚水 → 抑える の順で受ける
   if (bs && dP < 0) (bs.cut = Math.min(bs.use, -dP)), (bs.use -= bs.cut), (dP += bs.cut); // 1.56.0 見込みより余れば、蓄電池の放電から減らす
   // 1.57.0 慣性：発電機が落ちた直後に周波数の下がる速さが 2 Hz/s を超えると、太陽光・風力のインバータも運転を続けられずに止まる
-  if (vre && res.tripped.length && alive.length) {
+  if (vre && res.trippedInfo.length && alive.length) {
     const ids = new Set(alive.map((u) => u.p.id)), pumps = new Set([...vre.pump].filter(([, v]) => v > 1e-6).map(([k]) => k));
-    const M = sumM(inertiaBase(G, net, t, ids, pumps)) + alive.reduce((a, u) => a + plantH(u.p) * u.p.kw, 0);
+    const M = sumM(inertiaBase(G, net, t, ids, pumps)) + alive.reduce((a, u) => a + plantH(u.p) * spinKw(u.p, plan.out.get(u.p.id) || 0), 0);
     const lost = res.trippedInfo.reduce((a, x) => a + x.out, 0);
     res.M = M;
     res.rocof = rocofOf(lost, M, f0);
@@ -2151,12 +2167,13 @@ function solve0(G, lc, t, o = {}) {
       const F_eff = Math.max(0, ns.F + ns.planOut - ns.planIn);
       const plan = dispatch(units, F_eff + ns.estApprox);
       const alive = units.filter((u) => !o.trip?.has(u.p.id));
+      for (const u of alive) ccAxisCut(u, plan.out, t);
       if (!alive.length) return ns.A + ns.estApprox - ns.planIn;
       const sumOut = alive.reduce((s, u) => s + plan.out.get(u.p.id), 0);
       const R = ns.A + ns.planOut - ns.planIn + ns.estApprox;
       let vreGone = 0; // 1.57.0 下がる速さが 2 Hz/s を超えるなら、太陽光・風力も止まる分まで応援を頼む
       if (net.vre?.length && units.length > alive.length) {
-        const M = sumM(inertiaBase(G, net, t, new Set(alive.map((u) => u.p.id)))) + alive.reduce((a, u) => a + plantH(u.p) * u.p.kw, 0);
+        const M = sumM(inertiaBase(G, net, t, new Set(alive.map((u) => u.p.id)))) + alive.reduce((a, u) => a + plantH(u.p) * spinKw(u.p, plan.out.get(u.p.id) || 0), 0);
         const lost = units.reduce((a, u) => a + (o.trip.has(u.p.id) ? plan.out.get(u.p.id) || 0 : 0), 0);
         if (rocofOf(lost, M, ns.hz || 50) > ROCOF_MAX) vreGone = vreNetKw(G, net, t);
       }

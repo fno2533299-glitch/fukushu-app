@@ -3,6 +3,7 @@
 // 仕様：Code依頼_1.15.1_経済負荷配分と水火力協調.md。数値のうち「ゲームの値」は史実ではない
 
 import { ugFailRate } from './gridug.js';
+import { ccPart, isCc, unitKwOf } from './gridcc.js';
 import {
   cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, plantFuel, plantMin, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
@@ -43,7 +44,8 @@ export function plantStartCost(G, lc, p, t = G.t, cool = null) {
 // 1.51.0 毎日の起動停止（DSS）：研究すると、大型・重油・LNG の火力は、止めて 10 時間までは温かく、48 時間で冷えきる（ゲームの値）
 export const DSS_TYPES = ['bigCoal', 'oilFire', 'lngFire'];
 export const DSS_WARM_H = 10, DSS_COLD_H = 48;
-export const dssOn = (G, p) => DSS_TYPES.includes(p?.type) && !!G?.tech?.dss;
+// 1.69.0 コンバインドサイクルは、はじめから毎日の起動停止ができる（薄いボイラと小さな蒸気タービンなので、早く温まる）
+export const dssOn = (G, p) => p?.type === 'ccFire' || (DSS_TYPES.includes(p?.type) && !!G?.tech?.dss);
 // 止めてからの時間 → 冷え具合（0＝温かい、1＝冷えている）
 export const coolAt = (h) => Math.max(0, Math.min(1, (h - DSS_WARM_H) / (DSS_COLD_H - DSS_WARM_H)));
 export const coolOf = (G, p, t = G.t) => (!dssOn(G, p) || p.offAt == null ? 1 : coolAt(t - p.offAt));
@@ -83,7 +85,8 @@ export function minDownLeft(G, p, t) {
 }
 
 export const econKOf = (G, lc) => 1 - 0.05 * (lc ? perfNow(G, lc, 'econ') : 0);
-export const partFactor = (x) => (x <= 1e-12 ? 0 : PART.a + PART.b * x + PART.c * x * x);
+export const partOf = (p) => (isCc(p) ? ccPart(p) : PART); // 1.69.0 コンバインドサイクルは軸の数で変わる
+export const partFactor = (x, K = PART) => (x <= 1e-12 ? 0 : K.a + K.b * x + K.c * x * x);
 
 // 定格の燃料費単価（円/kWh。研究開発・経済の性能による econK 込み）
 export function ratedUnitCost(G, lc, p, t = G.t) {
@@ -95,19 +98,20 @@ export function ratedUnitCost(G, lc, p, t = G.t) {
 export function plantFuelCost(G, lc, p, outKw, t = G.t) {
   if (!P(p)?.coal || !(outKw > 1e-12) || !(p.kw > 0)) return 0;
   const x = outKw / p.kw;
-  return p.kw * ratedUnitCost(G, lc, p, t) * partFactor(x);
+  return p.kw * ratedUnitCost(G, lc, p, t) * partFactor(x, partOf(p));
 }
 
 // 部分負荷の効率：定格効率 × x / (a + b x + c x^2)
 export function partEff(p, lc, G, x) {
   const e0 = plantEff(p, lc, G);
   if (!(x > 1e-12)) return 0;
-  return (e0 * x) / partFactor(x);
+  return (e0 * x) / partFactor(x, partOf(p));
 }
 
 // 増分燃料費（円/kWh）＝ 定格の燃料費 ÷ kw × (b + 2 c x)
 export function incCost(G, lc, p, x, t = G.t) {
-  return ratedUnitCost(G, lc, p, t) * (PART.b + 2 * PART.c * x);
+  const K = partOf(p);
+  return ratedUnitCost(G, lc, p, t) * (K.b + 2 * K.c * x);
 }
 
 // 等増分燃料費 λ に対する出力比 x を最低出力〜上限（cap/kw）で挟んで返す
@@ -117,7 +121,8 @@ export function xAtLambda(G, lc, p, lam, t = G.t, capKw = p.kw) {
   const minX = Math.min(plantMin(p), maxX);
   const base = ratedUnitCost(G, lc, p, t);
   if (!(base > 1e-12)) return maxX;
-  const raw = (lam / base - PART.b) / (2 * PART.c);
+  const K = partOf(p);
+  const raw = (lam / base - K.b) / (2 * K.c);
   return Math.max(minX, Math.min(maxX, raw));
 }
 
@@ -1027,7 +1032,7 @@ export function reserveSummary(G, lc, t = G.t) {
     const readyPlants = net.plants.filter((p) => plantReady(p, t) && p.hold <= t);
     const cap = readyPlants.reduce((a, p) => a + capNow(G, p, t, false, lc), 0)
       + (net.bess?.length ? bessFirm(net.bess.filter((p) => plantReady(p, t) && !(p.hold > t)), Array.from({ length: 24 }, (_, k) => netLoads.reduce((a, ld) => a + loadKw(G, ld, t + k), 0))) : 0); // 1.56.0 蓄電池は、山を削れる分だけ
-    const biggest = Math.max(0, ...readyPlants.map((p) => capNow(G, p, t, false, lc)));
+    const biggest = Math.max(0, ...readyPlants.map((p) => unitKwOf(p, capNow(G, p, t, false, lc))));
     const hz = net.dc ? 0 : net.plants.find((p) => p.hz)?.hz || G.hz || 50;
     const townTotals = new Map();
     for (const ld of netLoads) townTotals.set(ld.town, (townTotals.get(ld.town) || 0) + ld.kw);

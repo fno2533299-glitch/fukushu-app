@@ -3,6 +3,7 @@
 // 単位：電力 kW、電力量 kWh（1刻み＝ゲームの1時間）、お金は収益（円）。学習通貨の支出は呼び出し側が台帳に書く
 // 1.14.5：中身はまとまりごとのファイルに分けた。ここは入口（ほかのファイル・テストは grid.js から読む）。1.15.0 で gridctrl.js、1.15.2 で gridecon.js を足した
 export * from './griddata.js';
+export * from './gridcc.js'; // 1.69.0 コンバインドサイクル発電
 export * from './gridnet.js';
 export * from './gridevents.js';
 export * from './gridstep.js';
