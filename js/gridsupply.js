@@ -76,11 +76,11 @@ export function supplyPanel(g, lc) {
     ? `<p class="gssub">いま：損失 ${kw(l.loss)}${l.pump > 0.5 ? ` ・ くみ上げ ${kw(l.pump)}` : ''}${l.pumpedGen > 0.5 ? ` ・ 揚水の発電 ${kw(l.pumpedGen)}` : ''} ・ 予備はいちばん少ない網の値</p>`
     : '<p class="gssub">まだ 1 時間も進んでいません</p>';
   const missCount = l?.why ? Object.values(l.why).filter((w) => w.k !== 'dim').length : 0;
-  const nowBtn = missCount > 0
-    ? `<button class="btn small" data-nowsheet>届いていない町と原因（${missCount}か所）</button>`
-    : l?.why && Object.keys(l.why).length
-      ? `<button class="btn small" data-nowsheet>電圧の低下など（${Object.keys(l.why).length}か所）</button>`
-      : '';
+  // 1.67.2 何も起きていないときも出す（入口が見つけにくかった）。名前は開く画面と同じにして、数をうしろに付ける
+  const whyCount = Object.keys(l?.why || {}).length;
+  const nowBtn = l
+    ? `<button class="btn small" data-nowsheet>いま起きていること${missCount > 0 ? `（届いていない町 ${missCount}か所）` : whyCount ? `（電圧の低下など ${whyCount}か所）` : ''}</button>`
+    : '';
 
   // 1. 需要と電源（72時間）
   const maxD72 = hs.length ? Math.max(...hs.map((h) => h[1])) : 0;
