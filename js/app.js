@@ -980,7 +980,7 @@ function mapTab() {
   return {
     html: `<section class="card map">
       <p class="spread small maphead"><span>定着 ${all.mastered} ・ 学習中 ${all.learning} ／ ${all.total}問</span>${map && roadM ? `<span>見つけた道 ${found.size} ／ ${roadM}${info('road')}</span>` : ''}</p>
-      ${map ? `<div data-kmap>${mapSvg(map, stats, found)}</div>` : '<p class="note">問題データを読み込み直すと、地図が表示されます</p>'}
+      ${map ? `<div data-kmap>${mapSvg(map, stats, found)}</div>` : ''}
       ${map ? `<p class="legend"><span>点線の町＝まだ問題がない科目</span><span>薄い島＝まだ科目がない分野</span>${[...found.values()].some(roadIsNew) ? '<span><i class="rnew"></i>7 日以内に見つけた道</span>' : ''}${readyUnits.size ? '<span><b class="spark">✦</b> 今日解くと定着しそうな問題がある</span>' : ''}</p>` : ''}
     </section>
     ${map && roadM ? `<section class="card roadcard" data-roadcard>${roadCardHtml(found, null)}</section>` : ''}
