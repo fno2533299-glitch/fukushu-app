@@ -2865,6 +2865,8 @@ try {
   app.innerHTML = `<p class="warn">データを読み込めませんでした：${esc(e.message)}</p>`;
 }
 
+window.addEventListener('pageshow', (e) => e.persisted && GU.demoReturn(location.search));
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js');
 }

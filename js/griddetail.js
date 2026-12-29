@@ -88,7 +88,7 @@ function outlookSvg(o) {
   });
   return s + marks;
 }
-export function whyActionsOf(g, town, why, { includeMap = true } = {}) {
+export function whyActionsOf(g, town, why, { includeMap = true, includeLine = false } = {}) {
   const out = [];
   const list = whyList(why);
   const subWhy = list.find((w) => w.k === 'noSub');
@@ -102,8 +102,8 @@ export function whyActionsOf(g, town, why, { includeMap = true } = {}) {
   if (list.some((w) => w.k === 'noConv' || w.k === 'convCap')) {
     out.push({ attr: `data-fixconv="${town}"`, label: 'この町に変換所を建てる' });
   }
-  if (!out.length && includeMap && list.some((w) => w.k === 'noLine' || w.k === 'noAcGen' || w.k === 'noDcGen')) {
-    out.push({ attr: `data-fixmap="${town}"`, label: 'この町を地図で見る' });
+  if (!out.length && (includeMap || includeLine) && list.some((w) => w.k === 'noLine' || w.k === 'noAcGen' || w.k === 'noDcGen')) {
+    out.push(includeMap ? { attr: `data-fixmap="${town}"`, label: 'この町を地図で見る' } : { attr: `data-fixline="${town}"`, label: 'この町に線を引く' });
   }
   return out;
 }

@@ -5,6 +5,7 @@ import { info } from './help.js';
 
 const kw = (v) => Gm.fmtKw(v);
 const mwh = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)} GWh` : v >= 1e5 ? `${Math.round(v / 1000).toLocaleString('ja-JP')} MWh` : `${(v / 1000).toFixed(1).replace(/\.0$/, '')} MWh`);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const p0 = (x) => `${Math.round(x * 100)}%`;
 const hrs = (h) => (h >= 9.95 ? `${Math.round(h)}` : h.toFixed(1).replace(/\.0$/, ''));
 
@@ -69,12 +70,16 @@ export function bessSupply(g) {
 }
 // 1.67.1 変圧器のある町に線でつながっていない太陽光・風力・蓄電池の数（0 kW の理由が、時間帯なのか、つながっていないのかがわかるように）
 export function loneText(g, test, why) {
-  const n = (g.plants || []).filter((p) => {
+  const lone = (g.plants || []).filter((p) => {
     if (!test(p) || p.readyAt > g.t) return false;
     const c = Gm.acComponent(g, p.site, Gm.isSplitSite(g, p.site) ? p.hz || null : null);
     return !(g.subs || []).some((x) => x.readyAt <= g.t && c.has(x.town));
-  }).length;
-  return n ? `<br><b class="gcaut">${n} か所は町につながっていない</b>（${why}）` : '';
+  });
+  if (!lone.length) return '';
+  // 1.67.3 どこなのかも出す（押すと、その地点へ地図が寄る）
+  const sites = [...new Set(lone.map((p) => p.site))];
+  const names = sites.slice(0, 3).map((id) => `<button class="link gnetlink" type="button" data-lone="${esc(id)}">${esc(Gm.nodeOf(g, id)?.name || '')}</button>`).join('・');
+  return `<br><b class="gcaut">${lone.length} か所は町につながっていない</b>（${why}）：${names}${sites.length > 3 ? ` ほか${sites.length - 3}地点` : ''}`;
 }
 // 運転パネル：優先順位の一覧の下の 1 行
 export function bessRunHtml(g) {

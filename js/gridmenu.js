@@ -764,7 +764,7 @@ export const TUTORIAL = [
   { id: 'dc', target: '[data-mb="plant:dcCoal"]', text: 'この地点に建てられる種類が並びます。「直流の火力」を押します。', on: 'bmode:plant' },
   { id: 'size', target: '[data-bcard]', text: '大きさで費用と工期が変わります。あとで京橋・銀座にも送るので 50 kW にして「建設する」。', on: 'built:plant' },
   { id: 'work', target: `[data-node="${TUT_HOME}"]`, text: 'コインが減り、町に工事の印が出ました。本番では完成を待ちます。ここでは時間をとばします。', next: 'とばす（完成まで）', after: 'skipWork' },
-  { id: 'lit', target: `[data-node="${TUT_HOME}"]`, before: 'toEvening', text: '完成して夜になり、町が灯りました（黄色）。足りないと暗い色になります。', next: true },
+  { id: 'lit', target: `[data-node="${TUT_HOME}"]`, before: 'toEvening', text: '完成して夜になり、町が灯りました（黄色）。足りないと暗い色になります。上の収益が少し減ったのは、燃料代と保守費がかかったからです。', next: true },
   { id: 'line1', target: `[data-node="${TUT_HOME}"]`, text: '次は京橋・銀座へ線を引きます。もう一度、日本橋を押します。', on: `menu:${TUT_HOME}` },
   { id: 'line2', target: '[data-mi="line"]', text: '「線を引く」を押します。', on: 'branch:line' },
   { id: 'line3', target: '[data-mb="line:dc200"]', text: '明治の電灯は直流 200 V で配りました。押します（ほかの種類は、まだ灰色）。直流の発電所の電気は直流の線でしか送れず、交流の線（3.3 kV など）には送れません。', on: 'bmode:line' },

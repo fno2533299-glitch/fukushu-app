@@ -215,7 +215,10 @@ export function triggerIncident(G, lc, key, tag = '開発者モード', money = 
   if (key in LINE_KEYS) {
     const hz = LINE_KEYS[key];
     const lines = G.lines.filter((l) => l.readyAt <= t && Gm.lineCircuits(l, t) > 0);
-    const l = lines.find((x) => hz && x.hazards.includes(hz)) || lines[0];
+    // 1.67.3 過負荷のほか（雷・塩害・雪・地絡のアーク）は、交流で、空中を通る所のある線だけ
+    const fit = key === 'lineOver' ? lines : lines.filter((x) => !Gm.LINES[x.kind].dc && !Gm.ugAll(x));
+    if (lines.length && !fit.length) return { ok: false, why: `「${Gm.INCIDENTS[key].title}」は、交流の架空線（3.3 kV 以上）で起きる事故。交流の線を引くと起こせる` };
+    const l = fit.find((x) => hz && x.hazards.includes(hz)) || fit[0];
     if (l) {
       info.line = l.id;
       const name = Gm.lineName(G, l);

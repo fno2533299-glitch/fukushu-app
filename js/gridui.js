@@ -814,6 +814,10 @@ export async function enterDemo({ ask = true } = {}) {
   await screen(null);
   if (ask) demoStartSheet();
 }
+// 1.67.3 ほかのページから「戻る」で開いたとき（読み込み直さずに前の画面が出る）も、始め方を選べるように
+export function demoReturn(search) {
+  if (DEV.demo && !DEV.tut && !DEV.running && wantsDemo(search) && !document.querySelector('.modal, .goverlay')) demoStartSheet();
+}
 function demoStartSheet() {
   const g = G();
   const tut = '<button class="btn gwide" data-demotut>チュートリアルを見る（5分ほど）</button>';
@@ -957,6 +961,7 @@ function devSheet() {
     <h3>時代とレベル</h3>
     <label class="row"><span>レベル</span><input type="number" min="1" max="60" value="${o.level ?? real.level}" data-level class="gnum"></label>
     <label class="row"><span>時代</span><select data-era><option value="">レベルから決める</option>${Gm.ERAS.filter((e) => e.n <= Gm.MAX_ERA).map((e) => `<option value="${e.n}" ${o.era === e.n ? 'selected' : ''}>${e.name}（${e.year}）</option>`).join('')}</select></label>
+    <p class="small">時代を変えても、町の契約は前のままです。電灯だけの町は昼の需要が 0 なので、申し込みを受けると昼の需要も増えます。</p>
     <label class="row"><span>定着の問題数</span><input type="number" min="0" max="5000" value="${o.mastered ?? real.mastered}" data-mastered class="gnum"></label>
     <p class="small">いま：Lv ${lc.level} ・ ${eraName(g.era || 1)} ・ 定着 ${lc.mastered}問 ・ 需要の上限 ${kw(Gm.gridDmax(g, lc))}${DEV.demo ? '' : `（本番の記録は Lv ${real.level}・定着 ${real.mastered}問）`}</p>
     <button class="btn small" data-devreal>${DEV.demo ? '最初の値に戻す' : '本番の記録の値に戻す'}</button>

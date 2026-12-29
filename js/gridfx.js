@@ -404,7 +404,7 @@ export function nowSheet() {
     return unitsToggle(`now-q-${w.k}`, Mn.whyUnits(w, tabs));
   };
   const badRow = (r) => {
-    const acts = whyActionsOf(g, r.n, r.w, { includeMap: false });
+    const acts = whyActionsOf(g, r.n, r.w, { includeMap: false, includeLine: true });
     const btn = row(`node:${r.n}`, name(r.n), `届いていない ${kw(r.miss)}（${pct(1 - r.st.r)}）`, A.esc(Gm.whyText(g, r.w)));
     return acts.length ? `<div class="gwhyitem">${btn}<div class="gfcact">${whyActionBtnsHtml(acts)}</div></div>${unitsOf(r.w)}` : btn + unitsOf(r.w);
   };
@@ -437,6 +437,13 @@ export function nowSheet() {
         const tid = e.currentTarget.dataset.fixconv;
         close();
         openConvBuild(tid);
+      });
+      // 1.67.3 つながっていない町：地図を寄せて、地点のメニューの「線を引く」を開く
+      onAll('[data-fixline]', 'click', (e) => {
+        const tid = e.currentTarget.dataset.fixline;
+        close();
+        focusOn('node', tid, false);
+        document.querySelector('.gmenu [data-mi="line"]')?.click();
       });
     },
   );

@@ -5,7 +5,7 @@ import * as Gm from './grid.js';
 import * as Mn from './gridmenu.js';
 import * as Eu from './grideconui.js';
 import { A, detailOpen, drawPanel, kw, learningNow, pct, pic, save, yen } from './gridui.js';
-import { act, bindChips, chipsHtml } from './gridfx.js';
+import { act, bindChips, chipsHtml, focusOn } from './gridfx.js';
 import { goUnit, haulShort, openSel, plantState, plantWhy, unitButtons } from './gridsel.js';
 import { removeDialog } from './griddetail.js';
 import { kwh, tariffLineHtml } from './gridpanels.js';
@@ -406,6 +406,7 @@ export function runPanel(g, lc) {
         act('restrict', { value: gg.restrict });
       });
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-lone]', 'click', (e) => focusOn('node', e.currentTarget.dataset.lone, false));
       onAll('[data-rungov]', 'click', (e) => {
         const p = gg.plants.find((x) => x.id === e.currentTarget.dataset.rungov);
         if (!p) return;

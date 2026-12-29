@@ -1141,7 +1141,8 @@ export function failures(G, lc, prev) {
     const name = lineName(G, l);
     const why = { other: '設備の故障', thunder: '雷', coast: '塩害（がいしの汚れ）', snow: '着雪・ギャロッピング' }[cause];
     const info = { line: l.id, dur, cost, circuit: useC1, what: `${name}が${why}で止まった（${circuit ? '1回線' : '全回線'}）。` };
-    const key = cause === 'thunder' ? (optOn(l, 'gw', t) ? 'backFlash' : 'lightning') : cause === 'coast' ? 'salt' : cause === 'snow' ? 'gallop' : G.era >= 4 && l.km >= 50 && !optOn(l, 'petersen', t) ? 'arc' : null;
+    // 1.67.3 閃絡・再閉路・相間短絡の問題は交流の架空線の話。直流 200 V の配電線の故障は、報告書だけにする
+    const key = LINES[l.kind].dc ? null : cause === 'thunder' ? (optOn(l, 'gw', t) ? 'backFlash' : 'lightning') : cause === 'coast' ? 'salt' : cause === 'snow' ? 'gallop' : G.era >= 4 && l.km >= 50 && !optOn(l, 'petersen', t) ? 'arc' : null;
     // 1.15.0 搬送の途絶：今の事故（key）がないときだけ。電力線搬送の付いた線が全回線止まり、指令所から届かなくなった発電所があるとき
     const miss = cbMissReport(G, lc, l, t, name, info.what); // 1.63.0 切れなかったら、事故の問題ではなくこの報告を出す
     const swing = swingReport(G, lc, stab, l, t, name, miss, trip); // 1.64.0
