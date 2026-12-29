@@ -13,6 +13,7 @@ import {
   OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, REACTORS, removeBack, RETRO_K, roundYen, routeInfo, rxFits, seasonOf, SHUNT_MODES, SHUNT_SIZES, shuntMvar, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
   cabKm, REWIRE_K, UG_K, WIRE_KV, WIRES, wireAt, wireCost, wireLineOk, wireList, wireName,
   SYNC_COND_COST_K, SYNC_COND_SIZES, TERRAINS, townActive, TR, turbineAllowed, YEAR_DAYS,
+  fmtYen,
 } from './griddata.js';
 import {
   assignSplitSides, capNow, evOn, fuelPrice, isSplitSite, lineCircuits, lineDownUntil, lineVEnd, loadKw, networks, nodeIdOf, P, plantEff, plantReady, plantVNode, sideOfVNode,
@@ -1620,10 +1621,10 @@ export function spendBase(G) {
 // 払えるか：収益がマイナス・経営再建中・借入れ返済中は使えない。払ったあと収益が 0 を下回る額も使えない
 export function canSpend(G, cost) {
   if (G.rebuild) return { ok: false, why: '経営再建中は使えない' };
-  if ((G.debt || 0) > 0) return { ok: false, why: `借入れを返している間は使えない（残り ${Math.round(G.debt).toLocaleString('ja-JP')} 円）` };
+  if ((G.debt || 0) > 0) return { ok: false, why: `借入れを返している間は使えない（残り ${fmtYen(G.debt)}）` };
   if (G.loanUntil > G.t) return { ok: false, why: `借入れを返している間は使えない（あと ${Math.ceil((G.loanUntil - G.t) / 24)}日）` };
   if (!(G.yen > 0)) return { ok: false, why: '収益がマイナス（0 以下）のときは使えない' };
-  if (G.yen - cost < 0) return { ok: false, why: `収益が足りない（あと ${roundYen(cost - G.yen).toLocaleString('ja-JP')} 円）` };
+  if (G.yen - cost < 0) return { ok: false, why: `収益が足りない（あと ${fmtYen(roundYen(cost - G.yen))}）` };
   return { ok: true };
 }
 export function spend(G, cost, what) {
@@ -1666,7 +1667,7 @@ export function canBuildYen(G, lc, yen, coinCost = 0) {
   const short = Math.ceil(Math.max(0, yen - Math.max(0, G.yen || 0)));
   const bondAdd = Math.round(short * DEBT_INTEREST);
   const bondOk = !blocked && short > 0 && left + bondAdd <= lim;
-  const bondWhy = blocked ? cs.why : `社債の上限（${roundYen(lim).toLocaleString('ja-JP')} 円）を超える（残り枠 ${roundYen(bondAvail).toLocaleString('ja-JP')} 円）`;
+  const bondWhy = blocked ? cs.why : `社債の上限（${fmtYen(roundYen(lim))}）を超える（残り枠 ${fmtYen(roundYen(bondAvail))}）`;
   return { ok: false, mode: 'short', why: cs.why, blocked, yen, short, bondOk, bondWhy, bondLimit: lim, bondLeft: left, bondAvail, bondAdd, subExtra, subTotal };
 }
 export function issueBond(G, lc, borrow, what = '建設') {
@@ -1679,7 +1680,7 @@ export function issueBond(G, lc, borrow, what = '建設') {
   const left = bondLeft(G);
   const total = Math.round(amt * DEBT_INTEREST);
   if (left + total > lim) {
-    return { ok: false, why: `社債の上限（${roundYen(lim).toLocaleString('ja-JP')} 円）を超える` };
+    return { ok: false, why: `社債の上限（${fmtYen(roundYen(lim))}）を超える` };
   }
   const perDay = total / YEAR_DAYS;
   G.bond = G.bond && typeof G.bond === 'object' ? G.bond : { items: [], left: 0 };
@@ -1767,10 +1768,10 @@ export function quoteResearch(G, k) {
   if (rdLevel(G, k) >= RD_MAX) return { ok: false, why: `最高の段（${RD_MAX}）` };
   const doing = rdDoingList(G);
   if (doing.some((d) => (!d.kind || d.kind === 'perf') && d.key === k)) {
-    return { ok: false, why: `${GATE_NAMES[k]}を研究中` };
+    return { ok: false, why: `${GATE_NAMES[k]}を研究中`, cost: rdCost(G, k) };
   }
-  if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G) };
-  const cost = rdCost(G, k);
+  const cost = rdCost(G, k); // 枠がいっぱいのときも費用は出す（1.68.0。ないと画面が「NaN 円」になった）
+  if (researchSlotsFree(G) <= 0) return { ok: false, why: slotFullWhy(G), cost };
   const c = canSpend(G, cost);
   return c.ok ? { ok: true, cost, days: RD_DAYS } : { ...c, cost };
 }
@@ -1786,7 +1787,7 @@ export function startResearch(G, k) {
     lastTech: { ...(G.rd?.lastTech || {}) },
     doing: [...cur, { kind: 'perf', key: k, until: G.t + 24 * RD_DAYS, cost: q.cost }],
   };
-  note(G, `${GATE_NAMES[k]}の研究開発を始めた（${RD_DAYS}日。${q.cost.toLocaleString('ja-JP')} 円）`);
+  note(G, `${GATE_NAMES[k]}の研究開発を始めた（${RD_DAYS}日。${fmtYen(q.cost)}）`);
   return q;
 }
 export function researchHour(G, lc = null) {
@@ -2085,7 +2086,7 @@ export function checkDeficit(G, lc = null) {
     const adv = deficitAdvice(G, lc, s);
     addReport(G, {
       title: 'この7日は赤字',
-      what: `この7日は赤字（1日あたり −${Math.round(-s.net).toLocaleString('ja-JP')} 円）。いちばん大きい支出：${topName}${pct}。${adv.text ? ` ${adv.text}。` : ''}`,
+      what: `この7日は赤字（1日あたり −${fmtYen(-s.net)}）。いちばん大きい支出：${topName}${pct}。${adv.text ? ` ${adv.text}。` : ''}`,
       units: adv.units,
       goSupply: true,
     });

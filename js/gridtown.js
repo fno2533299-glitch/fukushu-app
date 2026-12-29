@@ -1159,7 +1159,7 @@ export function patchTownSvg(svg, st) {
     svg.innerHTML = townSvgHtml(st);
     const W = st.W || 900; // 1.31.0 記念の建物の分だけ景色を広げる
     svg.setAttribute('viewBox', `0 0 ${W} 380`);
-    if (svg.style) svg.style.width = `${W}px`;
+    if (svg.style) svg.style.aspectRatio = `${W} / 380`; // 高さは画面で変わるので、幅は比で決める（1.68.0。幅を px で決めると左右に絵のない帯が空く）
     svg.classList?.toggle('twide', W > 900);
     return true;
   }

@@ -604,6 +604,14 @@ export const DEBT_RATE = 0.2; // 借入れ返済（収入に対する割合）
 export const coinOf = (base) => Math.round(base * COIN_K);
 export const yenValue = (baseCost) => (baseCost || 0) * YEN_K;
 // 1.16.0 建設費をコイン＋円に（設備の時代で倍率が決まり、系統の時代やレベルでは変えない。定着で最大 20% 値引き）
+// 1.68.0 円の書き方：1 億円以上は「億円」「兆円」に縮める（桁が多くて読めないため）。それより小さい額は 1 円まで
+export function fmtYen(v) {
+  const a = Math.abs(v), s = v < 0 ? '-' : '';
+  const f = (x) => x.toLocaleString('ja-JP', { maximumFractionDigits: x < 100 ? 2 : x < 1000 ? 1 : 0 });
+  if (a >= 1e12) return `${s}${f(a / 1e12)} 兆円`;
+  if (a >= 1e8) return `${s}${f(a / 1e8)} 億円`;
+  return `${Math.round(v).toLocaleString('ja-JP')} 円`;
+}
 export const roundYen = (v) => (v >= 1e5 ? Math.round(v / 1000) * 1000 : v >= 1e3 ? Math.round(v / 10) * 10 : Math.round(v));
 export const COIN_ERA = { 1: 1, 2: 1 / 3, 3: 1 / 10, 4: 1 / 12, 5: 1 / 18, 6: 1 / 35, 7: 1 / 35 };
 export const ERA_YEN = { 1: 0, 2: 0.05, 3: 1, 4: 4, 5: 8, 6: 32, 7: 32 };

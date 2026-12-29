@@ -59,7 +59,7 @@ export function init(api) {
 }
 
 export const G = () => store.grid();
-export const yen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+export const yen = Gm.fmtYen;
 export const pct = (v) => `${Math.round(v * 100)}%`;
 export const kw = Gm.fmtKw;
 // 上の帯の短い金額（1万円以上は「万円」、1億円以上は「億円」）
@@ -67,6 +67,7 @@ export function yenShort(v) {
   const a = Math.abs(v), s = v < 0 ? '−' : '';
   if (a < 1e4) return `${s}${Math.round(a).toLocaleString('ja-JP')}円`;
   if (a < 1e8) return `${s}${(a / 1e4).toFixed(a < 1e5 ? 1 : 0)}万円`;
+  if (a >= 1e12) return `${s}${(a / 1e12).toFixed(a < 1e13 ? 2 : 1)}兆円`;
   return `${s}${(a / 1e8).toFixed(a < 1e9 ? 1 : 0)}億円`;
 }
 

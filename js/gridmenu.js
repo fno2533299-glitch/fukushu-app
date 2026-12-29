@@ -317,7 +317,7 @@ export function hoursText(h) {
   const base = h < 24 ? `${h}時間` : h % 24 === 0 ? `${h / 24}日` : `${Math.floor(h / 24)}日と${h % 24}時間`;
   return base + realText(h);
 }
-const yenText = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+const yenText = Gm.fmtYen;
 const pctText = (v) => `${Math.round(v * 100)}%`;
 const nodeName = (g, id) => Gm.nodeOf(g, id)?.name || id;
 const plantText = (p) => `${SHORT[p.type] || Gm.PLANTS[p.type].short}（${Gm.fmtKw(p.kw)}）`;

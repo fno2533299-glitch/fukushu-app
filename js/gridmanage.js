@@ -253,7 +253,7 @@ export function managePanel(g, lc) {
 
   // ---- 1. お金 ----
   const yr = g.yr;
-  const yrowInner = (y, label, clickable) => `<span>${label}</span><small>利益 ${yen(y.profit)} ・ 停電 ${Math.round(y.unserved).toLocaleString('ja-JP')} kWh ・ 周波数が正常 ${y.hours ? pct(y.okH / y.hours) : '—'}${y.cut > 0.5 || y.moved > 0.5 ? ` ・ 使用制限 ${Math.round(Math.max(0, y.cut || 0)).toLocaleString('ja-JP')} kWh${y.moved > 0.5 ? `（夜へ ${Math.round(y.moved).toLocaleString('ja-JP')} kWh）` : ''}` : ''}${clickable ? ' ›' : ''}</small>`;
+  const yrowInner = (y, label, clickable) => `<span>${label}</span><small>利益 ${yen(y.profit)} ・ 停電 ${kwh(y.unserved)} ・ 周波数が正常 ${y.hours ? pct(y.okH / y.hours) : '—'}${y.cut > 0.5 || y.moved > 0.5 ? ` ・ 使用制限 ${kwh(Math.max(0, y.cut || 0))}${y.moved > 0.5 ? `（夜へ ${kwh(y.moved)}）` : ''}` : ''}${clickable ? ' ›' : ''}</small>`;
   const yrow = (y, label, clickable = false) => (clickable ? `<button type="button" class="spread grow gyresbtn" data-yres="${y.idx}">${yrowInner(y, label, true)}</button>` : `<p class="spread grow">${yrowInner(y, label, false)}</p>`);
   const exBorrow = 1000000;
   const exRepay = Math.round(exBorrow * Gm.DEBT_INTEREST);

@@ -2,7 +2,7 @@
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 仕様：Code依頼_1.15.0_給電指令所と保安通信.md、設計図 1.11.4〜1.11.8。数値のうち「ゲームの値」は史実ではない
 
-import { buildPrice, closedWhy, distKm, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, PLANTS, rnd, roundYen, yenValue } from './griddata.js';
+import { buildPrice, closedWhy, distKm, fmtYen, LINES, lineKv, MAINT_RATE, nodeOf, nodeOpen, optOn, PLANTS, rnd, roundYen, yenValue } from './griddata.js';
 import { evOn, lineCircuits } from './gridnet.js';
 import { addReport, fmtKw, INCIDENTS, note, raise } from './gridevents.js';
 import { canSpend, gateCheck, perfNow, spend, spendBase } from './gridbuild.js';
@@ -92,7 +92,7 @@ export function startCtrlStage(G, lc) {
   const S = CTRL_STAGES[q.stage];
   spend(G, q.cost, `給電指令所：${S.name}`);
   G.ctrl.doing = { stage: q.stage, until: G.t + 24 * S.days, cost: q.cost };
-  note(G, `指令所を「${S.name}」に改造し始めた（${S.days}日。${q.cost.toLocaleString('ja-JP')} 円）`);
+  note(G, `指令所を「${S.name}」に改造し始めた（${S.days}日。${fmtYen(q.cost)}）`);
   return q;
 }
 // 建物の完成と段の完成（step の初め。研究開発と同じ所）

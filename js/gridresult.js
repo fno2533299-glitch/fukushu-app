@@ -13,7 +13,7 @@ import { bessYearHtml } from './gridbessui.js';
 import { kwh } from './gridpanels.js';
 
 const esc = (s) => (A ? A.esc(s) : String(s ?? ''));
-const yen = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+const yen = Gm.fmtYen;
 const fmtNum = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(d));
 const fmtInt = (v) => (v == null || !Number.isFinite(v) ? '—' : Math.round(v).toLocaleString('ja-JP'));
 

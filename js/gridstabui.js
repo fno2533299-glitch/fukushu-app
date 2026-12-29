@@ -9,7 +9,7 @@ const deg = (r) => Math.round((r * 180) / Math.PI);
 
 // 等面積法の図：事故の前・事故の間・切れたあとの出力の曲線と、加速・減速の面積
 export function stabSvg(r) {
-  const W = 320, H = 170, L = 26, R = 308, T = 26, B = 142;
+  const W = 320, H = 173, L = 26, R = 308, T = 26, B = 142;
   const P = (k, d) => k.C + k.A * Math.sin(d) + k.D * Math.cos(d);
   const top = Math.max(r.pre.C + r.pre.R, r.Pm) * 1.08, low = Math.min(0, r.Pm, ...[0, 1, 2, 3].map((d) => P(r.flt, d)));
   const d0 = Math.min(0, r.d0), d1 = Math.PI;

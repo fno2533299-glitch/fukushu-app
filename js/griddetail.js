@@ -329,7 +329,7 @@ export function nodePanel(g, lc, id) {
           <p class="small">速度調定率</p>
           <div class="gseg">${Gm.GOV_DROOPS.map((d) => `<button class="btn small ${draft.droop === d ? 'on' : ''}" data-govd="${p.id}:${d}" ${isLim ? 'disabled' : ''}>${Math.round(d * 100)}%</button>`).join('')}</div>
           <p class="small">${effLine}</p>
-          <p class="small ggovcmp">網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b><br>いちばん大きい 1 台が外れたときの周波数の落ち込み：${pv.dropBefore.toFixed(2)} Hz → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${pv.dropAfter.toFixed(2)} Hz</b>（負荷遮断の 1 段目は 0.8 Hz）</p>
+          <p class="small ggovcmp">網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b><br>いちばん大きい 1 台が外れたときの周波数の落ち込み：${Gm.govDropTxt(pv.dropBefore, pv.f0)} → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${Gm.govDropTxt(pv.dropAfter, pv.f0)}</b>（負荷遮断の 1 段目は 0.8 Hz）</p>
           <p><button class="btn small${changed ? ' primary' : ''}" data-govapply="${p.id}" ${changed ? '' : 'disabled'}>${changed ? 'この設定にする（費用なし・次の 1 時間から）' : 'いまの設定'}</button></p>
           ${unitButtons(fUnits)}
         </div></details>`;
@@ -1158,9 +1158,9 @@ function loopSecHtml(g, lc, l, f, hz, n, cap1) {
   let path = '';
   for (let d = 0; d <= 180; d += 5) path += `${d ? 'L' : 'M'}${X(d).toFixed(1)} ${Y(pmax * Math.sin((d * Math.PI) / 180)).toFixed(1)}`;
   const capY = Math.max(8, Y(Math.min(capT, pmax)));
-  const svg = `<svg class="gpdelta" viewBox="0 0 300 96" role="img" aria-label="電力相差角曲線"><line x1="20" y1="86" x2="292" y2="86" class="ax"/><line x1="${X(90)}" y1="10" x2="${X(90)}" y2="86" class="ax dash"/><path d="${path}" class="cv"/><line x1="20" y1="${capY.toFixed(1)}" x2="292" y2="${capY.toFixed(1)}" class="cap"/><text x="24" y="${(capY - 3).toFixed(1)}" class="capt">送れる量 ${kw(capT)}</text><circle cx="${X(Math.min(90, dDc)).toFixed(1)}" cy="${Y(Math.min(P, pmax)).toFixed(1)}" r="4.5" class="pt"/><text x="${X(90) + 3}" y="20">90°</text><text x="288" y="82" text-anchor="end">δ</text></svg>`;
+  const svg = `<svg class="gpdelta" viewBox="0 0 300 96" role="img" aria-label="電力相差角曲線"><line x1="20" y1="86" x2="292" y2="86" class="ax"/><line x1="${X(90)}" y1="10" x2="${X(90)}" y2="86" class="ax dash"/><path d="${path}" class="cv"/><line x1="20" y1="${capY.toFixed(1)}" x2="292" y2="${capY.toFixed(1)}" class="cap"/><text x="${capY > 60 ? 62 : 24}" y="${(capY - 3).toFixed(1)}" class="capt">送れる量 ${kw(capT)}</text><circle cx="${X(Math.min(90, dDc)).toFixed(1)}" cy="${Y(Math.min(P, pmax)).toFixed(1)}" r="4.5" class="pt"/><text x="${X(90) + 3}" y="28">90°</text><text x="288" y="82" text-anchor="end">δ</text></svg>`;
   return `<p class="small">形：<b>${f.loop ? '輪の中の線（切れても先へ届く）' : '枝の線（切れると先が切り離される）'}</b></p>
-    <p class="small">リアクタンス：<b>${xo.toFixed(1)} Ω</b>（${n} 回線で）・${xp.toFixed(3)} pu（基準 100 MVA・${hz} Hz）</p>
+    <p class="small">リアクタンス：<b>${xo.toFixed(1)} Ω</b>（${n} 回線で）・${xp < 0.01 ? Number(xp.toPrecision(2)) : xp.toFixed(3)} pu（基準 100 MVA・${hz} Hz）</p>
     <p class="small">この線が切れたら：<b class="${bad ? 'gneg' : ''}">${cutTxt}</b></p>
     <p class="small">相差角 δ：<b>${dDc.toFixed(1)}°</b>（直流法）・${dSin.toFixed(1)}°（sin δ で）</p>
     ${svg}
@@ -1289,7 +1289,7 @@ export function recvCircleSvg({ pi, vs, pts }) {
       ? `<rect x="${f(X(p.p) - 3.5)}" y="${f(Y(p.q) - 3.5)}" width="7" height="7" class="pday"/>`
       : `<path d="M${f(X(p.p))} ${f(Y(p.q) - 4.5)} l4 7 l-8 0 z" class="pnight"/>`);
   const tick = (v) => (Math.abs(v) >= 10 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toFixed(Math.abs(v) >= 0.1 ? 2 : 3));
-  const main = `<svg class="gcircle" viewBox="0 0 ${W} ${H}" role="img" aria-label="受電端円線図">
+  const main = `<svg class="gcircle" viewBox="0 0 ${W} ${H + 3}" role="img" aria-label="受電端円線図">
     <defs><clipPath id="gccl"><rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}"/></clipPath></defs>
     <rect x="${L0}" y="${T0}" width="${R0 - L0}" height="${B0 - T0}" class="fr"/>
     <g clip-path="url(#gccl)">

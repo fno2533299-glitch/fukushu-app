@@ -30,6 +30,7 @@
     --muted: #9ca1a9;
     --line: #3a3e45;
     --primary: #5b8ff0;
+    --primary-text: #10131a;
     --ok: #5cc98a;
     --ok-bg: #1f3a2a;
     --ng: #f07a70;
@@ -79,7 +80,7 @@ p { margin: 4px 0; }
 }
 .note { color: var(--muted); font-size: 0.875rem; }
 .center { text-align: center; }
-.muted { opacity: 0.5; }
+.muted { color: var(--muted); }
 .warn { color: var(--ng); font-weight: 600; }
 
 .stat { display: flex; justify-content: space-around; text-align: center; }
@@ -136,7 +137,7 @@ p { margin: 4px 0; }
   min-height: 48px; font-size: 0.9rem; color: var(--muted);
 }
 .quizbar .clock { margin-left: auto; font-variant-numeric: tabular-nums; }
-.lv { font-size: 0.75rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: #fff; }
+.lv { font-size: 0.75rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: var(--primary-text); }
 .lv-基礎 { background: var(--lv1); } .lv-応用 { background: var(--lv2); } .lv-試験 { background: var(--lv3); }
 .meta { font-size: 0.8rem; color: var(--muted); }
 
@@ -167,9 +168,9 @@ button.choice:active { border-color: var(--primary); }
   background: var(--bg); color: var(--muted);
 }
 .choice.correct { border-color: var(--ok); background: var(--ok-bg); }
-.choice.correct .mark { background: var(--ok); color: #fff; }
+.choice.correct .mark { background: var(--ok); color: var(--primary-text); }
 .choice.wrong { border-color: var(--ng); background: var(--ng-bg); }
-.choice.wrong .mark { background: var(--ng); color: #fff; }
+.choice.wrong .mark { background: var(--ng); color: var(--primary-text); }
 /* 1.10.5：解説の中の選択肢の記号（〔選択肢b〕を、表示中の並びの A〜D で）。選択肢の左の印と同じ見た目を小さく */
 .cref {
   display: inline-grid; place-items: center; vertical-align: 0.08em;
@@ -595,7 +596,7 @@ button.tile:active { border-color: var(--primary); }
 .gwarnc { color: var(--idk); }
 .btn.gwide { display: block; width: 100%; margin: 8px 0 0; }
 .btn.gwide small { display: block; }
-.btn.gwarn { background: var(--ng); border-color: var(--ng); color: #fff; }
+.btn.gwarn { background: var(--ng); border-color: var(--ng); color: var(--primary-text); }
 .gmap { display: block; width: 100%; height: auto; background: var(--sea); touch-action: manipulation; }
 .gmap .gnode, .gmap .gline { cursor: pointer; }
 .gmap .gvring { fill: none; stroke-width: 2.6; pointer-events: none; }
@@ -701,7 +702,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .ghud .hcell b.gneg { color: var(--ng); }
 .ghud .hstate { flex: none; margin-left: auto; font-weight: 700; padding: 0 6px; border-radius: 6px; }
 .ghud .hcoin { display: inline-block; width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; border-radius: 50%; background: var(--spark); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45); }
-.hstate.ok { color: var(--ok); } .hstate.warn { color: var(--idk); background: var(--idk-bg); } .hstate.bad { color: #fff; background: var(--ng); }
+.hstate.ok { color: var(--ok); } .hstate.warn { color: var(--idk); background: var(--idk-bg); } .hstate.bad { color: var(--primary-text); background: var(--ng); }
 .gscreen .gdevband { margin: 6px 8px 0; flex: none; }
 .btn.grebuild { flex: none; display: block; width: auto; margin: 6px 8px 0; min-height: 44px; }
 .gmid { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; background: var(--sea); } /* 1.65.2：hidden だと scrollIntoView やフォーカスで中身ごと動いてしまう（地図が画面より大きいため）。clip は動かない */
@@ -780,7 +781,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gdbtn svg { width: 24px; height: 24px; }
 .gdbtn.on { color: var(--primary); }
 .gdbtn.on::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
-.gbadge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: #fff; font-size: 0.68rem; font-style: normal; font-weight: 700; line-height: 18px; text-align: center; }
+.gbadge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-text); font-size: 0.68rem; font-style: normal; font-weight: 700; line-height: 18px; text-align: center; }
 .gbadge.ng { background: var(--ng); }
 /* ---- 1.14.2 共通の下シート（詳細・建設カード・場所を選ぶ帯・下のボタンのパネル） ---- */
 .gbsheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; width: 100%; max-width: 560px; margin: 0 auto; max-height: calc(100% - 8px); display: flex; flex-direction: column; background: var(--card); border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .18); transform: translateY(110%); visibility: hidden; pointer-events: none; transition: transform .25s ease, height .25s ease, visibility 0s linear .25s; }
@@ -1103,7 +1104,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gchip small { font-size: 0.7rem; opacity: .85; font-variant-numeric: tabular-nums; }
 .gchip.c-ev { color: #7a5600; background: #fff4cf; border-color: #e5b52e; }
 .gchip.c-inc { color: var(--ng); background: var(--ng-bg); border-color: var(--ng); }
-.gchip.c-shed { color: #fff; background: var(--ng); border-color: var(--ng); }
+.gchip.c-shed { color: var(--primary-text); background: var(--ng); border-color: var(--ng); }
 .gchip.c-black { color: #fff; background: #7a0f0a; border-color: #ff5a4f; box-shadow: 0 0 0 2px rgba(255, 70, 60, .35); }
 @media (prefers-color-scheme: dark) { .gchip.c-ev { color: #ffd768; background: #3d3212; border-color: #b18a24; } }
 [data-theme=fx] .gchip.c-black, [data-theme=fx] .gchip.c-inc { animation: gchipglow 1.6s ease-in-out infinite; }
@@ -1138,11 +1139,11 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmini .gmdot { fill: var(--primary); }
 
 /* ---- 1.5.3 収益の演出：上の帯の「¥」・緑の「+◯円」・町から飛ぶ「¥」（コインの金色の丸と分ける） ---- */
-.ghud .hyen { display: inline-block; width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; border-radius: 3px; background: var(--ok); color: #fff; font-size: 8px; font-style: normal; font-weight: 800; line-height: 11px; text-align: center; }
+.ghud .hyen { display: inline-block; width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; border-radius: 3px; background: var(--ok); color: var(--primary-text); font-size: 8px; font-style: normal; font-weight: 800; line-height: 11px; text-align: center; }
 .gyenfx { position: fixed; z-index: 76; pointer-events: none; transform: translateX(-50%); font-size: 0.82rem; font-weight: 800; color: var(--ok); text-shadow: 0 0 3px var(--card), 0 0 3px var(--card); font-variant-numeric: tabular-nums; white-space: nowrap; animation: gyenup 1.4s ease-out forwards; }
 .gyenfx.fx { text-shadow: 0 0 3px var(--card), 0 0 10px rgba(40, 200, 110, .6); }
 @keyframes gyenup { 0% { opacity: 0; transform: translate(-50%, 6px); } 15% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -14px); } }
-.gyencoin { position: fixed; z-index: 55; pointer-events: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ok); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.gyencoin { position: fixed; z-index: 55; pointer-events: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ok); color: var(--primary-text); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .gyencoin.fx { box-shadow: 0 0 8px 2px rgba(40, 200, 110, .55); }
 @media (prefers-reduced-motion: reduce) { .gyenfx { animation: gcoinfade 1.4s linear forwards; transform: translateX(-50%); } }
 /* 1.6.0 日本列島：始める町の選択・出典の一覧 */
@@ -1218,10 +1219,10 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gpdelta .cv { fill: none; stroke: var(--primary); stroke-width: 2; }
 .gpdelta .cap { stroke: #d08a00; stroke-dasharray: 4 3; }
 .gpdelta .capt { fill: #d08a00; }
-.gpdelta .pt { fill: #e0533d; stroke: var(--fg, #222); }
+.gpdelta .pt { fill: #e0533d; stroke: var(--text); }
 /* 1.41.2 線の矢印の図・受電端円線図 */
 .gacarrow { display: block; width: 100%; max-width: 380px; height: auto; margin: 4px 0; }
-.gacarrow text { font-size: 10px; fill: var(--fg, #222); }
+.gacarrow text { font-size: 10px; fill: var(--text); }
 .gacarrow .nm, .gacarrow .ct, .gacarrow .qt { fill: var(--muted, #888); font-size: 9.5px; }
 .gacarrow .vt { font-size: 10.5px; font-weight: 700; }
 .gacarrow .ln { stroke: var(--line, #ccc); stroke-width: 3; }
@@ -1230,8 +1231,8 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gacarrow .pt { font-weight: 700; fill: var(--primary); }
 .gacarrow .qa { stroke: #b0672c; stroke-width: 1.6; }
 .gacarrow .qh { fill: #b0672c; }
-.gacarrow .vend { stroke: var(--fg, #222); stroke-width: 1; }
-.gacarrow .vend.ok { fill: var(--ok-bg); } .gacarrow .vend.caut { fill: #f7e3a6; } .gacarrow .vend.ng { fill: var(--ng-bg); stroke: var(--ng); stroke-width: 2; }
+.gacarrow .vend { stroke: var(--text); stroke-width: 1; }
+.gacarrow .vend.ok { fill: var(--ok-bg); } .gacarrow .vend.caut { fill: var(--idk-bg); } .gacarrow .vend.ng { fill: var(--ng-bg); stroke: var(--ng); stroke-width: 2; }
 .gcircle { display: block; width: 100%; max-width: 360px; height: auto; margin: 4px 0; }
 .gcircle.mini { max-width: 150px; }
 .gcircle text { font-size: 8.5px; fill: var(--muted, #888); }
@@ -1239,16 +1240,16 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gcircle .ax { stroke: var(--muted, #888); stroke-width: 0.7; }
 .gcircle .cc { fill: none; stroke-width: 1.4; }
 .gcircle .cc.c0 { stroke: #c8372d; stroke-dasharray: 4 3; } .gcircle .cc.c1 { stroke: var(--primary); } .gcircle .cc.c2 { stroke: #1e8a4c; stroke-dasharray: 1.5 2.5; }
-.gcircle .pnow { fill: #e0533d; stroke: var(--fg, #222); stroke-width: 0.8; }
-.gcircle .pday { fill: #f0b429; stroke: var(--fg, #222); stroke-width: 0.6; }
-.gcircle .pnight { fill: #5b6ee1; stroke: var(--fg, #222); stroke-width: 0.6; }
+.gcircle .pnow { fill: #e0533d; stroke: var(--text); stroke-width: 0.8; }
+.gcircle .pday { fill: #f0b429; stroke: var(--text); stroke-width: 0.6; }
+.gcircle .pnight { fill: #5b6ee1; stroke: var(--text); stroke-width: 0.6; }
 .gpv .pvref { stroke: #d4961a; stroke-width: 0.8; stroke-dasharray: 3 3; opacity: 0.65; }
 .gpv .pvref.pvred { stroke: #c8372d; }
 .gpv .pvnow { fill: none; stroke: var(--primary, #2b6cb0); stroke-width: 1.8; }
 .gpv .pvcut { fill: none; stroke: #c8372d; stroke-width: 1.4; stroke-dasharray: 4 3; }
-.gpv .pvnose { fill: var(--primary, #2b6cb0); stroke: var(--fg, #222); stroke-width: 0.7; }
+.gpv .pvnose { fill: var(--primary, #2b6cb0); stroke: var(--text); stroke-width: 0.7; }
 .gpv .pvnose.cut { fill: #c8372d; }
-.gpv .pqhit { fill: #f0b429; stroke: var(--fg, #222); stroke-width: 0.6; }
+.gpv .pqhit { fill: #f0b429; stroke: var(--text); stroke-width: 0.6; }
 .gvfix { color: var(--muted); }
 .gloopnote { border-left: 3px solid var(--primary); padding-left: 6px; }
 .gconv { border-left: 3px solid var(--gwarn); padding-left: 6px; }
@@ -1494,7 +1495,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gtowntitle b { font-size: 1rem; line-height: 1.25; }
 .gtowntitle small { font-size: 0.78rem; color: var(--muted); }
 .gtownscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: #0e172a; border-bottom: 1px solid var(--line); flex: none; }
-.gtownsvg { display: block; width: 900px; height: 340px; max-height: 48vh; overflow: hidden; }
+.gtownsvg { display: block; width: auto; height: min(340px, 48vh); aspect-ratio: 900 / 380; margin: 0 auto; overflow: hidden; } /* 1.68.0 高さに合わせて幅も決める（左右に絵のない帯が空いていた） */
 .gtownhint { margin: 4px 12px 0; color: var(--muted); }
 .gtowninfo { padding: 8px 12px 20px; }
 .gtstats { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
@@ -2115,7 +2116,7 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .gapp.gflash { animation: gflash 1.6s ease-out; }
 .gaphead { display: flex; gap: 8px; align-items: center; }
 .gapico { width: 40px; height: 32px; border-radius: 8px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: #fff; }
-.k-lamp { background: #c99400; } .k-shop { background: #2f9bd6; } .k-home { background: #1e8a4c; } .k-factory { background: #5a5f68; } .k-tram { background: #a8743a; } .k-cool { background: #0891b2; }
+.k-lamp { background: #96700a; } .k-shop { background: #2f9bd6; } .k-home { background: #1e8a4c; } .k-factory { background: #5a5f68; } .k-tram { background: #a8743a; } .k-cool { background: #0891b2; }
 .gaphead .nm { flex: 1; min-width: 0; }
 .gaphead .nm b { display: block; font-size: 0.95rem; }
 .gaphead .nm small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.35; }

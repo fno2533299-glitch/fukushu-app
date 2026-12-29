@@ -2589,6 +2589,8 @@ export function plantWhyText(G, p, w) {
 }
 
 // 1.23.0 調速機（ガバナ）の設定を変えたときの網の系統定数 K と最大 1 台脱落時の周波数落ち込み見込み
+// 1.68.0 ほかに支える発電機がない網では、落ち込みが周波数そのもの（50・60 Hz）になる。数字ではなく言葉で出す
+export const govDropTxt = (v, f0 = 50) => (v >= f0 * 0.5 ? '支える発電機がなく停電' : `${v.toFixed(2)} Hz`);
 export function govPreview(G, lc, spec) {
   const t = G.t;
   const target = spec.plantId ? G.plants.find((x) => x.id === spec.plantId) : null;

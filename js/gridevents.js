@@ -12,6 +12,7 @@ import {
   buildPrice, CABLE_CUT_DAYS, CABLE_CUT_OK_DAYS, cableCutRate, cableRepairCost, convCapAt, CONVS, dailyMaint, distKm, FCS, FUELS, GATES, govFailK, gridDmax, HVDC, hvdcName, hydroCavK, isHydroType,
   initFuel, isHokuhon, isJapan, LINE_OPTS, lineKv, LINES, lineShort, loadMix, LOADS, modeOf, MONTH_DAYS, newEconDay, newYear, nodeOf, nodeOpen,
   nodesOf, optOn, pickWeighted, plantEra, PLANTS, recordRepair, repairCost, rnd, SEASON_DAYS, seasonOf, startId, SUB_OPTS, subRelayInfo, subSizeEra, townActive, YEAR_DAYS, yearOf,
+  fmtYen,
 } from './griddata.js';
 import {
   evOn, fuelObj, hoursShort, lineActive, lineCircuits, lineHazard, lineVEnd, lineVEndS, loadKw, nodeIdOf, P, plantReady, plantVNode, plantVNodeS, RESTRICT,
@@ -479,7 +480,7 @@ export function daily(G, lc) {
     const diff = auto - actual;
     const best = diff > 0.5 && (!G.ucBest || diff > G.ucBest.diff);
     if (best) G.ucBest = { day: u.day, diff: Math.round(diff), actual: Math.round(actual), auto: Math.round(auto), t };
-    const yenS = (v) => `${Math.round(v).toLocaleString('ja-JP')} 円`;
+    const yenS = fmtYen;
     const pct = (v) => `${Math.round(v * 100)}%`;
     const e = u.e || 0, res = u.res ?? G.reserve;
     const unserved = ed.unserved || 0, shedH = ed.shedH || 0, lost = ed.lost || 0;
@@ -895,7 +896,7 @@ function closeYear(G) {
   if (G.years.length > 6) G.years.shift();
   G._closedYears = [...(G._closedYears || []), y].slice(-6);
   if (!G.best || y.profit > G.best.profit) G.best = y;
-  note(G, `${y.idx + 1}年目の決算：利益 ${Math.round(y.profit).toLocaleString('ja-JP')} 円`);
+  note(G, `${y.idx + 1}年目の決算：利益 ${fmtYen(y.profit)}`);
   G.yr = newYear(y.idx + 1, accepted, G.era);
   G._yrPrev = null;
   // 1.11.0 M15（火主水従）・1.12.0 M17（夏の山）・M20（石油危機を越える）：年の変わり目の決算で即判定
@@ -1917,7 +1918,7 @@ function achieveMission(G, m, r) {
   const ans = Ms.answerOf(m, G);
   if (ans.year) G.missions.done[m.id].year = ans.year; // 再現した史実の年表に出す年（gridmenu.js の factTimeline。年のない物理のミッションは出さない）
   note(G, `ミッション達成：${m.name}`);
-  addReport(G, { title: `ミッション達成：${m.name}`, what: `${m.goal}。ご褒美：収益 +${reward.toLocaleString('ja-JP')} 円（直近 7 日の売電の平均の 5 日分）。答え合わせ：${ans.text}${ans.extra ? `。${ans.extra}` : ''}`, units: m.units, ok: true });
+  addReport(G, { title: `ミッション達成：${m.name}`, what: `${m.goal}。ご褒美：収益 +${fmtYen(reward)}（直近 7 日の売電の平均の 5 日分）。答え合わせ：${ans.text}${ans.extra ? `。${ans.extra}` : ''}`, units: m.units, ok: true });
 }
 // 進み具合の1行（一覧のパネル）
 export function missionProgress(G, m) {

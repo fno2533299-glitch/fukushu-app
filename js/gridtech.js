@@ -3,7 +3,7 @@
 // 注意：循環読み込みになるため、下の import の値はこのファイルのトップレベルでは読まず、関数の中だけで使う
 
 import * as J from './gridjapan.js';
-import { buildPrice, closedWhy, CONVS, ERAS, FCS, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, nodeOf, nodeOpen, PLANTS, roundYen, SUB_OPTS, townActive, yearOf } from './griddata.js';
+import { buildPrice, closedWhy, CONVS, ERAS, FCS, fmtYen, GATE_NAMES, HVDC, isJapan, LINES, MAX_ERA, nodeOf, nodeOpen, PLANTS, roundYen, SUB_OPTS, townActive, yearOf } from './griddata.js';
 import { addReport, newMissions, note } from './gridevents.js';
 import { canSpend, eraStatus, gateCheck, perfNow, RD_KEYS, RD_MAX, RD_STEP, spend, stdProfit } from './gridbuild.js';
 import { CTRL_MAX, CTRL_STAGES, ctrlStageCost, startCtrlStage } from './gridctrl.js';
@@ -499,7 +499,7 @@ export function startTech(G, lc, id) {
   spend(G, q.cost, `技術の研究：${t.name}`);
   const cur = rdDoingList(G);
   G.rd = { lv: { ...(G.rd?.lv || {}) }, done: G.rd?.done || 0, last: { ...(G.rd?.last || {}) }, lastTech: { ...(G.rd?.lastTech || {}) }, doing: [...cur, { kind: 'tech', id: t.id, until: G.t + 24 * t.days, cost: q.cost }] };
-  note(G, `「${t.name}」の研究を始めた（${t.days}日。${q.cost.toLocaleString('ja-JP')} 円）`);
+  note(G, `「${t.name}」の研究を始めた（${t.days}日。${fmtYen(q.cost)}）`);
   return q;
 }
 

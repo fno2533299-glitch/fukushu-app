@@ -1001,7 +1001,7 @@ export function renderBuildCardInto(sb) {
       const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
       const pv = Gm.govPreview(g, lc, { site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
       const kCmp = `網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b>`;
-      const dCmp = `いちばん大きい 1 台が外れたときの周波数の落ち込み：${pv.dropBefore.toFixed(2)} Hz → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${pv.dropAfter.toFixed(2)} Hz</b>（負荷遮断の 1 段目は 0.8 Hz）`;
+      const dCmp = `いちばん大きい 1 台が外れたときの周波数の落ち込み：${Gm.govDropTxt(pv.dropBefore, pv.f0)} → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${Gm.govDropTxt(pv.dropAfter, pv.f0)}</b>（負荷遮断の 1 段目は 0.8 Hz）`;
       if (U.B.type === 'nuclear') {
         optsHtml = `<details class="gopts ggov"${U.B._optOpen ? ' open' : ''}><summary>詳しく（調速機：負荷制限に固定）</summary><div class="in">
           <p class="small">${A.esc(Gm.GOV_NUC_WHY)}（ガバナに加わらない・故障率 ×0.9）。</p>
