@@ -975,6 +975,7 @@ function mapTab() {
   const found = R.foundRoads(S.data, S.logs);
   const roadM = R.roadCount(S.data, found);
   let sel = null;
+  const figs = figSeen();
   return {
     html: `<section class="card map">
       <p class="spread small maphead"><span>定着 ${all.mastered} ・ 学習中 ${all.learning} ／ ${all.total}問</span>${map && roadM ? `<span>見つけた道 ${found.size} ／ ${roadM}${info('road')}</span>` : ''}</p>
@@ -982,6 +983,7 @@ function mapTab() {
       ${map ? `<p class="legend"><span>点線の町＝まだ問題がない科目</span><span>薄い島＝まだ科目がない分野</span>${[...found.values()].some(roadIsNew) ? '<span><i class="rnew"></i>7 日以内に見つけた道</span>' : ''}${readyUnits.size ? '<span><b class="spark">✦</b> 今日解くと定着しそうな問題がある</span>' : ''}</p>` : ''}
     </section>
     ${map && roadM ? `<section class="card roadcard" data-roadcard>${roadCardHtml(found, null)}</section>` : ''}
+    ${figs.seen.length ? `<button class="btn sumbtn wide" data-figlist>動く図の一覧<small>答えた問題の図 ${figs.seen.length} 個</small></button>` : ''}
     <section class="card">
       <h2>科目ごと</h2>
       ${listed
@@ -990,6 +992,7 @@ function mapTab() {
     </section>`,
     bind: () => {
       on('[data-subj]', 'click', (e) => subjectMapScreen(e.currentTarget.dataset.subj));
+      on('[data-figlist]', 'click', figListScreen);
       const box = app.querySelector('[data-kmap]');
       const card = app.querySelector('[data-roadcard]');
       if (!box) return;
@@ -1013,6 +1016,48 @@ function mapTab() {
       });
     },
   };
+}
+
+// 1.67.0 動く図の一覧：答えたことのある問題の図だけ（まだの問題は、図で答えが分かるので出さない）。科目ごと・問題データの順
+function figSeen() {
+  const done = new Set(S.logs.map((l) => l.questionId));
+  const all = L.activeQuestions(S.data).filter((q) => FIG_QUESTIONS[q.questionId]);
+  return { all, seen: all.filter((q) => done.has(q.questionId)) };
+}
+function figListScreen() {
+  const { all, seen } = figSeen();
+  const bySubj = S.data.subjects.map((s) => ({ s, qs: seen.filter((q) => q.subjectId === s.subjectId) })).filter((x) => x.qs.length);
+  show(
+    `<header class="top"><button class="back" data-back>‹ マップ</button><h1>動く図</h1></header>
+    <section class="card"><p class="spread small"><span>見られる図 ${seen.length} ／ ${all.length}</span></p>
+      <p class="small">答えたことのある問題の「動かして確かめる」です。まだ解いていない問題の図は、答えが先に見えてしまうので出しません。</p></section>
+    ${bySubj.map(({ s, qs }) => `<section class="card"><h2>${esc(s.name)}</h2>${qs.map((q) => `<button class="subjrow" data-figq="${esc(q.questionId)}"><span class="spread"><b>${esc(q.title)}</b><span class="small">${esc(shortName(unitName(q.unitId)))}</span></span></button>`).join('')}</section>`).join('')}`,
+    () => {
+      on('[data-back]', 'click', () => recordScreen('map'));
+      on('[data-figq]', 'click', (e) => figViewScreen(e.currentTarget.dataset.figq));
+    },
+  );
+}
+function figViewScreen(questionId) {
+  const q = S.data.questions.find((x) => x.questionId === questionId);
+  if (!q) return figListScreen();
+  show(
+    `<header class="top"><button class="back" data-back>‹ 一覧</button><h1>動く図</h1></header>
+    <p><b>${esc(q.title)}</b></p>
+    <p class="note">${esc(subjectOf(q.subjectId)?.name || '')} ・ ${esc(shortName(unitName(q.unitId)))}</p>
+    ${figPlaceHtml(q)}
+    <details class="card figqa"><summary>問題と解説を見る</summary>
+      ${figureHtml(q)}
+      <div class="stem">${rich(q.stem, { order: q.choices })}</div>
+      <div class="choices done">${q.choices.map((c, i) => `<div class="choice ${c.choiceId === q.correctChoiceId ? 'correct' : ''}"><span class="mark">${'ABCD'[i]}</span><span>${rich(c.text)}</span></div>`).join('')}</div>
+      <h2>解説</h2><p>${rich(q.explanation, { order: q.choices })}</p>
+    </details>`,
+    () => {
+      on('[data-back]', 'click', figListScreen);
+      bindFigureZoom();
+      mountFig();
+    },
+  );
 }
 
 // 単元のタイル。sub は上に小さく出す科目名、chips は解放したレベルの印

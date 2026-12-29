@@ -304,7 +304,7 @@ export function incidentScreen(id) {
   const { S } = A;
   const g = G();
   const inc = g.incidents.find((x) => x.id === id);
-  const q = inc && S.data?.questions.find((x) => x.questionId === inc.qid);
+  const q = inc && (S.data?.questions.find((x) => x.questionId === inc.qid) || (DEV.demo || DEV.tut ? Dv.demoQuestion(inc.qid) : null)); // 1.67.0 問題データがなくても、デモに入れた問題は出す
   if (inc && !q && DEV.demo) return demoNoQuestion(inc);
   if (!q) return screen('list');
   const order = L.shuffle(q.choices);
@@ -378,7 +378,7 @@ async function answerIncident(inc, q, order, choiceId) {
     ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${A.rich(q.trivia, { order })}</p></section>` : ''}
     <section class="info"><p><b>${A.esc(q.title)}</b></p><p class="src">${A.esc(q.questionId)} 第${q.revision}版 ・ 系統の事故（おまかせ・さっと出題には出ません）</p></section>
     ${unitButtons(Gm.INCIDENTS[inc.key].units)}
-    <div class="actions sticky"><button class="btn" data-report>疑問がある</button><button class="btn primary big" data-next>${g.incidents.length ? '次の事故へ' : '系統に戻る'}</button></div>`,
+    <div class="actions sticky">${S.data ? '<button class="btn" data-report>疑問がある</button>' : ''}<button class="btn primary big" data-next>${g.incidents.length ? '次の事故へ' : '系統に戻る'}</button></div>`,
     () => {
       bindDevBand();
       A.on('[data-report]', 'click', () => A.reportDialog(q));

@@ -83,7 +83,7 @@ const learningBase = () => (DEV.demo ? Dv.demoBase() : learningReal());
 // いま出している系統の学習の状況（開発者モードでは差し替える）
 export function learningNow() {
   if (!DEV.on) return learningReal();
-  return DEV.tut ? Mn.tutorialLearning(learningReal()) : Dv.devLearning(learningBase(), DEV.state.opts);
+  return DEV.tut ? Mn.tutorialLearning(A.S.data ? learningReal() : Dv.demoBase()) : Dv.devLearning(learningBase(), DEV.state.opts);
 }
 
 // 現実の時刻まで本番の系統を進めて保存する（開発者モードの間も、本番の系統は現実の時刻で回る）。戻り値：進めた刻みの数
@@ -871,7 +871,7 @@ export function demoNoQuestion(inc) {
   sheet(
     `<h2>${A.esc(Gm.INCIDENTS[inc.key].title)}</h2>
     <p class="small">${A.esc(inc.what || '')}</p>
-    <p>デモでは問題が出ません。本番では、ここで4択の対処を選びます（正しいと被害が小さく、誤ると大きくなります）。</p>
+    <p>この事故の問題は、デモには入っていません。本番では、ここで4択の対処を選びます（正しいと被害が小さく、誤ると大きくなります）。</p>
     ${extraBtns}
     <button class="btn primary gwide" data-settle>標準の被害で片づける</button>
     <p class="small">閉じると、ゲームの1日たったときに標準の被害で片づきます。</p>`,
@@ -963,7 +963,7 @@ function devSheet() {
     <h3>事故・出来事をすぐ起こす</h3>
     <div class="grow gpick"><select data-inckey>${incs}</select><button class="btn small" data-incgo>起こす</button></div>
     <div class="grow gpick"><select data-evkey>${evs}</select><button class="btn small" data-evgo>起こす</button></div>
-    <p class="small">${DEV.demo ? 'デモでは事故の問題は出ません（標準の被害で片づきます）。' : '事故の問題も解けます（回答記録には残りません。正誤だけをゲームに反映します）。'}対象の設備がなければ、対象なしで起きます。</p>
+    <p class="small">${DEV.demo ? 'デモで問題が出るのは、電灯が暗い・並列投入・発電機の停止・送電線の過負荷・雷の5つです（ほかの事故は標準の被害で片づきます）。' : '事故の問題も解けます（回答記録には残りません。正誤だけをゲームに反映します）。'}対象の設備がなければ、対象なしで起きます。</p>
     <h3>始める町を選んでリセット</h3>
     <div class="gseg gwrap">${J.START_TOWNS.map((s) => `<button class="btn small" data-devreset="japan:${s.id}">${A.esc(s.label)}</button>`).join('')}</div>
     <div class="gseg gwrap">${Gm.OLD_TERRAINS.map((k) => `<button class="btn small" data-devreset="${k}:">${Gm.TERRAINS[k].name}（古い島）</button>`).join('')}</div>

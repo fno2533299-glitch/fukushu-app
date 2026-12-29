@@ -14,6 +14,7 @@ import { afterMove, at, bboxOf, drawMap, fitView, VIEW } from './gridmap.js';
 import { enterBuild, goUnit, openSel, sheet, unitButtons } from './gridsel.js';
 import { AC_FIX_HINT, confOf, openConvBuild, whyActionBtnsHtml, whyActionsOf } from './griddetail.js';
 import { drainMissions, kwh } from './gridpanels.js';
+import { unitsToggle } from './gridsupply.js';
 import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
 import { openResultView } from './gridresult.js';
 import { hTop, vreBands } from './gridvreui.js';
@@ -394,10 +395,18 @@ export function nowSheet() {
     })
     .sort((a, b) => b.worst - a.worst);
   const row = (focus, head, sub, text) => `<button class="gwhyrow" data-focus="${focus}"><span class="spread"><b>${head}</b><small>${sub}</small></span><small>${text}</small></button>`;
+  // 1.67.0 原因ごとに、最初の行の下へ「この話の問題」（同じ原因の行には繰り返さない）
+  const tabs = learningNow().tables || Gm.gridTables(null);
+  const askedWhy = new Set();
+  const unitsOf = (w) => {
+    if (askedWhy.has(w.k)) return '';
+    askedWhy.add(w.k);
+    return unitsToggle(`now-q-${w.k}`, Mn.whyUnits(w, tabs));
+  };
   const badRow = (r) => {
     const acts = whyActionsOf(g, r.n, r.w, { includeMap: false });
     const btn = row(`node:${r.n}`, name(r.n), `届いていない ${kw(r.miss)}（${pct(1 - r.st.r)}）`, A.esc(Gm.whyText(g, r.w)));
-    return acts.length ? `<div class="gwhyitem">${btn}<div class="gfcact">${whyActionBtnsHtml(acts)}</div></div>` : btn;
+    return acts.length ? `<div class="gwhyitem">${btn}<div class="gfcact">${whyActionBtnsHtml(acts)}</div></div>${unitsOf(r.w)}` : btn + unitsOf(r.w);
   };
   const name = (id) => A.esc(Gm.nodeOf(g, id)?.name || '');
   const MAX = 30;
@@ -405,11 +414,11 @@ export function nowSheet() {
     `<h2>いま起きていること</h2>
     <p class="small">${timeLabel(g)} の1時間。行を押すと、その場所へ地図が寄ります。</p>
     ${bad.length ? `<h3>届いていない町（${bad.length}）</h3>${bad.slice(0, MAX).map(badRow).join('')}${bad.length > MAX ? `<p class="small">ほか ${bad.length - MAX}か所</p>` : ''}` : '<p>いまは、需要のある町すべてに届いています。</p>'}
-    ${dim.length ? `<h3>電圧の低下（${dim.length}）</h3>${dim.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), '届いている', A.esc(Gm.whyText(g, r.w)))).join('')}` : ''}
-    ${vOff.length ? `<h3>電圧が外れている町（${vOff.length}）</h3><p class="small gvfix">${A.esc(AC_FIX_HINT)}</p>${vOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), x.v != null && !x.col ? `いま ${x.v.toFixed(2)} pu${dnStr(x.n)}` : `保てない${dnStr(x.n)}`, x.col || x.v == null ? '赤（電圧が保てない）' : x.red ? (x.v > 1.1 ? '赤（1.10 超）' : x.v < 0.9 ? '赤（0.90 未満）' : '赤（電圧が保てない）') : '黄（0.95〜1.05 の外）')).join('')}${vOff.length > MAX ? `<p class="small">ほか ${vOff.length - MAX}か所</p>` : ''}` : ''}
+    ${dim.length ? `<h3>電圧の低下（${dim.length}）</h3>${dim.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), '届いている', A.esc(Gm.whyText(g, r.w)))).join('')}${unitsOf({ k: 'dim' })}` : ''}
+    ${vOff.length ? `<h3>電圧が外れている町（${vOff.length}）</h3><p class="small gvfix">${A.esc(AC_FIX_HINT)}</p>${vOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), x.v != null && !x.col ? `いま ${x.v.toFixed(2)} pu${dnStr(x.n)}` : `保てない${dnStr(x.n)}`, x.col || x.v == null ? '赤（電圧が保てない）' : x.red ? (x.v > 1.1 ? '赤（1.10 超）' : x.v < 0.9 ? '赤（0.90 未満）' : '赤（電圧が保てない）') : '黄（0.95〜1.05 の外）')).join('')}${vOff.length > MAX ? `<p class="small">ほか ${vOff.length - MAX}か所</p>` : ''}${unitsOf({ k: 'volt' })}` : ''}
     ${vDayNightOff.length ? `<h3>昼か夜に外れる町（${vDayNightOff.length}）</h3>${vDayNightOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), `${x.cur != null ? `いま ${x.cur.toFixed(2)} pu` : 'いま 範囲内'}${dnStr(x.n)}`, `${[x.dOff ? '昼に外れる' : '', x.nOff ? '夜に外れる' : ''].filter(Boolean).join('・')}（0.95〜1.05 pu の外）`)).join('')}${vDayNightOff.length > MAX ? `<p class="small">ほか ${vDayNightOff.length - MAX}か所</p>` : ''}` : ''}
-    ${trips.length ? `<h3>周波数違いで切れている線（${trips.length}）</h3>${trips.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), '切れている', `${x.hzPair ? `${A.esc(x.hzPair[0])} ${x.hzPair[1]} Hz と ${A.esc(x.hzPair[2])} ${x.hzPair[3]} Hz。` : ''}つないだ瞬間に脱調して、保護装置で切れた`)).join('')}` : ''}
-    ${over.length ? `<h3>使用率が 100% を超えている線（${over.length}）</h3>${over.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), `使用率 ${pct(l.lines[x.id].util)}`, '120% を2時間超えると保護装置で切れる。回線を増やすか、別の道を作る')).join('')}` : ''}
+    ${trips.length ? `<h3>周波数違いで切れている線（${trips.length}）</h3>${trips.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), '切れている', `${x.hzPair ? `${A.esc(x.hzPair[0])} ${x.hzPair[1]} Hz と ${A.esc(x.hzPair[2])} ${x.hzPair[3]} Hz。` : ''}つないだ瞬間に脱調して、保護装置で切れた`)).join('')}${unitsOf({ k: 'lineHz' })}` : ''}
+    ${over.length ? `<h3>使用率が 100% を超えている線（${over.length}）</h3>${over.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), `使用率 ${pct(l.lines[x.id].util)}`, '120% を2時間超えると保護装置で切れる。回線を増やすか、別の道を作る')).join('')}${unitsOf({ k: 'lineOver' })}` : ''}
     ${(l.nets || []).filter((n) => n.afc?.kw > 0.5).map((n) => `<h3>AFC（給電指令所）</h3><p class="small">AFC で周波数を ${(n.hz || 50).toFixed(1)} Hz に${Math.abs(n.afc.x || 0) < 0.005 ? '戻している' : 'できるだけ戻している（余裕が足りず、一部だけ）'}（${A.esc(Gm.nodeOf(g, n.main)?.name || '')}の網・${kw(n.afc.kw)}）。${A.esc(Gm.AFC_WHY)}</p>`).join('')}
     ${netsHtml(g, { inNow: true })}`,
     ({ onAll, close }) => {
@@ -423,6 +432,7 @@ export function nowSheet() {
         close();
         enterBuild('sub', 'tr', tid, true);
       });
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-fixconv]', 'click', (e) => {
         const tid = e.currentTarget.dataset.fixconv;
         close();

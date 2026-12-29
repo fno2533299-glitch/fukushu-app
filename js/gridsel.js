@@ -659,7 +659,7 @@ export function goRd(techId = null) {
   setPanel('manage');
 }
 export function unitButtons(units) {
-  if (DEV.demo) return ''; // デモには問題データがないので「この単元を解く」は出さない
+  if (DEV.demo || !A.S.data) return ''; // デモには問題データがないので「この単元を解く」は出さない
   const has = new Set(L.activeQuestions(A.S.data).map((x) => x.unitId));
   const list = [...new Set(units)].filter((u) => has.has(u));
   if (!list.length) return units.length ? '<p class="small">（関係する単元の問題が、まだ問題データにありません）</p>' : '';

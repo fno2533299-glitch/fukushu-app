@@ -2,6 +2,7 @@
 // 本番とは別の系統（kv「gridDev」）で動かし、本番の kv「grid」・回答記録・コイン（gachaLog）・称号などには一切書かない
 import * as Gm from './grid.js';
 import { GRID_SUBJECT } from './logic.js';
+import { DEMO_QUESTIONS } from './demoq.js';
 
 export const DEV_KEY = 'gridDev';
 // 1.5.3 デモ：問題データなしで動く系統を試す（Gemini のリモートブラウザでのレビュー用）。開発者モードと同じ仕組みで、kv「gridDemo」に保存する
@@ -9,7 +10,13 @@ export const DEMO_KEY = 'gridDemo';
 // URL に ?demo（?demo=1、?x=1&demo など）が付いていれば、デモから始める
 export const wantsDemo = (search) => new URLSearchParams(search || '').has('demo');
 // デモの学習の状況の元：何も学習していない状態に、事故の問題の一覧だけ入れる（問題データがなくても事故が起きるように）
-export const DEMO_QIDS = [...new Set(Object.values(Gm.INCIDENTS).flatMap((D) => D.q.map((q) => `${GRID_SUBJECT}-${q}`)))];
+export const DEMO_QIDS = [...new Set(Object.values(Gm.INCIDENTS).flatMap((D) => {
+  const ids = D.q.map((q) => `${GRID_SUBJECT}-${q}`);
+  const has = ids.filter((id) => DEMO_QUESTIONS.some((q) => q.questionId === id));
+  return has.length ? has : ids;
+}))];
+// 1.67.0 デモに入れた問題。問題を入れた事故は、その問題だけを出す（ほかの事故は標準の被害で片づける）
+export const demoQuestion = (id) => DEMO_QUESTIONS.find((q) => q.questionId === id) || null;
 export const demoBase = () => Gm.blankLearning({ incidentQs: new Set(DEMO_QIDS) });
 // デモの事故の問題がないとき：その事故だけを標準の被害で片づける（期限が来たときと同じ扱い）
 export function settleIncident(G, id) {

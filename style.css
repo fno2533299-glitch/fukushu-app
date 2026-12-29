@@ -1373,6 +1373,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 
 /* ---- 1.9.0 単元のまとめ（設計図 1.13） ---- */
 .btn.sumbtn { color: var(--primary); }
+.figqa summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
 .btn.wide { display: flex; width: 100%; margin: 8px 0; }
 .btn.sumbtn.wide small { margin-left: 4px; }
 .peekbox { margin-top: 12px; text-align: center; }

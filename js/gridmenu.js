@@ -698,6 +698,31 @@ export function outlookNight(h0, step, n, W) {
   }
   return runs;
 }
+// 1.67.0 届いていない原因 → 関係する単元（いま起きていること）。待てば直るもの（工事中・起動中・修理中）と休止には出さない
+export function whyUnits(w, tables) {
+  const gate = (...ks) => ks.flatMap((k) => tables?.gate?.[k] || Gm.GATES[k] || []);
+  const inc = (k) => Gm.INCIDENTS[k].units;
+  const of = (k) => {
+    switch (k) {
+      case 'shed': case 'black': case 'blackP': return inc('genShort');
+      case 'short': return inc('reserve');
+      case 'dcShort': case 'noDcGen': return gate('dc');
+      case 'dim': return inc('dcDrop');
+      case 'noLine': return gate('line', 'dist');
+      case 'noAcGen': return gate('gen');
+      case 'noSub': return gate('tr');
+      case 'noConv': case 'convCap': return gate('conv');
+      case 'lineDown': return gate('prot');
+      case 'lineHz': return inc('outOfStep');
+      case 'lineOver': return inc('lineOver');
+      case 'tramDown': return inc('catenary');
+      case 'vCut': return inc('voltCollapse');
+      case 'volt': return gate('var', 'tap');
+      default: return [];
+    }
+  };
+  return [...new Set([...of(w?.k), ...(w?.also ? of(w.also.k) : [])])];
+}
 // 1.6.4 線の使用率の色：90% 超で注意（オレンジ）・100% 超で過負荷・120% 超で危険
 export const utilTier = (u) => (u > 1.2 ? 3 : u > 1 ? 2 : u > 0.9 ? 1 : 0);
 
