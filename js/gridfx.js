@@ -19,6 +19,7 @@ import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
 import { openResultView } from './gridresult.js';
 import { hTop, vreBands } from './gridvreui.js';
 import { hydroGeoName } from './gridgeoui.js'; // 1.72.0
+import { chime, cue, cues, eventCues, incidentCues, stopHum } from './gridsnd.js';
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：暗くする → 絵が下から中央へ → 赤い太字「◯◯発生」→ ボタン ----
 // 開いている間に起きたものだけ（閉じていた間の分は前回からの結果と状態の札）。続けて起きたら順に、3つ目からはまとめる。
@@ -30,6 +31,7 @@ export function markSeen() {
 }
 export function leaveGrid() {
   U.inGrid = false;
+  stopHum(0.2);
   U.townView = null;
   U.resultView = null;
   AL.queue = [];
@@ -86,6 +88,13 @@ function alertPic(id) {
   if (src) seen(GRID_IMAGES[id] ? id : Mn.PIC_FALLBACK[id]);
   return src ? `<img src="${src}" alt="">` : `<svg viewBox="0 0 48 36" aria-hidden="true">${PH.storm}</svg>`;
 }
+// 1.71.0 起きたことの音（雷・放電・遮断器・うなりの低下・風）。このあと赤い太字で警告の音が鳴る
+function alertSound(a) {
+  if (a.kind === 'ev') return cues(eventCues(a.key));
+  const g = G();
+  const inc = a.kind === 'inc' && g.incidents.find((i) => i.id === a.id);
+  if (inc) cues(incidentCues(inc, Gm.targetOf(g, inc)).filter((k) => k !== 'sag' || Gm.freqNow(g)), { f0: Gm.freqNow(g) || 50 });
+}
 // 1枚の演出。戻り値（Promise）：押したボタン（go・list・close）
 function showAlert(a) {
   return new Promise((resolve) => {
@@ -101,11 +110,12 @@ function showAlert(a) {
     const kicker = a.kind === 'inc' && Mn.isReport(a.key) ? '<small class="galkick">事故発生</small>' : '';
     ov.innerHTML = `<div class="galbox"><div class="galpic${a.pic ? '' : ' ph'}">${alertPic(a.pic)}<p class="galhead">${kicker}${A.esc(a.head)}</p></div><p class="galtext">${A.esc(a.text)}</p>${note}<div class="galbtns">${btns}</div><p class="galskip" aria-hidden="true">画面を押すと演出をとばします</p></div>`;
     document.body.append(ov);
+    alertSound(a);
     const timers = [];
     const head = () => {
       if (ov.classList.contains('p2')) return;
       ov.classList.add('p2');
-      if (A.fx()) A.playNotes([[740, 0], [554.4, 0.13], [740, 0.26]]); // 短い警告の音（演出ありだけ）
+      chime([[740, 0], [554.4, 0.13], [740, 0.26]]); // 短い警告の音
     };
     const all = () => {
       timers.forEach(clearTimeout);
@@ -533,9 +543,9 @@ function flyYen(g, townId, to) {
   );
   a.onfinish = () => {
     el.remove();
-    if (A.fx() && Date.now() - yenSound > 10000) {
+    if (Date.now() - yenSound > 10000) {
       yenSound = Date.now();
-      A.playNotes([[1568, 0]]);
+      chime([[1568, 0]]);
     }
   };
 }
@@ -588,7 +598,7 @@ function nextBand() {
   el.classList.toggle('fx', !!A.fx());
   void el.offsetWidth; // 出すたびに動きをやり直す
   el.classList.add('show');
-  if (A.fx()) A.playNotes([[784, 0], [1046.5, 0.07]]);
+  chime([[784, 0], [1046.5, 0.07]]);
   const baseMs = Math.min(3200, 2000 + text.length * 25);
   const ms = action ? Math.max(6000, baseMs) : baseMs;
   bandTimer = setTimeout(() => {
@@ -649,6 +659,8 @@ export function announceDone(g, before) {
     else if (f.kind === 'ctrlStage') g.ctrl && mark(g.ctrl.site, 'done');
     else mark(f.x.node, 'done');
   }
+  if (done.some((f) => f.kind === 'plant' && Gm.PLANTS[f.x.type]?.ac && f.x.hz)) cue('spinUp', { f0: done.find((f) => f.kind === 'plant' && f.x.hz).x.hz }, { delay: 0.3 });
+  else if (done.some((f) => ['line', 'circ', 'hvdc', 'link', 'fc', 'sub'].includes(f.kind))) cue('close', {}, { delay: 0.3 });
   if (done.length && onGrid() && !U.townView) drawMap();
   return done.length;
 }
@@ -671,7 +683,7 @@ export function drainFreshLit(g) {
     band(`${n.name}に初めて電気が届いた${yr}`);
   }
   if (changed) {
-    if (A.fx()) A.playNotes([[523.3, 0], [659.3, 0.09], [784, 0.18], [1046.5, 0.28]]);
+    cue('lights', { delays: items.length > 1 ? undefined : [0, 0.14, 0.28, 0.42] });
     if (onGrid() && !U.townView) drawMap();
     if (!DEV.on) recordNow();
     save();
@@ -710,6 +722,7 @@ export function triggerWave(g, kind) {
   const stepMs = still() ? 0 : 120;
   for (const o of order) WAVE.marks.set(o.id, { kind, delay: Math.min(1200, o.hop * stepMs) });
   WAVE.until = Date.now() + 2600;
+  waveSound(g, kind, [...new Set(order.map((o) => Math.min(1.2, (o.hop * stepMs) / 1000)))]);
   if (U.townView) {
     const svg = document.querySelector('[data-townsvg]');
     if (svg) {
@@ -721,6 +734,12 @@ export function triggerWave(g, kind) {
   } else if (onGrid()) {
     drawMap();
   }
+}
+// 消えるとき：遮断器が切れる音。全域停電なら、うなりが落ちて止まる。つくとき：灯りが広がる順に
+function waveSound(g, kind, delays) {
+  if (kind === 'lit') return cue('lights', { delays: delays.length > 1 ? delays : undefined });
+  cue('breaker');
+  if (isBlackNow(g)) cue('spinDown', { f0: Gm.freqNow(g) || 50 }, { delay: 0.25 });
 }
 export function checkWave(g) {
   if (WAVE.g !== g) return syncWaveBaseline(g);
@@ -818,7 +837,7 @@ export function showYearSummary(g) {
     <button class="btn primary gwide" data-yclose>閉じる</button>
   </div>`;
   document.body.append(ov);
-  if (A.fx()) A.playNotes([[523.3, 0], [659.3, 0.1], [784, 0.2], [1046.5, 0.34]]);
+  chime([[523.3, 0], [659.3, 0.1], [784, 0.2], [1046.5, 0.34]]);
   let done = false;
   const finish = () => {
     if (done) return;

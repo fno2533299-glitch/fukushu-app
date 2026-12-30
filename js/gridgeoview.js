@@ -1,6 +1,7 @@
 // 1.72.0 発電所を見る（地熱）：景色・T-s 線図・気水分離器の温度と出力・蒸気の減りと補充井
 // 入口は gridplant.js の openPlantView（動的 import）。計算は gridgeo.js・gridmod.js（見せるだけ）。値の出典は 試作/地熱発電_内容決め.md
 import * as Gm from './grid.js';
+import { SAT_LIQ, SAT_VAP } from './gridplantts.js';
 import { info } from './help.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -42,7 +43,7 @@ export function geoSceneSvg(vs, sel = null) {
   s += `<path d="M0 238Q200 222 420 236T900 230V244Q640 250 420 248T0 250z" fill="${n ? '#4a423b' : '#7f705c'}"/>`;
   s += pt('res', `<path d="M0 252Q220 246 420 252T900 246V300H0z" fill="${vs.dry ? '#d98a8f' : '#cf5a4a'}" opacity=".85"/>${[40, 120, 230, 330, 430, 540, 650, 860].map((x, i) => `<circle cx="${x}" cy="${268 + (i % 3) * 9}" r="${2 + (i % 2)}" fill="#fff" opacity=".45"/>`).join('')}`, 2, 250, 896, 48) + L(330, 288, `地下の貯留層（${vs.dry ? '蒸気' : '蒸気と熱水'}）`);
   // 生産井
-  s += pt('well', `${[44, 72].map((x) => `${P(`M${x} 270V${GY - 14}`, COL.mix, 5)}${R(x - 6, GY - 18, 12, 18, '#6f7d88', EDGE)}<path d="M${x - 9} ${GY - 10}H${x + 9}" stroke="#c0392b" stroke-width="3"/>`).join('')}`, 32, 150, 52, 116) + L(58, 146, '生産井');
+  s += pt('well', `${[44, 72].map((x) => `${P(`M${x} 270V${GY - 14}`, COL.mix, 5)}${R(x - 6, GY - 18, 12, 18, '#6f7d88', EDGE)}<path d="M${x - 9} ${GY - 10}H${x + 9}" stroke="#c0392b" stroke-width="3"/>`).join('')}`, 32, 150, 52, 116) + L(58, 118, '生産井');
   if (vs.dry) s += P(`M44 ${GY - 20}V126H72V${GY - 20}M72 126H380V120`, COL.st);
   else {
     s += P(`M44 ${GY - 20}V128H72V${GY - 20}M72 128H128`, COL.mix);
@@ -59,7 +60,7 @@ export function geoSceneSvg(vs, sel = null) {
   s += R(352, 82, 210, 96, '#d9d6cd', 'stroke="#8f8b80"') + R(348, 74, 218, 10, '#7d97a8') + R(360, 90, 194, 86, '#eef1f3') + L(500, 68, 'タービン建屋');
   s += P(vs.dry ? 'M352 120H384' : 'M392 74V118', COL.st);
   s += R(384, 121, 150, 5, '#5b6670');
-  s += pt('st', `<path d="M382 114L442 98V150L382 134z" fill="url(#gestl)" ${EDGE}/>${[396, 410, 424].map((x) => `<path d="M${x} ${111 - (x - 382) / 5}V${137 + (x - 382) / 5}" stroke="${COL.st}" stroke-width="3"/>`).join('')}`, 378, 94, 68, 60) + L(412, 168, '蒸気タービン', 10);
+  s += pt('st', `<path d="M382 114L442 98V150L382 134z" fill="url(#gestl)" ${EDGE}/>${[396, 410, 424].map((x) => `<path d="M${x} ${111 - (x - 382) / 5}V${137 + (x - 382) / 5}" stroke="${COL.st}" stroke-width="3"/>`).join('')}`, 378, 94, 68, 60) + L(396, 166, '蒸気タービン', 10);
   s += pt('gen', `${R(470, 104, 56, 40, '#4d7f6a', 'rx="6" stroke="#2f5445" stroke-width="2"')}${R(476, 110, 44, 5, '#7fb39c')}${R(476, 120, 44, 5, '#7fb39c')}`, 466, 100, 64, 48) + L(498, 160, '発電機', 10);
   s += P('M438 148V190H576V166', '#b98ad0', 5) + pt('cond', `<rect x="572" y="112" width="44" height="64" rx="8" fill="#c9d6df" ${EDGE}/>${[128, 142, 156].map((y) => `<path d="M580 ${y}h28" stroke="${COL.wt}" stroke-width="3" stroke-dasharray="3 3"/>`).join('')}`, 568, 108, 52, 72) + L(594, 104, '復水器');
   // 冷却塔（湯気）
@@ -89,13 +90,13 @@ export function geoPartInfo(vs, k) {
 
 // ============================ 上の帯 ============================
 export function geoTsHtml(vs) {
-  const { F } = vs, X = (s) => 34 + (s / 9) * 300, Y = (t) => 186 - (t / 270) * 176, A = Gm.GEO_SAT, sat = Gm.geoSat;
+  const { F } = vs, X = (s) => 34 + (s / 9) * 300, Y = (t) => 186 - (t / 385) * 176, sat = Gm.geoSat;
   const pl = (a) => a.map(([s, t], i) => `${i ? 'L' : 'M'}${X(s).toFixed(1)} ${Y(t).toFixed(1)}`).join('');
   const mix = (T, h) => { const q = sat(T), x = Math.max(0, Math.min(1, (h - q.hf) / (q.hg - q.hf))); return q.sf + x * (q.sg - q.sf); };
   const isoH = (T0, T1, h) => Array.from({ length: 11 }, (_, i) => { const T = T0 + ((T1 - T0) * i) / 10; return [mix(T, h), T]; });
-  let s = [0, 100, 200].map((t) => `<path d="M34 ${Y(t)}H334" class="gp-grid"/><text x="31" y="${Y(t) + 3}" text-anchor="end" class="gp-ax">${t}</text>`).join('');
+  let s = [0, 100, 200, 300].map((t) => `<path d="M34 ${Y(t)}H334" class="gp-grid"/><text x="31" y="${Y(t) + 3}" text-anchor="end" class="gp-ax">${t}</text>`).join('');
   s += '<text x="2" y="8" class="gp-ax">温度 T ℃</text><text x="334" y="200" text-anchor="end" class="gp-ax">エントロピー s →</text>';
-  s += `<path d="${pl([...A.map((r) => [r[4], r[0]]), ...[...A].reverse().map((r) => [r[5], r[0]])])}" fill="rgba(140,132,120,.17)" class="gp-dome"/>`;
+  s += `<path d="${pl([...[...SAT_LIQ].sort((a, b) => a[1] - b[1]), ...[...SAT_VAP].sort((a, b) => b[1] - a[1])])}" fill="rgba(140,132,120,.17)" class="gp-dome"/>`;
   const ln = (a, c, e = '') => `<path d="${pl(a)}" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round" ${e}/>`, dot = (a, c) => `<circle cx="${X(a[0]).toFixed(1)}" cy="${Y(a[1]).toFixed(1)}" r="3.4" fill="${c}"/>`;
   const lab = (a, t, an = 'start', dx = 5, dy = 0) => `<text x="${X(a[0]) + dx}" y="${Y(a[1]) + dy}" text-anchor="${an}" class="gp-ptl">${t}</text>`;
   const q1 = sat(F.T1), qc = sat(F.Tc), g1 = [q1.sg, F.T1], l1 = [q1.sf, F.T1], out = [qc.sf + F.xo * (qc.sg - qc.sf), F.Tc];

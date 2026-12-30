@@ -16,7 +16,7 @@ export function geoCurveSvg(site, gm, gT) {
   const line = (f, col) => { const m = Math.max(...R.map(f)); return `<path d="${R.map((r, i) => `${i ? 'L' : 'M'}${X(Ts[i]).toFixed(1)} ${Y(f(r) / m).toFixed(1)}`).join('')}" fill="none" stroke="${col}" stroke-width="2.4"/>`; };
   const now = Gm.geoFlow(site, gm, gT), ms = Math.max(...R.map(st)), mw = Math.max(...R.map((r) => r.w)), y1 = Y(st(now) / ms), y2 = Y(now.w / mw);
   return `<svg class="ggeoc" viewBox="0 0 330 140" role="img" aria-label="気水分離器の温度と、蒸気の量・1 kg あたりのエネルギー">
-    <path d="M30 112H312M30 16V112" class="ggeoax"/>${Ts.map((T) => `<text x="${X(T)}" y="125" text-anchor="middle" class="ggeot">${T}</text>`).join('')}
+    <text x="2" y="9" class="ggeot">それぞれの最大を 1 とした割合</text><path d="M30 112H312M30 16V112" class="ggeoax"/>${Ts.map((T) => `<text x="${X(T)}" y="125" text-anchor="middle" class="ggeot">${T}</text>`).join('')}
     <text x="312" y="137" text-anchor="end" class="ggeot">気水分離器の温度 ℃</text>
     <path d="M${X(gT)} 14V112" class="ggeonow"/>${line(st, 'var(--ghydro)')}${line((r) => r.w, 'var(--ggeo)')}
     <circle cx="${X(gT)}" cy="${y1}" r="4" fill="var(--ghydro)"/><circle cx="${X(gT)}" cy="${y2}" r="4" fill="var(--ggeo)"/></svg>

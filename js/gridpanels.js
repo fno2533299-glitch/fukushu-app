@@ -18,6 +18,7 @@ import * as Eu from './grideconui.js';
 import { cbOverHtml } from './gridcbui.js';
 import { stabOverHtml } from './gridstabui.js';
 import { openFreqOverlay } from './gridfreqfx.js';
+import { chime } from './gridsnd.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
 // ---- 前回からの結果（開いたとき） ----
@@ -461,7 +462,7 @@ function missionCard(id) {
   };
   el.querySelector('[data-sources]').onclick = sourcesSheet;
   el.querySelectorAll('[data-unitgo]').forEach((b) => (b.onclick = () => goUnit(b.dataset.unitgo)));
-  if (A.fx() && d) A.playNotes([[659.3, 0], [784, 0.1], [1046.5, 0.2]]);
+  if (d) chime([[659.3, 0], [784, 0.1], [1046.5, 0.2]]);
 }
 // 新しく達成したミッション：したことの帯「ミッション達成：◯◯」と答え合わせのカード（1つずつ。演出・ほかのカードがあれば待つ）
 export function drainMissions() {
