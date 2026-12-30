@@ -2910,3 +2910,21 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gvv .nd { fill: var(--text); }
 .gvv text { font-size: 10.5px; fill: var(--ng); }
 .gvv .big { font-size: 12px; font-weight: 700; fill: var(--text); }
+/* 1.71.0 解説の動く図：波形・スペクトル・複素平面 */
+.fl-st { fill: none; stroke: var(--primary); stroke-width: 2; }
+.fl-sd { fill: var(--primary); }
+.fl-st.fl-b { stroke: var(--fl-b); }
+.fl-sd.fl-b { fill: var(--fl-b); }
+.fl-st.fl-off { stroke: var(--muted); opacity: .45; }
+.fl-sd.fl-off { fill: var(--muted); opacity: .45; }
+.fl-px { fill: none; stroke: var(--primary); stroke-width: 2.4; stroke-linecap: round; }
+.fl-px.fl-b { stroke: var(--fl-b); }
+.fl-zr { fill: var(--card); stroke: var(--primary); stroke-width: 2; }
+.fl-dl { fill: none; stroke: var(--primary); stroke-width: 1.2; opacity: .55; }
+.fl-dl.fl-b { stroke: var(--fl-b); }
+.fl-tri { fill: var(--primary); fill-opacity: .16; stroke: var(--primary); stroke-width: 1.8; }
+.fl-tri.fl-b { fill: var(--fl-b); stroke: var(--fl-b); }
+.fl-ov { fill: var(--ng); fill-opacity: .5; }
+.fl-area2 { fill: var(--primary); opacity: .3; }
+.fl-fml sup { font-size: .7em; }
+.fl-head { min-height: 40px; }

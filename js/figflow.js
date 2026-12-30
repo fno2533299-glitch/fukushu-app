@@ -1,5 +1,5 @@
 // 1.65.0 解説の動く図の共通の部品：回路記号・電流の点の流れ・スライダーとボタン・時間の進み
-// 図ごとの中身（計算と絵）は figchop.js・figline.js・figmos.js。差動対（1.49.1）だけは figlive.js にある
+// 図ごとの中身（計算と絵）は figchop.js・figline.js・figmos.js・figsig.js・figctl.js など（グラフの部品は figplot.js）。差動対（1.49.1）だけは figlive.js にある
 export const ln = (d, c = '') => `<path class="fl-w${c}" d="${d}"/>`;
 export const tx = (x, y, s, a = 'start', c = 'fl-l', k = '') => `<text class="${c}" x="${x}" y="${y}" text-anchor="${a}"${k ? ` data-k="${k}"` : ''}>${s}</text>`;
 export const sb = (a, b) => `${a}<tspan dy="3" font-size="8.5">${b}</tspan><tspan dy="-3">\u200b</tspan>`;
@@ -30,26 +30,29 @@ export const note = (s) => `<br><span class="fl-note">${s}</span>`;
 export const range = (k, label, min, max, step) => ({ k, label, min, max, step });
 
 // spec：s（最初の状態）・paths(S)（電流の道 { 名前: [d, 色] }）・svg(S)（絵）・calc(S)（i：名前ごとの電流、ref：太さと速さの基準）
+//       h：回路の絵の高さ（なければ絵は出さず、plot を上に置くだけの図になる）
 //       key（変わったら式や文も書き直す）・tabs・buttons・sliders・texts・sws・fml・say・plot・live・period（1 周の秒数。S.t が 0〜1 で進む）・clock(S)（時間を進めるか）
 // 返り値は止める関数
 export function mountFlow(el, spec) {
   const reduce = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const S = { t: 0, ...spec.s };
+  const [STOP, MOVE] = spec.h ? ['流れを止める', '流れを動かす'] : ['動きを止める', '動かす'];
   let run = !reduce, raf = 0, last = 0, seen = true, P = {}, dots = [];
   const phase = {};
   const $ = (s) => el.querySelector(s);
   const put = (k, v) => el.querySelectorAll(`[data-k="${k}"]`).forEach((e) => { if (e.innerHTML !== v) e.innerHTML = v; });
   const val = (r) => spec.fmt?.(r.k, S[r.k], S) ?? String(S[r.k]);
 
-  el.innerHTML = `<section class="card fl-card"><div class="fl-head"><h2>動かして確かめる</h2><button type="button" data-pause>${run ? '流れを止める' : '流れを動かす'}</button></div>
-    <div data-part="tabs"></div><div data-part="fig"></div><p class="fl-cap" data-part="cap"></p><div data-part="ctl"></div><div class="fl-fml" data-part="fml"></div><p class="fl-say" data-part="say"></p><div data-part="plot"></div></section>`;
+  el.innerHTML = `<section class="card fl-card"><div class="fl-head"><h2>動かして確かめる</h2>${spec.h || spec.period ? `<button type="button" data-pause>${run ? STOP : MOVE}</button>` : ''}</div>
+    <div data-part="tabs"></div>${spec.h ? '<div data-part="fig"></div>' : '<div data-part="plot"></div>'}<p class="fl-cap" data-part="cap"></p><div data-part="ctl"></div><div class="fl-fml" data-part="fml"></div><p class="fl-say" data-part="say"></p>${spec.h ? '<div data-part="plot"></div>' : ''}</section>`;
 
   const btns = (list, k) => list.map(([v, t]) => `<button type="button" data-s="${k}" data-v="${v}" aria-pressed="${String(S[k]) === String(v)}">${t}</button>`).join('');
   function draw() {
     spec.fix?.(S);
     const tabs = spec.tabs?.(S), paths = spec.paths(S);
     $('[data-part=tabs]').innerHTML = tabs ? `<div class="fl-tabs" role="group" aria-label="見せ方" style="grid-template-columns:repeat(${tabs.list.length},1fr)">${btns(tabs.list, tabs.k)}</div>` : '';
-    $('[data-part=fig]').innerHTML = `<svg viewBox="0 0 344 ${spec.h}" role="img" aria-label="${spec.aria}">${Object.entries(paths).map(([k, [d, c = '']]) => `<path class="fl-flow${c}" data-p="${k}" d="${d}"/>`).join('')}${spec.svg(S)}<g data-dots></g><g data-over>${spec.over?.(S) || ''}</g></svg>`;
+    // h がない図は、回路の絵がなくて plot だけ（波形・スペクトル・複素平面）
+    if (spec.h) $('[data-part=fig]').innerHTML = `<svg viewBox="0 0 344 ${spec.h}" role="img" aria-label="${spec.aria}">${Object.entries(paths).map(([k, [d, c = '']]) => `<path class="fl-flow${c}" data-p="${k}" d="${d}"/>`).join('')}${spec.svg(S)}<g data-dots></g><g data-over>${spec.over?.(S) || ''}</g></svg>`;
     const bs = spec.buttons?.(S) || [];
     $('[data-part=ctl]').innerHTML = `${(spec.sliders?.(S) || []).map((r) => `<label class="fl-row"><span class="fl-sl">${r.label}</span><input type="range" data-r="${r.k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${S[r.k]}"><b data-k="v-${r.k}">${val(r)}</b></label>`).join('')}<div class="fl-bt">${bs.map((b) => btns(b.list, b.k)).join('')}${spec.own ? `<button type="button" data-own>${spec.own}</button>` : ''}</div>`;
     P = {};
@@ -63,7 +66,7 @@ export function mountFlow(el, spec) {
       h += `<circle class="fl-dot${c}" r="2.6"/>`.repeat(n);
     }
     const g = $('[data-dots]');
-    g.innerHTML = h;
+    if (g) g.innerHTML = h;
     dots.forEach((o, i) => (o.c = g.children[i]));
     update();
   }
@@ -144,7 +147,7 @@ export function mountFlow(el, spec) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if ('pause' in b.dataset) { run = !run; b.textContent = run ? '流れを止める' : '流れを動かす'; wake(); return; }
+    if ('pause' in b.dataset) { run = !run; b.textContent = run ? STOP : MOVE; wake(); return; }
     if ('own' in b.dataset) Object.assign(S, spec.s);
     else if (b.dataset.s) {
       const v = b.dataset.v, k = b.dataset.s;

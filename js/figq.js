@@ -16,6 +16,13 @@ const pi66eg = { ...pi66, eg: '送電端 66 kV・X ＝ 200 Ω・B ＝ 0.8 mS は
 const pairEg = 'テール電流 1 mA は図のための例';
 const inv300 = { fig: 'inv', E: 300, v: 1 };
 
+// 1.71.0 で足した図：信号処理（figsig.js）
+//   samp 標本化（kHz）・four フーリエ級数・lines 線スペクトル・rot 複素正弦波・conv たたみ込み・zp z 平面・quant 量子化・win 窓・interp 補間・sine 正弦波の応答
+const sampEg = { fig: 'samp', mode: 'band', eg: '標本化 10 kHz・最高 3 kHz・波 7 kHz は図のための例' };
+const lines5 = { fig: 'lines', m: 5 };
+const res9 = { fig: 'zp', k: 'res', r: 0.9, phi: 60, w: 60 };
+const x5 = [1, 3, 2, -1, 0.5, 2];
+
 export const FIG_QUESTIONS = {
   'ic-a-Q18': { fig: 'diffpair', mode: 'd', vd: 104, i0: 1, eg: pairEg },
   'ic-a-Q33': { fig: 'diffpair', mode: 'd', vd: 52, i0: 1 },
@@ -86,4 +93,48 @@ export const FIG_QUESTIONS = {
   'electronic-c-Q101': { fig: 'reg', type: 'n', both: true, vm: 5, vo: 3, vt: 0.5, K: 10e-3, R: 300, Rr: [150, 900, 10], eg: '負荷 300 Ω・K ＝ 10 mS/V・V<sub>T</sub> ＝ 0.50 V は図のための例' },
   'electronic-c-Q102': { fig: 'reg', type: 'p', vm: 5, vo: 3, vt: 0.5, K: 5e-3, R: 150, Rr: [75, 600, 5] },
   'electronic-c-Q103': { fig: 'reg', type: 'n', both: true, vm: 5.2, vo: 5, vt: 0.5, K: 25e-3, R: 5000, Rr: [2500, 20000, 500], eg: 'K ＝ 25 mS/V・負荷 5 kΩ は図のための例' },
+
+  // 信号処理論1
+  'signal-1-Q05': { fig: 'rot' },
+  'signal-1-Q14': sampEg,
+  'signal-1-Q15': sampEg,
+  'signal-1-Q16': { ...sampEg, fm: 6, eg: '標本化 10 kHz・最高 6 kHz・波 7 kHz は図のための例' },
+  'signal-1-Q53': { ...sampEg, fm: 6, eg: '標本化 10 kHz（f<sub>O</sub> ＝ 5 kHz）・最高 6 kHz・波 7 kHz は図のための例' },
+  'signal-1-Q38': { fig: 'samp', f: 7, fs: 10, eg: 'スペクトルの側の最高 3 kHz は図のための例' },
+  'signal-1-Q89': { fig: 'samp', f: 3, fs: 8, eg: 'スペクトルの側の最高 3 kHz は図のための例' },
+  'signal-1-Q90': { fig: 'samp', mode: 'band', fm: 3, fs: 10, eg: '1つの波の 7 kHz は図のための例' },
+  'signal-1-Q03': { fig: 'four', w: 'sq', ab: true, shift: true, n: 5, eg: '±1 の方形波は図のための例' },
+  'signal-1-Q07': { fig: 'four', w: 'sq', pw: true, n: 1, eg: '±1 の方形波は図のための例' },
+  'signal-1-Q30': { fig: 'four', w: 'pulse', A: 2, d: 0.5, duty: true, n: 1 },
+  'signal-1-Q31': { fig: 'four', w: 'tri', n: 1 },
+  'signal-1-Q32': { fig: 'four', w: 'pulse', d: 0.25, s: 0.125, n: 1 },
+  'signal-1-Q81': { fig: 'four', w: 'sq', s: 0.25, ab: true, shift: true, n: 1 },
+  'signal-1-Q08': { ...lines5, m: 3 },
+  'signal-1-Q52': lines5,
+  'signal-1-Q36': { fig: 'conv', c: 'ramp', t: 0.5 },
+  'signal-1-Q45': { fig: 'zp', k: 'one', a: 0.5, w: 0 },
+  'signal-1-Q55': { fig: 'zp', k: 'ma', M: 3, w: 120 },
+  'signal-1-Q57': { fig: 'zp', k: 'one', a: 0.8, eg: 'a ＝ 0.8 は図のための例' },
+  'signal-1-Q62': { ...res9, eg: '極の位置は図のための例' },
+  'signal-1-Q64': { fig: 'zp', k: 'res', r: 0.71, phi: 45, w: 45 },
+  'signal-1-Q65': { fig: 'zp', k: 'res', r: 0.7, phi: 45, w: 45, eg: '極 0.70・45° は図のための例' },
+  'signal-1-Q67': { fig: 'zp', k: 'pz', a: 0.8, w: 0 },
+  'signal-1-Q69': { fig: 'zp', k: 'ma', M: 3, w: 30 },
+  'signal-1-Q70': { fig: 'zp', k: 'ma', M: 5, w: 72, fs: 1000 },
+  'signal-1-Q73': { fig: 'zp', k: 'h121', w: 90 },
+  'signal-1-Q77': { ...res9, fs: 6000 },
+  'signal-1-Q78': { ...res9, r: 0.8, eg: 'φ ＝ 60° は図のための例' },
+  'signal-1-Q93': { fig: 'zp', k: 'diff', w: 90 },
+  'signal-1-Q19': { fig: 'quant', io: 'rise' },
+  'signal-1-Q20': { fig: 'quant', N: 3, eg: '振幅 1 V の正弦波は図のための例' },
+  'signal-1-Q42': { fig: 'quant', N: 8, fs: 153.6 },
+  'signal-1-Q54': { fig: 'quant', N: 8, rate: 8, eg: '振幅 1 V の正弦波は図のための例' },
+  'signal-1-Q26': { fig: 'win', spec: true, eg: '25 点は図のための例' },
+  'signal-1-Q74': { fig: 'win', eg: '残す長さは図のための例' },
+  'signal-1-Q75': { fig: 'win', eg: '遮断 π／4・残す長さは図のための例' },
+  'signal-1-Q17': { fig: 'interp', x: x5, t: 1.5, eg: '標本値は図のための例' },
+  'signal-1-Q18': { fig: 'interp', x: x5, m: 's', t: 1.5, eg: '標本値は図のための例' },
+  'signal-1-Q91': { fig: 'interp', x: [2, 6, 4], s0: true, m: '1', t: 1.25 },
+  'signal-1-Q37': { fig: 'sine', o: 1, wn: 1000, w: 1000, u: 'rad/s' },
+  'signal-1-Q87': { fig: 'sine', o: 1, wn: 2, w: 2, A: 3 },
 };
