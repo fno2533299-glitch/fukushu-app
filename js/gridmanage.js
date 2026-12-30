@@ -17,7 +17,8 @@ import { drawDetail, sheet, unitButtons } from './gridsel.js';
 import { sourcesSheet } from './griddetail.js';
 import { openConsultListFromGrid, startTutorial } from './gridquiz.js';
 import { openTownView } from './gridmap.js';
-import { SND_MODES, sndMode, stopHum, trySound } from './gridsnd.js';
+import { bindItems, itemsHtml } from './settings.js';
+import { SOUND_ITEMS } from './sound.js';
 import { kwh, perfUnitsOf } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
 import { openResultView } from './gridresult.js';
@@ -474,10 +475,9 @@ export function managePanel(g, lc) {
     <label class="row"><input type="checkbox" data-terrainon ${terrainOn() ? 'checked' : ''}><span>地形と景色を出す<small>日本列島の地図に、山地・平野の塗り分けと県境、拡大したときの田畑・林・市街地（見た目だけ。建てられる場所や費用は変わらない）。川・湖・海岸線は外しても出ます</small></span></label>
     <label class="row"><input type="checkbox" data-mapanimon ${mapAnimOn() ? 'checked' : ''}><span>地図の動きを出す<small>拡大した地図（幅 60 km 以下）に、工場の歯車と煙・商店の看板・海沿い石炭火力の運搬船・電鉄の電車を描く（地図を動かしている間は止まります）</small></span></label>
     <h4>系統の音 ${info('sound')}</h4>
-    <div class="gseg">${Object.entries(SND_MODES).map(([k, name]) => `<button class="btn small ${sndMode(A.S.settings) === k ? 'on' : ''}" data-snd="${k}">${name}</button>`).join('')}</div>
-    ${sndMode(A.S.settings) === 'off' ? '' : `<p class="small">試しに聞く：</p><div class="gseg">${SND_TRY.map(([k, name]) => `<button class="btn small" data-sndtry="${k}">${name}</button>`).join('')}</div>`}
+    <div data-sndset>${itemsHtml(SOUND_ITEMS, A.S.settings)}</div>
     ${DEV.tut ? '' : '<button class="btn gwide" data-tutagain>チュートリアルをもう一度</button>'}
-    <p class="small">テーマ（シンプル／演出あり）は、ホームの「出題対象の設定」で変えられます。事故・出来事が起きたときの演出と収益の演出は、どちらのテーマでも出ます。演出ありでは、揺れと光が少し強くなります。</p>
+    <p class="small">ここの表示と音は、ホームの「設定」でも変えられます。テーマ（シンプル／演出あり）も「設定」にあります。事故・出来事が起きたときの演出と収益の演出は、どちらのテーマでも出ます。演出ありでは、揺れと光が少し強くなります。</p>
     ${versionHtml()}
     ${expl('mng-exp-etc', '地図の表示オプションやチュートリアルの再実行、アプリのバージョン確認を行えます。')}
     ${unitsToggle('mng-q-etc', ['circuit-b-U01', 'denken3-riron-U01'])}`;
@@ -547,23 +547,12 @@ export function managePanel(g, lc) {
         await setMapAnim(e.target.checked);
         screen();
       });
-      onAll('[data-snd]', 'click', async (e) => {
-        const st = A.S.settings;
-        st.gridSound = e.currentTarget.dataset.snd;
-        if (st.gridSound !== 'off') st.sound = true; // アプリの「音を鳴らす」を外していたら、入れ直す
-        else stopHum(0.2);
-        await A.db.putKV('settings', st);
-        drawPanel(true);
-        if (st.gridSound === 'se') trySound('breaker');
-      });
-      onAll('[data-sndtry]', 'click', (e) => trySound(e.currentTarget.dataset.sndtry, { f0: Gm.freqNow(G()) || 50 }));
+      const snd = sb?.querySelector('[data-sndset]');
+      if (snd) bindItems(snd, SOUND_ITEMS, { st: () => A.S.settings, save: () => A.db.putKV('settings', A.S.settings), say: A.toast });
       bindVersion(onAll);
     },
   };
 }
-
-// 1.71.0 試しに聞ける音
-const SND_TRY = [['breaker', '遮断器'], ['thunder', '雷'], ['sag', '周波数の低下'], ['spinDown', '全域停電'], ['lights', '町の灯り']];
 
 // ---- 1.8.0 史実モードと自由モード：経営のパネルで切り替える。時代・技術・研究所・指令所は系統ごと、学習とコインは共通 ----
 function modeHtml(g) {

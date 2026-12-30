@@ -1,13 +1,9 @@
 // 動く系統の効果音（1.71.0）：発電機のうなり・遮断器・放電・雷・風・町の灯り。音は Web Audio で作り、ファイルは同梱しない
-// ほかの系統のファイルは読み込まない（gridui.js の init から部品を受け取る）。マナーモードで鳴らさない設定は app.js の openAudio（ambient）
+// 読み込むのは設定の値（sound.js）だけ（ほかの部品は gridui.js の init から受け取る）。マナーモードで鳴らさない設定は app.js の openAudio（ambient）
 // 音の大きさは 0〜1。最後に 1 つの出口（master）でまとめ、重なっても割れないように抑える
 
-export const SND_MODES = { off: '鳴らさない', se: '効果音', all: '効果音とうなり' };
-// いまの鳴らし方。選んでいなければテーマに合わせる（演出あり＝効果音、シンプル＝鳴らさない）。アプリの「音を鳴らす」を外すと、すべて鳴らない
-export function sndMode(settings) {
-  if (!settings || settings.sound === false) return 'off';
-  return SND_MODES[settings.gridSound] ? settings.gridSound : settings.theme === 'fx' ? 'se' : 'off';
-}
+import { seGain, sndMode, SND_MODES, useSound } from './sound.js';
+export { sndMode, SND_MODES };
 
 // うなりの高さ：聞こえるのは、鉄心の磁気のひずみや磁石の引き合いによる、周波数の 2 倍（100 Hz・120 Hz）とその倍数
 // 周波数のずれは ±数 % で耳ではわかりにくいので、HUM_K 倍に広げて鳴らす（ⓘ に書く）
@@ -185,6 +181,11 @@ export function initSnd(api) {
   // iPhone では、画面を押したときでないと音の準備ができない。演出の音は時間がたってから鳴るので、先に準備しておく
   document.addEventListener('click', () => sndOn() && P.openAudio(), true);
   document.addEventListener('visibilitychange', () => hidden() && stopHum(0.05));
+  useSound({
+    trySound, stopHum, stopSe: () => stopHum(0.1),
+    applyVol: () => out && ready(), // 鳴っているうなりの大きさも、すぐ変える
+    beep: () => P.playNotes([[880, 0], [1318.5, 0.08]], P.openAudio()), // 音量を変えたとき、どのテーマでも鳴らす
+  });
 }
 export function master(ac, dest = ac.destination) {
   const g = ac.createGain(), c = ac.createDynamicsCompressor();
@@ -201,6 +202,8 @@ function ready() {
   const ac = P.openAudio();
   if (!ac || ac.state !== 'running') return null;
   if (out?.ac !== ac) out = { ac, node: master(ac) };
+  const v = 0.5 * seGain(P.S.settings);
+  if (out.v !== v) out.node.gain.value = out.v = v; // 効果音の大きさ（設定）
   return out;
 }
 const HUM_CUES = ['spinUp', 'spinDown', 'sag'];
