@@ -76,6 +76,8 @@ export const PLANTS = {
   pv: { name: '太陽光発電所', short: '太陽光', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 168, gates: ['pv'], perf: 'pv', at: 'town', sizes: [[10000, 25000], [30000, 75000], [100000, 250000], [300000, 750000], [1000000, 2500000]] },
   // 1.56.0 蓄電池（出力の 4 時間分・往復 85%。計算は gridbess.js）
   bess: { name: '蓄電池', short: '蓄電池', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 168, gates: ['bess'], perf: 'bess', at: 'town', sizes: [[10000, 25000], [30000, 75000], [100000, 250000], [300000, 750000]] },
+  // 1.82.0 洋上風力：洋上風力の地点だけ。費用は地点の水深・離岸の距離と、風車の大きさ・間隔で変わる（gridow.js の owCostK を掛ける）
+  owind: { name: '洋上風力発電所', short: '洋上風力', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 900, gates: ['wind'], perf: 'wind', at: 'owind', sizes: [[50000, 380000], [100000, 760000], [200000, 1520000], [400000, 3040000]] },
   wind: { name: '風力発電所', short: '風力', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 336, gates: ['wind'], perf: 'wind', at: 'coast', sizes: [[10000, 40000], [30000, 120000], [100000, 400000], [300000, 1200000]] },
 };
 // ---- 1.35.0 発電所を見る：火力の方式と効率の鎖（送電端の上限 ＝ ボイラ × 熱サイクル × 発電機 ×（1 − 所内率））----
@@ -270,7 +272,7 @@ export const NUC_VIEW = {
 };
 export const plantViewable = (p) => {
   const t = typeof p === 'string' ? p : p?.type;
-  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire' || t === 'geo';
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire' || t === 'geo' || t === 'owind';
 };
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
@@ -1057,7 +1059,7 @@ export const newJapan = (seed, nowMs, start = J.TOKYO, o = {}) => newGrid(seed, 
 export function upgrade(G, lc = null) {
   if (!G) return G;
   if ((G.v || 1) < 2) {
-    for (const p of G.plants || []) if (PLANTS[p.type]?.ac && p.type !== 'pv' && p.type !== 'wind' && p.type !== 'bess' && !p.hz && G.hz) p.hz = G.hz;
+    for (const p of G.plants || []) if (PLANTS[p.type]?.ac && p.type !== 'pv' && p.type !== 'wind' && p.type !== 'owind' && p.type !== 'bess' && !p.hz && G.hz) p.hz = G.hz;
     G.v = 2;
   }
   if (G.mode !== 'free') G.mode = 'history'; // 1.8.0：mode のない古い保存データは史実モード

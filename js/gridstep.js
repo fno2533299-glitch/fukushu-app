@@ -31,7 +31,7 @@ import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
 import { bessHour, bessSum, isInv } from './gridbess.js';
 import { INERTIA_UNITS, rocofTxt } from './gridinertia.js';
-import { curtailHour, isVre, roofK } from './gridvre.js';
+import { curtailHour, isVre, isWind, roofK } from './gridvre.js';
 
 // ---- 1刻み（ゲームの1時間）進める ----
 // 1.42.0 最低出力の余りで周波数が上がったお知らせ（網ごとに 1 日 1 回。同じ日にもっと上がったら書き換える）
@@ -804,7 +804,8 @@ export function step(G, lc) {
         const ep = (ec.plants[p.id] ||= { gen: 0, fuel: 0, waste: 0 });
         ep.gen += o;
         if (c > 0) ep.cut = (ep.cut || 0) + c;
-        yg[p.type] = (yg[p.type] || 0) + o;
+        const yk = isWind(p.type) ? 'wind' : p.type; // 1.82.0 洋上風力も風力に
+        yg[yk] = (yg[yk] || 0) + o;
         gen.vre += o;
         curtailSum += c;
         const yv = ((G.yr.vre ||= {})[p.id] ||= { g: 0, c: 0 });
@@ -1306,7 +1307,7 @@ export function step(G, lc) {
   const roofSum = last.roof ? Object.values(last.roof).reduce((a, b) => a + b, 0) : 0; // 1.54.1 屋根は太陽光に足す
   const hasVre = (roofK(G, t) > 0 && G.loads.some((l) => l.type === 'home')) || G.plants.some((p) => isVre(p.type) && p.readyAt <= t); // 1.54.0 8 番目＝太陽光、9 番目＝風力、10 番目＝抑えた分
   const bat = bessSum(G, t); // 1.56.0 11 番目＝蓄電池（正＝放電、負＝充電）、12 番目＝残りの割合
-  const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + (p.type === k ? last.plants[p.id] || 0 : 0), k === 'pv' ? roofSum : 0) * 10) / 10;
+  const vreOf = (k) => Math.round(G.plants.reduce((a, p) => a + ((k === 'wind' ? isWind(p.type) : p.type === k) ? last.plants[p.id] || 0 : 0), k === 'pv' ? roofSum : 0) * 10) / 10;
   const rc = hasVre ? Math.min(9.9, Math.max(0, ...sol.results.map((r) => r.rocofN1 || 0))) : 0; // 1.57.0 13 番目＝1 台落ちたときに下がる速さ（Hz/s）
   G.hist.push([t, Math.round(demand * 10) / 10, Math.round(served * 10) / 10, Math.round(gen.dc * 10) / 10, Math.round(gen.coal * 10) / 10, Math.round(gen.hydro * 10) / 10, Math.round(worst * 100) / 100, ...(hasVre ? [vreOf('pv'), vreOf('wind'), Math.round(curtailSum * 10) / 10] : bat ? [null, null, null] : []), ...(bat ? [Math.round((batOut - batIn) * 10) / 10, Math.round(bat.k * 1000) / 1000] : hasVre ? [null, null] : []), ...(hasVre ? [Math.round(rc * 100) / 100] : [])]);
   if (G.hist.length > 168) G.hist.shift();

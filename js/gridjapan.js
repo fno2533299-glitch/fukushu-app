@@ -62,6 +62,7 @@ export function nodeOpenEra(start, n) {
   const e = areaEra(start, n.area, n.id);
   if (n.npp || n.pumped || n.fc) return Math.max(e, 6);
   if (n.geo) return Math.max(e, n.year <= 1990 ? 6 : 7); // 1.72.0
+  if (n.ow) return Math.max(e, 7); // 1.82.0
   if (n.campus) return Math.max(e, yearEra(n.year));
   return n.town || n.coal ? e : Math.max(e, yearEra(n.year));
 }
@@ -126,6 +127,11 @@ export const NODE_FACTS = {
   aizu: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
   // 1.72.0 地熱：近くにある、ほかの地熱発電所
   'hatchobaru-geo': [{ year: 1967, text: '1967年8月、すぐ近くの大岳で、熱水の混じる井戸から蒸気を分けて使う日本初の地熱発電所が運転を始めた（1.25万 kW）', src: 'S63・S68' }],
+  // 1.82.0 洋上風力：近くの、早い時期の洋上の風車と、海底ケーブル
+  'ishikari-ow': [{ year: 2004, text: '2004年、日本海側の瀬棚港の防波堤の内側（水深 13 m）で、600 kW の風車 2 基が運転を始めた。日本で最初の洋上の風車', src: 'S69・S80' }],
+  'akita-ow': [{ year: 2004, text: '2004年、南の酒田港で 2 MW の風車のうち 5 基が、岸のすぐそばの海に建った', src: 'S69' }],
+  'choshi-ow': [{ year: 2010, text: '2010年、北の鹿島港のそばの海で、2 MW の風車 7 基が運転を始めた', src: 'S69' }],
+  'goto-ow': [{ year: 2005, text: '2005年6月、五島と九州本土をつなぐ 66 kV の海底ケーブル（53 km・2 回線）が使われ始めた。当時の日本で最長', src: 'S78' }],
   'uenotai-geo': [{ year: 2019, text: '2019年5月、近くの山葵沢で約 4.6万 kW の地熱発電所（ダブルフラッシュ）が運転を始めた', src: 'S68' }],
   'sumikawa-geo': [{ year: 1974, text: '1974年6月、近くの大沼で 9500 kW の地熱発電所が運転を始めた', src: 'S63' }],
 };
@@ -201,6 +207,18 @@ export const SOURCES = [
   ['S66', '三菱重工「地熱発電プラント」カタログ（八丁原 1・2 号）', 'https://power.mhi.com/jp/catalogue/pdf/geothermal.pdf'],
   ['S67', 'ニュースイッチ「蒸気の減衰を食い止めろ」（2019-01。柳津西山）', 'https://newswitch.jp/p/16162'],
   ['S68', 'ウィキペディア「地熱発電」「森地熱発電所」', 'https://ja.wikipedia.org/wiki/地熱発電'],
+  ['S69', 'NEDO「着床式洋上風力発電導入ガイドブック」（国内の洋上風力の水深・離岸の距離・風車・基礎の種類）（1.82.0）', 'https://www.nedo.go.jp/content/100889997.pdf'],
+  ['S70', 'グリーンパワーインベストメント「石狩湾新港洋上風力発電所」の発表（2024-01。8 MW × 14 基）', 'https://digitalpr.jp/r/81284'],
+  ['S71', 'コスモエコパワー「秋田港・能代港の洋上風力発電」（4.2 MW × 33 基・年に約 4 億 kWh）', 'https://cosmo.eco-power.co.jp/wind_power/aow/'],
+  ['S72', '国土交通省 港湾局「村上市・胎内市沖」などの事業者の選定（2023-12。68.4 万 kW）', 'https://www.mlit.go.jp/kowan/content/001841611.pdf'],
+  ['S73', 'JFE エンジニアリング「入善洋上風力発電所」の発表（2023-10）', 'https://www.jfe-eng.co.jp/news/2023/20231017.html'],
+  ['S74', '福島洋上風力コンソーシアム パンフレット（浮体式の風車 3 基と洋上変電所。22 kV を 66 kV に上げて送る）', 'https://www.fukushima-forward.jp/project01/pdf/pamphlet.pdf'],
+  ['S75', 'WIND JOURNAL「銚子沖の実証機」（平均の風 7.3 m/s・設備利用率 32.1%）', 'https://windjournal.jp/116353/'],
+  ['S76', 'ひびきウインドエナジー「発電所の概要」（9.6 MW × 25 基・年に約 5 億 kWh）', 'https://hibikiwindenergy.co.jp/plant/'],
+  ['S77', '資源エネルギー庁「五島洋上ウィンドファーム」（2026-02。浮体式 8 基）', 'https://www.enecho.meti.go.jp/about/special/johoteikyo/offshore_wind_power202602.html'],
+  ['S78', '九州電力 2005-06-09 発表「五島連系設備の運用開始」（66 kV・53 km・2 回線）', 'https://www.kyuden.co.jp/press/2005/h050609-1.html'],
+  ['S79', 'Risø-R-1765「UpWind」（2011。大きな洋上風力の、風車の間隔と後流の損失）', 'https://backend.orbit.dtu.dk/ws/files/5587428/ris-r-1765.pdf'],
+  ['S80', '川崎重工「瀬棚町の洋上風力発電設備」（2004）', 'https://global.kawasaki.com/en/corp/newsroom/news/detail/ba040209-1.html'],
   ['G1', 'AI を使った調査（1 回目）。出典で確かめきれていない年・値には「参考」と付けています', ''],
   ['G2', 'AI を使った調査（2 回目）。同上', ''],
   ['G3', 'AI を使った調査（水力発電所の落差と水車）。同上', ''],

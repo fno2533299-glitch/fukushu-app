@@ -2,6 +2,7 @@
 import * as Gm from './grid.js';
 import { batBands, batLegend, hBat, loneText } from './gridbessui.js';
 import { inertiaNote } from './gridinertiaui.js';
+import { owLineHtml } from './gridowui.js'; // 1.82.0
 import { info } from './help.js';
 
 const kw = (v) => Gm.fmtKw(v);
@@ -30,10 +31,10 @@ export const vreLegend = (hs) => {
 };
 
 // ---- 1 日の出力の小さな線（定格に対する割合） ----
-function daySvg(g, type, site, day) {
+function daySvg(g, type, site, day, p = null) {
   const W = 300, H = 64, B = 50;
   const X = (h) => (h / 24) * W, Y = (v) => B - v * (B - 6);
-  const v = Array.from({ length: 25 }, (_, h) => Gm.vreFactor(g, type, site, day * 24 + Math.min(h, 23)));
+  const v = Array.from({ length: 25 }, (_, h) => Gm.vreFactor(g, type, site, day * 24 + Math.min(h, 23), p));
   const pts = v.map((x, h) => `${X(h).toFixed(1)},${Y(x).toFixed(1)}`).join(' L');
   const col = type === 'pv' ? 'var(--gpv)' : 'var(--gwind)';
   const now = Math.floor(g.t / 24) === day ? `<line x1="${X((g.t % 24) + 0.5).toFixed(1)}" x2="${X((g.t % 24) + 0.5).toFixed(1)}" y1="4" y2="${B}" stroke="var(--primary)" stroke-width="1.2"/>` : '';
@@ -60,16 +61,16 @@ export function vreBuildHtml(g, type, site, size) {
 // 発電所の詳細
 export function vreDetailHtml(g, p, ps) {
   const t = g.t, day = Math.floor(t / 24), h = t % 24, pv = p.type === 'pv';
-  if (p.readyAt > t) return `<p class="small">1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site))}</p>`;
+  if (p.readyAt > t) return `<p class="small">1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site, p))}</p>`;
   const now = pv
     ? `いま ${skyNow(g, p.site, day)}・日射 ${p0(Gm.sinSun(Gm.latOf(g, p.site), Gm.seasonOf(t), h) * Gm.SKY_K[Gm.skyOf(g, Gm.flowRegionOf(g, p.site), day)])}${info('pv')}`
-    : `いまの風 ${Gm.windStop(g, t) ? '25 m/s 超（台風）' : `${Gm.windAt(g, p.site, t).toFixed(1)} m/s`}${info('wind')}`;
+    : `いまの風${p.type === 'owind' ? '（高さ 80 m）' : ''} ${Gm.windStop(g, t) ? '25 m/s 超（台風）' : `${Gm.windAt(g, p.site, t).toFixed(1)} m/s`}${info(p.type === 'owind' ? 'owind' : 'wind')}`;
   const cf7 = ps && p.kw > 0 ? ps.gen / (p.kw * 24) : null;
   const y = g.yr?.vre?.[p.id];
   const able = y ? y.g + y.c : 0;
   const cut = y?.c > 1 ? `<p class="small">今年、抑えた量${info('curtail')}：${mwh(y.c)}（出せた分の ${p1(y.c / able)}）</p>` : '';
-  return `<p class="small">${now}</p>${daySvg(g, p.type, p.site, day)}
-    <p class="small">設備利用率 ${cf7 != null ? `直近 7 日 <b>${p1(cf7)}</b>・` : ''}1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site))}</p>${cut}<p class="small note">${inertiaNote(g)}</p>`;
+  return `<p class="small">${now}</p>${p.type === 'owind' ? owLineHtml(g, p) : ''}${daySvg(g, p.type, p.site, day, p)}
+    <p class="small">設備利用率 ${cf7 != null ? `直近 7 日 <b>${p1(cf7)}</b>・` : ''}1 年の平均 ${p1(Gm.vreCf(g, p.type, p.site, p))}</p>${cut}<p class="small note">${inertiaNote(g)}</p>`;
 }
 
 // 需給パネル：天気と風、抑えた量
@@ -79,7 +80,7 @@ export function vreSupply(g) {
   if (!list.length && !roof.length) return null;
   const day = Math.floor(g.t / 24);
   const regs = [...new Set([...list.filter((p) => p.type === 'pv'), ...roof].map((p) => Gm.flowRegionOf(g, p.site)))];
-  const wsites = [...new Set(list.filter((p) => p.type === 'wind').map((p) => p.site))];
+  const wsites = [...new Set(list.filter((p) => Gm.isWind(p.type)).map((p) => p.site))];
   const kwOf = (f) => list.filter(f).reduce((a, p) => a + p.kw, 0);
   const row = (d) => [
     ...regs.map((r) => `${regs.length > 1 ? `${Gm.FLOW_REGION_NAME[r]} ` : ''}${Gm.SKY_NAME[Gm.skyOf(g, r, d)]}`),
@@ -91,7 +92,7 @@ export function vreSupply(g) {
   const cutNow = Object.values(g.last?.curtail || {}).reduce((a, b) => a + b, 0);
   return {
     sum: `あした ${regs.length ? Gm.SKY_NAME[Gm.skyOf(g, regs[0], day + 1)] : `風 ${windTxt(windRange(g, wsites[0], day + 1))}`}${cut > 1 ? `・今年 ${p1(cut / able)} 抑えた` : ''}`,
-    html: `${line('pv', '太陽光')}${roofC > 0 ? `<p class="spread grow"><span>屋根の太陽光${info('reverse')}</span><b>${kw(Object.values(g.last?.roof || {}).reduce((a, b) => a + b, 0))}／${kw(roofC)}</b></p>` : ''}${line('wind', '風力')}<p class="small">きょう：${row(day)}<br>あした：<b>${row(day + 1)}</b></p>
+    html: `${line('pv', '太陽光')}${roofC > 0 ? `<p class="spread grow"><span>屋根の太陽光${info('reverse')}</span><b>${kw(Object.values(g.last?.roof || {}).reduce((a, b) => a + b, 0))}／${kw(roofC)}</b></p>` : ''}${line('wind', '風力')}${line('owind', '洋上風力')}<p class="small">きょう：${row(day)}<br>あした：<b>${row(day + 1)}</b></p>
       <p class="small">抑えた量${info('curtail')}：${cutNow > 1 ? `いま ${kw(cutNow)}・` : ''}今年 ${cut > 1 ? `${mwh(cut)}（出せた分の ${p1(cut / able)}）` : 'なし'}</p><p class="small note">${inertiaNote(g)}</p>`,
   };
 }
@@ -102,7 +103,7 @@ export function vreRunHtml(g) {
   const rn = Gm.roofList(g).length, rv = Object.values(g.last?.roof || {});
   if (!list.length && !rn) return '';
   const cut = Object.values(g.last?.curtail || {}).reduce((a, b) => a + b, 0);
-  const part = ['pv', 'wind'].map((k) => {
+  const part = Gm.VRE_TYPES.map((k) => {
     const l = list.filter((p) => p.type === k);
     return l.length ? `${Gm.PLANTS[k].short} ${l.length} か所 <b>${kw(l.reduce((a, p) => a + (g.last?.plants?.[p.id] || 0), 0))}</b>` : '';
   }).concat(rn ? `屋根の太陽光 ${rn} 町 <b>${kw(rv.reduce((a, b) => a + b, 0))}</b>` : '').filter(Boolean).join('・');

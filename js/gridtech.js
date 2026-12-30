@@ -329,6 +329,10 @@ export const TECHS = [
   { id: 'turbDiag', era: 6, year: null, yearText: '1960 年代のはじめ', conf: false, opt: true, name: '斜流水車（デリア水車）', gates: ['turbine'], k: 22, days: 10, opens: [{ turb: 'diag' }], opensText: '建てるとき・取り替えのときに選べる水車「斜流水車」', src: '新大倉発電所（日立評論 1961 別冊 41 号。運転開始の年は未確認）' },
   // 1.54.0 現代
   { id: 'windGen', era: 7, year: 1991, conf: true, name: '風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'wind' }], opensText: '風力発電所', src: 'ATOMICA 01-05-01-05（竜飛ウィンドパーク 1991）' },
+  // 1.82.0 洋上風力
+  { id: 'offWind', era: 7, year: 2004, conf: true, opt: true, after: 'windGen', name: '洋上風力発電', gates: ['wind'], k: 25, days: 12, opens: [{ plant: 'owind' }], opensText: '洋上風力発電所（洋上風力の地点だけ。海底に立てる着床式）', src: '瀬棚港（2004。日本で最初の洋上の風車）。NEDO のガイドブック・川崎重工の発表' },
+  { id: 'floatWind', era: 7, year: 2013, conf: true, opt: true, after: 'offWind', name: '浮体式の基礎', gates: ['wind'], k: 28, days: 14, opens: [{ ow: 'float' }], opensText: '水深 50 m より深い海の洋上風力（福島沖・五島沖）', src: '福島沖・五島の椛島沖の実証研究（2013）。NEDO のガイドブック' },
+  { id: 'bigWind', era: 7, year: 2024, conf: true, opt: true, after: 'offWind', name: '大型の風車', gates: ['wind'], k: 28, days: 14, opens: [{ ow: 'big' }], opensText: '洋上風力の 9.6 MW・15 MW の風車', src: '石狩湾新港 8 MW（2024-01）、響灘 9.6 MW（2026-03）。15 MW は秋田県の沖などの計画' },
   { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
   { id: 'dayHeat', era: 7, year: 2022, conf: false, opt: true, after: 'nightP', name: '昼に沸かす給湯機', gates: ['pv'], k: 22, days: 10, opens: [{ night: true }], opensText: '温水器の湯を、太陽光の出る昼に沸かす切り替え', src: '経済産業省の審議会資料（原文は未確認）' }, // 1.59.0
   { id: 'gfm', era: 7, year: null, yearText: '2020 年代（研究が進む）', conf: false, opt: true, after: 'bess', name: 'グリッドフォーミング', gates: ['bess'], k: 25, days: 12, opens: [{ gfm: true }], opensText: '蓄電池に慣性の働き（建ててある蓄電池にも効く）', src: '国の研究開発は 2022〜2026 年度（NEDO。原文は未確認）' }, // 1.57.0
@@ -337,7 +341,7 @@ export const TECHS = [
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb || o.gt || o.flash) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug || o.cb) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb || o.gt || o.flash) ? '選べる' : t?.opens?.some((o) => o.ow) ? '使える' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug || o.cb) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
@@ -351,6 +355,7 @@ function matchOpen(o, q) {
   if (q.cb !== undefined && o.cb === q.cb) return true; // 1.63.0
   if (q.gt !== undefined && o.gt === q.gt) return true; // 1.69.0
   if (q.flash !== undefined && o.flash === q.flash) return true; // 1.72.0
+  if (q.ow !== undefined && o.ow === q.ow) return true; // 1.82.0
   if (q.conv !== undefined && o.conv === q.conv) return true;
   if (q.fc !== undefined && o.fc === q.fc) return true;
   if (q.subSize !== undefined && o.subSize === q.subSize) return true;

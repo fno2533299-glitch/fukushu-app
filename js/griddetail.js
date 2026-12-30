@@ -233,7 +233,7 @@ export function nodePanel(g, lc, id) {
   const start = Gm.startId(g);
   const dist = start === id ? (Gm.isJapan(g) ? '始めた町' : '中央の町') : `${A.esc(Gm.nodeOf(g, start).name)}から ${Gm.distKm(g, start, id) < 0.5 ? '0' : Gm.distKm(g, start, id).toFixed(1)} km`;
   const where = Gm.isJapan(g) ? `${A.esc(n.pref)}${n.place ? ` ${A.esc(n.place)}` : ''}${n.river ? `・${A.esc(n.river)}` : ''} ・ ` : '';
-  const placeKind = n.town ? '町' : n.fc ? '変換所（FC・直流送電の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.geo ? '地熱の地点（地下に熱い蒸気と熱水）' : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
+  const placeKind = n.town ? '町' : n.fc ? '変換所（FC・直流送電の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.geo ? '地熱の地点（地下に熱い蒸気と熱水）' : n.ow ? `洋上風力の地点（水深 ${Gm.owSite(n.id).dText}・岸まで約 ${Gm.owSite(n.id).L} km）` : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
   let h = `<div class="gssub">${where}${placeKind} ・ ${dist} ・ 危険：${hazardText(n.tags)}</div>`;
   if (n.coal && Gm.isJapan(g)) h += `<p class="small">炭田：石炭火力の燃料が安い（運び代がほとんどかからない・燃料費 ×${Gm.FUEL_HAUL.coal.toFixed(2)}）</p>`;
   const tramHint = Gm.tramHintText(g, id);
@@ -304,7 +304,7 @@ export function nodePanel(g, lc, id) {
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
     if (Gm.isInv(p.type)) { // 1.54.0 調速機・電圧・改造はない
-      return `<div class="gnodeplant"><p class="spread grow"><span>${Gm.bessKind(p)?.name || D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${p.type === 'bess' ? bessDetailHtml(g, p) : vreDetailHtml(g, p, ps)}</div>`;
+      return `<div class="gnodeplant"><p class="spread grow"><span>${Gm.bessKind(p)?.name || D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${p.type === 'bess' ? bessDetailHtml(g, p) : vreDetailHtml(g, p, ps)}</div>`;
     }
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.nucInspDays(p)}日停止${Mn.realText(Gm.nucInspDays(p) * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`

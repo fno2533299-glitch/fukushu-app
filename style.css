@@ -758,6 +758,7 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gmap .gsitebody.has { stroke-dasharray: none; }
 .gmap .ggame .gsitebody { stroke: var(--muted); }
 .gmap .ggeon .gsitebody { stroke: var(--ggeo); }
+.gmap .gowin .gsitebody { stroke: var(--gwind); }
 .gmap .gdotc { fill: var(--card); stroke: var(--muted); stroke-width: 1.2; }
 .gmap .gdotc.t-lit, .gmap .gdotc.t-part { fill: var(--gwinon); stroke: var(--gedge); }
 .gmap .gdotc.t-dark { fill: var(--gdark); }
@@ -765,6 +766,8 @@ input[type=range][data-reserve] { flex: 1; min-height: 44px; accent-color: var(-
 .gmap .gdotc.s.has { fill: var(--ghydro); }
 .gmap .ggame .gdotc.s { stroke: var(--muted); }
 .gmap .ggeon .gdotc.s { stroke: var(--ggeo); }
+.gmap .gowin .gdotc.s { stroke: var(--gwind); }
+.gmap .gowin .gdotc.s.has { fill: var(--gwind); }
 .gmap .ggeon .gdotc.s.has { fill: var(--ggeo); }
 /* 1.10.1 炭田の印：小さな黒い石炭の山（凡例にも） */
 .gmap .gcoalbody, .gtercoal .gcoalbody { fill: #2b2a29; stroke: var(--card); stroke-width: 1.2; stroke-linejoin: round; }
@@ -1026,7 +1029,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmap .gasset.k-coal, .gmap .gasset.k-bigcoal { --gi: var(--gcoal); }
 .gmap .gasset.k-wheel, .gmap .gasset.k-dam { --gi: var(--ghydro); }
 .gmap .gasset.k-pv { --gi: var(--gpv); }
-.gmap .gasset.k-wind { --gi: var(--gwind); }
+.gmap .gasset.k-wind, .gmap .gasset.k-owind { --gi: var(--gwind); }
 .gmap .gasset.k-geo { --gi: var(--ggeo); }
 .gmap .gasset.k-bess { --gi: var(--gbat); }
 .gmap .gi-led { fill: var(--muted); stroke: var(--card); stroke-width: .8; }
@@ -2748,6 +2751,25 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .ggeonow { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .ggeot { font-size: 9.5px; fill: var(--muted); }
 .ggeokey i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* 1.82.0 洋上風力：並びと後流の図・費用の内訳（gridowui.js・gridowview.js） */
+.gowmap { display: block; width: 100%; max-width: 420px; margin: 6px 0; }
+.gowsea { fill: color-mix(in srgb, var(--ghydro) 14%, var(--card)); }
+.gowwake { fill: var(--muted); opacity: 0.13; }
+.gowrot { stroke: var(--gwind); stroke-width: 3; stroke-linecap: round; fill: none; }
+.gowwind { stroke: var(--text); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.gowcost { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 6px 0 4px; }
+.gowcost i { display: block; height: 100%; }
+.gownw { white-space: nowrap; }
+.gowk { display: inline-block; margin-right: 6px; white-space: nowrap; }
+.gow-bar { display: grid; grid-template-columns: 8.4em 1fr auto; gap: 6px; align-items: center; font-size: 0.8rem; margin: 4px 0; }
+.gow-bar span:nth-child(2) { height: 10px; background: color-mix(in srgb, var(--muted) 18%, var(--card)); border-radius: 5px; overflow: hidden; }
+.gow-bar i { display: block; height: 100%; background: var(--gwind); }
+.gow-bar i.lost { background: var(--idk); }
+@keyframes gowspin { to { transform: rotate(360deg); } }
+.gp-sc .gow-rot { transform-box: view-box; animation: gowspin 5s linear infinite; }
+.gp-sc.gp-stop .gow-rot, .gp-sc.gp-paused .gow-rot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .gp-sc .gow-rot { animation: none; } }
 
 /* 落差の帯（turbBandSvg） */
 .gt-band { display: block; width: 100%; max-width: 360px; height: auto; margin: 6px auto 2px; }

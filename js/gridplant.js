@@ -606,11 +606,11 @@ export function openPlantView(opts = {}) {
   if (!Gm.PLANT_VIEW[p0.type]) {
     // 水力（gridhydro.js）・原子力（gridnuke.js、1.52.0）は別の画面。同じ地点の切り替えで行き来する
     const seq = openSeq;
-    const nuc = p0.type === 'nuclear', cc = p0.type === 'ccFire', geo = p0.type === 'geo'; // 1.69.0 コンバインドサイクル（gridccview.js）・1.72.0 地熱（gridgeoview.js）
-    (nuc ? import('./gridnuke.js') : cc ? import('./gridccview.js') : geo ? import('./gridgeoview.js') : import('./gridhydro.js')).then((m) => {
+    const nuc = p0.type === 'nuclear', cc = p0.type === 'ccFire', geo = p0.type === 'geo', ow = p0.type === 'owind'; // 1.82.0 洋上風力（gridowview.js）・ 1.69.0 コンバインドサイクル（gridccview.js）・1.72.0 地熱（gridgeoview.js）
+    (nuc ? import('./gridnuke.js') : cc ? import('./gridccview.js') : geo ? import('./gridgeoview.js') : ow ? import('./gridowview.js') : import('./gridhydro.js')).then((m) => {
       if (seq !== openSeq) return;
-      otherCloser = nuc ? m.closeNukeView : cc ? m.closeCcView : geo ? m.closeGeoView : m.closeHydroView;
-      (nuc ? m.openNukeView : cc ? m.openCcView : geo ? m.openGeoView : m.openHydroView)({ ...opts, onSwitchPlant: (nid) => openPlantView({ ...opts, plantId: nid }) });
+      otherCloser = nuc ? m.closeNukeView : cc ? m.closeCcView : geo ? m.closeGeoView : ow ? m.closeOwView : m.closeHydroView;
+      (nuc ? m.openNukeView : cc ? m.openCcView : geo ? m.openGeoView : ow ? m.openOwView : m.openHydroView)({ ...opts, onSwitchPlant: (nid) => openPlantView({ ...opts, plantId: nid }) });
     });
     return true;
   }

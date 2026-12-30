@@ -21,7 +21,7 @@ import { nightKw } from './gridnight.js';
 import { acFlow } from './gridac.js';
 import { BESS_DROOP, bessAt, bessPlan, bessRun, bessShadow, bessUsable, isInv, storeMax } from './gridbess.js';
 import { inertiaBase, inertiaShort, plantH, spinKw, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
-import { isKeep as isKeepVre, isVre, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
+import { isKeep as isKeepVre, isVre, owNow, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
 // ---- 設備の状態 ----
 export const P = (p) => PLANTS[p.type];
@@ -63,6 +63,7 @@ export function plantStatus(G, lc, p) {
   if (isVre(p.type)) { // 1.54.0
     const out = G.last?.plants?.[p.id] || 0, bar = Math.max(0, Math.min(100, (out / Math.max(p.kw, 1)) * 100));
     if ((G.last?.curtail?.[p.id] || 0) > 1e-6) return { cls: 'min', label: '抑制中', bar };
+    if (p.type === 'owind' && !(out > 1e-6) && owNow(G, p, Math.max(0, t - 1)).storm) return { cls: 'wait', label: '強風で停止', bar }; // 1.82.0
     return out > 1e-6 ? { cls: 'run', label: '発電中', bar } : { cls: 'wait', label: p.type === 'pv' ? '日射待ち' : '風待ち', bar };
   }
   if (p.type === 'bess') { // 1.56.0
@@ -2358,7 +2359,7 @@ function vreWhy(G, p, r, t) {
   if (p.idle) return { k: 'idle' };
   if (r?.black) return { k: 'black', h: Math.max(0, (G.black[p.site] || t) - t) };
   const able = vreKw(G, p, t);
-  if (!(able > 1e-6)) return { k: p.type === 'pv' ? 'night' : 'calm' };
+  if (!(able > 1e-6)) return { k: p.type === 'pv' ? 'night' : p.type === 'owind' && owNow(G, p, t).storm ? 'storm' : 'calm' };
   if (!r?.vre) return { k: 'noSync' };
   const cut = r.curtail.get(p.id) || 0;
   return cut > 1e-6 ? { k: 'curtail', cut, able } : { k: 'vre', able };
@@ -2574,6 +2575,7 @@ export function plantWhyText(G, p, w) {
     case 'build': return `工事中（あと${hh(w.h)}）`;
     case 'turbWork': return `水車の取り替え中（あと${hh(w.h)}）`;
     case 'night': return '日が出ていないので、発電していない';
+    case 'storm': return '風が強すぎるので、風車を止めている（羽根を風と平行にして、力を逃がす）'; // 1.82.0
     case 'calm': return evOn(G, 'typhoon') ? '台風で風が強すぎるので、風車を止めている' : '風が弱いので、発電していない（3 m/s から回り始める）';
     case 'noSync': return 'つながった網で、回っている発電機がない。パワーコンディショナは網の電圧に合わせて動くので、いまは送れない';
     case 'batIn': return w.sur ? '余った電気をためている' : '夜の余力でためている';

@@ -22,6 +22,7 @@ import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { geoBuildHtml } from './gridgeoui.js'; // 1.72.0
 import { vreBuildHtml } from './gridvreui.js';
+import { owBuildHtml } from './gridowui.js'; // 1.82.0
 import { ugBuildHtml } from './gridugui.js';
 import { cbPreviewHtml, cbSwapBody } from './gridcbui.js';
 import { busLineNote, busSwapBody } from './gridbusui.js';
@@ -48,6 +49,7 @@ const TYPE_ICON = {
   coal: '<path d="M4 20V11l5 3v-3l5 3V7h3v13z"/><path d="M15 5c0-2 2-2 2-3.5"/>',
   hydro: '<path d="M3 17c2 0 2-1.5 4.5-1.5S10 17 12 17s2-1.5 4.5-1.5S19 17 21 17M3 21c2 0 2-1.5 4.5-1.5S10 21 12 21s2-1.5 4.5-1.5S19 21 21 21"/><path d="M12 3c-2.5 4-4 5.8-4 7.8a4 4 0 0 0 8 0C16 8.8 14.5 7 12 3z"/>',
   geo: '<path d="M3 20h18M4 20v-6h7v6M13 20l1.5-8h4l1.5 8"/><path d="M15 9c-1.6-2 1.6-2.6 0-5M18.6 9c-1.6-2 1.6-2.6 0-5M7.5 14v-4"/>', // 1.72.0
+  owind: '<path d="M12 17V9M12 9V2.5M12 9l5.6 3.2M12 9l-5.6 3.2"/><path d="M3 19c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0 3-1.4 4.5 0 3 1.4 4.5 0"/>', // 1.82.0
   sub: '<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="9.5" cy="12.5" r="3"/><circle cx="14.5" cy="12.5" r="3"/>',
   conv: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 11c1.2-2.2 2.4-2.2 3.6 0s2.4 2.2 3.6 0M6 15h12"/>',
   fc: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M14 7.5L17 10l-3 2.5M17 14H7M10 11.5L7 14l3 2.5"/>',
@@ -56,7 +58,7 @@ const TYPE_ICON = {
   micro: '<path d="M12 21V11M8 21h8M7 9a5 5 0 0 1 10 0M4.5 6.5a8.5 8.5 0 0 1 15 0"/><circle cx="12" cy="10" r="1.5"/>', // 1.15.0 マイクロ波
   lab: '<rect x="5" y="10" width="14" height="10" rx="1"/><path d="M12 10V3M9 6l3-3 3 3M9 14h2M13 14h2"/>',
 };
-const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'lab' ? TYPE_ICON.lab : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : c.key === 'geo' ? TYPE_ICON.geo: Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
+const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'lab' ? TYPE_ICON.lab : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : c.key === 'geo' ? TYPE_ICON.geo : c.key === 'owind' ? TYPE_ICON.owind : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
 // 地図の座標 → メニューの層（.gmid）の中の座標。地図は動かないので getScreenCTM を1回見るだけ
 function toBox(x, y) {
   const svg = document.querySelector('[data-top]');
@@ -980,7 +982,10 @@ export function renderBuildCardInto(sb) {
     // 1.72.0 地熱：自分で選ぶまでは、シングルフラッシュと史実に近い温度
     const isGeo = U.B.type === 'geo';
     if (isGeo && U.B.gm === 'double' && Gm.techCheck(g, lc, { flash: 'double' }, false)) U.B.gm = 'single';
-    const ccSpec = isGeo ? Gm.geoSpec(U.B.site, U.B.gm, U.B.gT) : isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : U.B.type === 'bess' ? Gm.bessSpec(U.B.bt, U.B.bh) : {}; // 1.76.0 電池の種類と時間
+    // 1.82.0 洋上風力：自分で選ぶまでは、4.2 MW・直径の 7 倍
+    const isOw = U.B.type === 'owind';
+    if (isOw && Gm.OW_TURBS[U.B.wt]?.tech && Gm.techCheck(g, lc, { ow: Gm.OW_TURBS[U.B.wt].tech }, false)) U.B.wt = 't4';
+    const ccSpec = isOw ? Gm.owSpec(U.B.wt, U.B.sp) : isGeo ? Gm.geoSpec(U.B.site, U.B.gm, U.B.gT) : isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : U.B.type === 'bess' ? Gm.bessSpec(U.B.bt, U.B.bh) : {}; // 1.76.0 電池の種類と時間
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx, ...ccSpec });
     const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}), ...(isCC ? { kw: U.B.size, ...ccSpec } : {}) };
     const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
@@ -1039,6 +1044,7 @@ export function renderBuildCardInto(sb) {
     if (isCC) turbCtrl = ccBuildHtml(g, lc, asP);
     if (isGeo) turbCtrl = geoBuildHtml(g, lc, U.B.site, U.B.size, ccSpec);
     if (isBat) turbCtrl = bessBuildHtml(g, U.B.size, ccSpec);
+    else if (isOw) turbCtrl = owBuildHtml(g, lc, U.B.site, U.B.size, ccSpec);
     else if (isV) turbCtrl = vreBuildHtml(g, U.B.type, U.B.site, U.B.size);
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
     if (q.hz === true) {
@@ -1263,6 +1269,8 @@ export function renderBuildCardInto(sb) {
   on('[data-brx]', 'click', (e) => ((U.B.rx = e.currentTarget.dataset.brx), (U.B.rxPick = true), syncSheet(true)));
   on('[data-bgt]', 'click', (e) => ((U.B.gt = e.currentTarget.dataset.bgt), (U.B.gtPick = true), syncSheet(true))); // 1.69.0
   on('[data-bgm]', 'click', (e) => ((U.B.gm = e.currentTarget.dataset.bgm), syncSheet(true))); // 1.72.0
+  on('[data-bwt]', 'click', (e) => ((U.B.wt = e.currentTarget.dataset.bwt), syncSheet(true))); // 1.82.0
+  on('[data-bwsp]', 'click', (e) => ((U.B.sp = Number(e.currentTarget.dataset.bwsp)), syncSheet(true)));
   on('[data-bbt]', 'click', (e) => ((U.B.bt = e.currentTarget.dataset.bbt), (U.B.bh = null), syncSheet(true))); // 1.76.0
   on('[data-bbh]', 'click', (e) => ((U.B.bh = Number(e.currentTarget.dataset.bbh)), syncSheet(true)));
   on('[data-bgeot]', 'click', (e) => ((U.B.gT = Number(e.currentTarget.dataset.bgeot)), syncSheet(true)));

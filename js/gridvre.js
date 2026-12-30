@@ -4,10 +4,12 @@
 
 import { nodeOf, nodesOf, PUMPED_HOURS, seasonOf, YEAR_DAYS } from './griddata.js';
 import { addReport, fmtKw } from './gridevents.js';
+import { isOw, owFlow, owSite } from './gridow.js'; // 1.82.0
 import { evOn, flowHash, flowRegionOf, loadKw, plantReady, rainOf } from './gridnet.js';
 
-export const VRE_TYPES = ['pv', 'wind']; // 建てる発電所
-export const isVre = (type) => type === 'pv' || type === 'wind' || type === 'roof'; // roof＝住宅の屋根（1.54.1。G.plants には入れず、網を作るときに足す）
+export const VRE_TYPES = ['pv', 'wind', 'owind']; // 建てる発電所
+export const isWind = (type) => type === 'wind' || type === 'owind'; // 1.82.0 洋上風力も、グラフと発電の内訳では「風力」
+export const isVre = (type) => type === 'pv' || isWind(type) || type === 'roof'; // roof＝住宅の屋根（1.54.1。G.plants には入れず、網を作るときに足す）
 
 // ---- 日射（太陽光）----
 export const PV_K = 0.85; // パネルの温度・汚れ・パワーコンディショナの損失をまとめた係数
@@ -34,7 +36,7 @@ export const pvFactor = (G, site, t) => {
 
 // ---- 風（風力）----
 export const WIND = { cutIn: 3, rated: 12, cutOut: 25, sea: [1.05, 0.8, 0.95, 1.2], mean: 6, meanSnow: 7 };
-export const windMean = (G, site) => (flowRegionOf(G, site) === 'snow' ? WIND.meanSnow : WIND.mean);
+export const windMean = (G, site) => (nodeOf(G, site)?.ow ? owSite(site).v : flowRegionOf(G, site) === 'snow' ? WIND.meanSnow : WIND.mean);
 export const windPower = (v) => (v < WIND.cutIn || v >= WIND.cutOut ? 0 : v >= WIND.rated ? 1 : (v / WIND.rated) ** 3);
 const IDX = new Map(); // 地点の並び（地形ごと）→ 地点の番号
 function nodeIndex(G, site) {
@@ -54,9 +56,11 @@ export function windAt(G, site, t) {
 export const windStop = (G, t) => !!evOn(G, 'typhoon', t); // 台風の間は止める（25 m/s を超える）
 export const windFactor = (G, site, t) => (windStop(G, t) ? 0 : windPower(windAt(G, site, t)));
 
-// 出力の割合（定格に対する割合）と、この 1 時間に出せる kW
-export const vreFactor = (G, type, site, t) => (type === 'pv' ? pvFactor(G, site, t) : type === 'wind' ? windFactor(G, site, t) : 0);
-export const vreKw = (G, p, t) => (p.type === 'roof' ? roofKw(G, p, t).out : p.kw * vreFactor(G, p.type, p.site, t));
+// 1.82.0 洋上風力：高さ 80 m の風から、後流・海底ケーブルの損失まで（台風の間は全部止める）
+export const owNow = (G, p, t) => owFlow(p, windStop(G, t) ? 40 : windAt(G, p.site, t));
+// 出力の割合（定格に対する割合）と、この 1 時間に出せる kW。洋上風力は、風車と間隔のある p を渡す
+export const vreFactor = (G, type, site, t, p = null) => (type === 'pv' ? pvFactor(G, site, t) : type === 'wind' ? windFactor(G, site, t) : type === 'owind' && p ? owNow(G, p, t).out / p.kw : 0);
+export const vreKw = (G, p, t) => (p.type === 'roof' ? roofKw(G, p, t).out : isOw(p) ? owNow(G, p, t).out : p.kw * vreFactor(G, p.type, p.site, t));
 // 網の太陽光・風力がその時刻に出せる kW の合計（見込みにも使う。天気は種で決まるので当たる）
 export function vreNetKw(G, net, t) {
   if (!net.vre?.length) return 0;
@@ -66,7 +70,8 @@ export function vreNetKw(G, net, t) {
 }
 // 1 年の平均の出力の割合（設備利用率）：季節ごとに、天気・風の平均を種と日から数える。建てる画面用（台風は入れない）
 const CF = new Map();
-export function vreCf(G, type, site) {
+export function vreCf(G, type, site, p = null) {
+  if (type === 'owind') return p ? owYearOf(G, p).cf : 0;
   const key = `${G.seed}|${G.terrain}|${type}|${site}`;
   if (CF.has(key)) return CF.get(key);
   let s = 0;
@@ -75,6 +80,18 @@ export function vreCf(G, type, site) {
   if (CF.size > 200) CF.clear();
   CF.set(key, s / H);
   return s / H;
+}
+
+// 1.82.0 洋上風力の 1 年：設備利用率 cf・後流で減る割合 wake・ケーブルなどの損失 loss・送る上限で切る割合 cut（台風は入れない）
+export function owYearOf(G, p) {
+  const key = `${G.seed}|${G.terrain}|ow|${p.site}|${p.wt}|${p.sp}|${p.kw}`;
+  if (CF.has(key)) return CF.get(key);
+  const H = 24 * YEAR_DAYS, a = { free: 0, wake: 0, on: 0, cut: 0, loss: 0, out: 0 };
+  for (let t = 0; t < H; t++) { const f = owFlow(p, windAt(G, p.site, t)); for (const k in a) a[k] += f[k]; }
+  if (CF.size > 200) CF.clear();
+  const r = { cf: a.out / H / p.kw, wake: 1 - a.wake / Math.max(1e-9, a.free), loss: a.loss / Math.max(1e-9, a.out + a.loss), cut: a.cut / Math.max(1e-9, a.on), out: a.out / H };
+  CF.set(key, r);
+  return r;
 }
 
 // ---- 1.54.1 住宅の屋根の太陽光。町ごと ＝ 家庭の契約 × min(1, 0.15 × 現代に入ってからの年数)。保存するのは G.era7At だけ ----
@@ -192,7 +209,7 @@ export const CURTAIL_FACT = '史実：2018年10月13日、九州本土で太陽�
 export const CURTAIL_UNITS = ['generation-U10', 'denken3-denryoku-U04', 'power-system-U05'];
 export function curtailHour(G, r, t) {
   const cut = { pv: 0, wind: 0 };
-  for (const p of r.net.vre) cut[p.type === 'wind' ? 'wind' : 'pv'] += r.curtail.get(p.id) || 0; // 屋根も太陽光に
+  for (const p of r.net.vre) cut[isWind(p.type) ? 'wind' : 'pv'] += r.curtail.get(p.id) || 0; // 屋根も太陽光に
   const sum = cut.pv + cut.wind;
   if (!(sum > 1)) return;
   const d = Math.floor(t / 24);

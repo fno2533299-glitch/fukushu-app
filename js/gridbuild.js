@@ -3,6 +3,7 @@
 
 import { stabTick } from './gridstab.js';
 import { CC_AXES, CC_CLASSES, ccUnits, unitKwOf } from './gridcc.js';
+import { isOw, OW_FOUNDS, OW_TURBS, owArea, owCostK, owCount, owSite, owSpec, owUsed } from './gridow.js'; // 1.82.0
 import { GEO_MODES, geoCostK, geoFlow, geoSpec, geoUsed } from './gridgeo.js';
 import { busLineBase, busTick } from './gridbus.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
@@ -87,6 +88,7 @@ export function siteAllows(G, type, siteId) {
   if (at === 'coast') return !!n.town && n.tags.includes('coast');
   if (at === 'nuclear') return !!n.npp;
   if (at === 'geo') return !!n.geo;
+  if (at === 'owind') return !!n.ow;
   if (at === 'pumped') return !!n.pumped || (!!n.hydro && (!!n.pond || !!n.dam));
   if (at === 'hydro') return !!n.hydro;
   if (at === 'dam') return !!n.hydro && !!n.dam;
@@ -180,6 +182,8 @@ export const STRAIT_WIDE = '海の上の長さが 3 km を超える。この海�
 export const STRAIT_HISTORY = '史実モードでは、海峡を渡る線は関門（1945年）と中四幹線（1962年、E5 から）だけ';
 export const CABLE_HISTORY = '史実モードでは、海底ケーブルの連系はない（海を越えた連系は関門・中四・北本だけ）';
 export const CABLE_TOO_LONG = '海の上が長すぎる（150 km をこえるケーブルはこの時代にはない）';
+// 1.82.0 五島は、史実でも九州と海底ケーブルでつながっている（2005 年 五島連系設備）。史実モードでも引ける
+export const isGotoCable = (G, a, b) => { const i = [a, b].map((x) => nodeOf(G, x)?.island); return i.includes('五島') && i.includes('九州'); };
 // 島をまたぐ見積もり：{ ok:false, why, sea:true } か { ok:true, seaKm?, hop?, cableKm? }
 function straitCheck(G, lc, a, b, K) {
   const era = G?.era || 1;
@@ -201,7 +205,7 @@ function straitCheck(G, lc, a, b, K) {
     return { ok: true, seaKm: hop.seaKm, hop };
   }
   if (era < CABLE_ERA) return { ok: false, why: hist ? STRAIT_HISTORY : STRAIT_WIDE, sea: true, strait: true };
-  if (hist) return { ok: false, why: CABLE_HISTORY, sea: true, cable: true };
+  if (hist && !isGotoCable(G, a, b)) return { ok: false, why: CABLE_HISTORY, sea: true, cable: true };
   const ck = isJapan(G) ? seaDist(a, b) : null;
   if (ck == null) return { ok: false, why: CABLE_TOO_LONG, sea: true, cable: true };
   const gc = gateCheck(lc, ['cable'], true);
@@ -210,14 +214,14 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null, bt = null, bh = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null, bt = null, bh = null, wt = null, sp = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
   const vre = isInv(type);
   const st = eraStatus(G, Math.max(D.era, size[2]?.era || 0), 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
-  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'wind' ? '風が強い、海沿いの町だけ' : type === 'bess' ? '蓄電池は町に建てる' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'geo' ? '地熱発電所は、地下に熱い蒸気がある地点だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
+  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'owind' ? '洋上風力は、風車を建てる海のある地点だけ' : type === 'wind' ? '風が強い、海沿いの町だけ' : type === 'bess' ? '蓄電池は町に建てる' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'geo' ? '地熱発電所は、地下に熱い蒸気がある地点だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
@@ -247,6 +251,14 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
     if (ct) return { ...ct, why: `「${ct.techName}」を経営のパネルで研究すると選べる` };
     const F = geoFlow(site, geo.gm, geo.gT), used = geoUsed(G.plants, site);
     if (used + kw / F.kw > 1 + 1e-9) return { ok: false, why: `この地点の蒸気で出せるのは、この方式と温度で ${fmtKw(F.kw)} まで${used > 0 ? `（いま ${Math.round(used * 100)}% を使っている）` : ''}` };
+  }
+  // 1.82.0 洋上風力：風車の大きさと間隔（渡されなければ 4.2 MW・直径の 7 倍）。基礎は水深で決まる
+  const ow = type === 'owind' ? owSpec(wt, sp) : null;
+  if (ow) {
+    const S = owSite(site), F = OW_FOUNDS[S.f], ct = (F.tech && techCheck(G, lc, { ow: F.tech }, false)) || (OW_TURBS[ow.wt].tech && techCheck(G, lc, { ow: OW_TURBS[ow.wt].tech }, false));
+    if (ct) return { ...ct, why: `「${ct.techName}」を経営のパネルで研究すると使える` };
+    const need = owArea(owCount(kw, ow.wt), ow.wt, ow.sp), used = owUsed(G.plants, site);
+    if (used + need > S.A + 1e-9) return { ok: false, why: `海が足りない：この並べ方には ${need.toFixed(0)} km² いる（使えるのは ${S.A} km²${used > 0 ? `、いま ${used.toFixed(0)} km² を使っている` : ''}）` };
   }
   // 1.76.0 電池の種類と時間（渡されなければ種類なし＝前と同じ蓄電池）
   const bat = type === 'bess' && bt ? { bt, bh: Number(bh) || BESS_KINDS[bt]?.def } : null;
@@ -279,16 +291,17 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   if (cc) cost *= CC_CLASSES[cc.gt].cost;
   if (geo) cost *= geoCostK(site, geo.gm, geo.gT); // 井戸の分は、同じ出力に要る井戸の数で変わる
   if (bat) cost *= bessCostK(bat);
+  if (ow) cost *= owCostK(site, ow.wt, ow.sp, kw).k; // 風車・基礎・据え付け・海底ケーブル
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(bat || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(bat || {}), ...(ow || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(q.bt ? { bt: q.bt, bh: q.bh, cyc: 0 } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(q.bt ? { bt: q.bt, bh: q.bh, cyc: 0 } : {}), ...(q.wt ? { wt: q.wt, sp: q.sp } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && spec.type !== 'geo' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };

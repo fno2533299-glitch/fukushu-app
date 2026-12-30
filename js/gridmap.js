@@ -802,7 +802,7 @@ function volRing(g, id, x, y, r) {
 function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null, hzNo = false }) {
   const t = g.t;
   const mode = !U.B ? (selId === n.id ? ' sel' : '') : c === 'sel' ? ' sel' : c ? ' gcan' : hzNo && full ? ' ghzno' : ' gdim'; // 1.6.4 周波数違い：絵は薄く、札は読めるように
-  const kind = n.town ? 'gtownn' : n.fc ? 'gsite gfcn' : n.coal ? 'gsite gcoaln' : n.geo ? 'gsite ggeon' : n.game ? 'gsite ggame' : 'gsite';
+  const kind = n.town ? 'gtownn' : n.fc ? 'gsite gfcn' : n.coal ? 'gsite gcoaln' : n.geo ? 'gsite ggeon' : n.ow ? 'gsite gowin' : n.game ? 'gsite ggame' : 'gsite';
   const cls = `gnode ${kind}${mode}${open ? '' : ' gclosed'}${full ? '' : ' gdot'}`;
   const plants = g.plants.filter((p) => p.site === n.id);
   const subs = g.subs.filter((v) => v.town === n.id);
