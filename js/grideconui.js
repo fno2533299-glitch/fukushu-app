@@ -283,8 +283,8 @@ export function appMarginalHtml(g, lc, appId) {
   let line = '';
   if (mc.kind === 'short') {
     line = '受けると増える燃料費：<b class="gneg">足りない（発電所を足す必要がある）</b>';
-  } else if (mc.kind === 'hydro') {
-    line = `受けると増える燃料費：<b>燃料費は増えない（水力）</b>（ピークの ${mc.hour}時。売値 ${mc.rate} 円/kWh）`;
+  } else if (mc.kind === 'hydro' || mc.kind === 'geo') {
+    line = `受けると増える燃料費：<b>燃料費は増えない（${mc.kind === 'geo' ? '地熱' : '水力'}）</b>（ピークの ${mc.hour}時。売値 ${mc.rate} 円/kWh）`;
   } else {
     line = `受けると増える燃料費：約 <b>${mc.cost.toFixed(1)} 円/kWh</b>（ピークの ${mc.hour}時。売値 ${mc.rate} 円/kWh） <small>※送電の損失は別</small>`;
   }

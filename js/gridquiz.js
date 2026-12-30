@@ -52,6 +52,14 @@ export async function openPlantFromGrid(plantId) {
       const what = `${Gm.nodeOf(g, q.plant.site).name}の${Gm.PLANTS[q.plant.type].short}の改造（${q.mod.name}）`;
       return pay(q, what, () => Gm.startPlantMod(G(), learningNow(), id, key), null, 'plantMod', mode);
     },
+    // 1.72.0 地熱の補充井
+    payWellHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '補充井を掘る')}`,
+    onPayWell: (id, mode) => {
+      const g = G(), lc = learningNow();
+      const q = Gm.quoteGeoWell(g, lc, id);
+      if (!q.ok) return A.toast(q.why);
+      return pay(q, `${Gm.nodeOf(g, q.plant.site).name}の補充井`, () => Gm.startGeoWell(G(), learningNow(), id), null, 'geoWell', mode);
+    },
     // 1.48.0 水車の取り替え：費用の行と払うボタン
     paySwapHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '取り替え工事を始める')}`,
     onPayTurbSwap: (id, to, mode) => {

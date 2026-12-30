@@ -65,8 +65,8 @@ export const MAP_DEFS = `<defs><radialGradient id="gtownglow"><stop offset="0" s
 
 // ---- 発電所・変電所のアイコン ----
 // 種類 → 絵の形。石炭火力（直流・交流・大型）は建物と煙突、流れ込み式は水車小屋、調整池式はダム、変電所は鉄の骨組みと変圧器
-export const ICON_OF = { pv: 'pv', wind: 'wind', bess: 'bess', dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', ccFire: 'bigcoal', nuclear: 'nuclear', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', lab: 'lab', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc', hvdc: 'fc' };
-const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'ccFire', 'nuclear', 'ror', 'pond', 'dam', 'pumped', 'pv', 'wind', 'bess', 'sub', 'lab', 'rotary', 'mercury', 'fcMercury', 'fcThyristor', 'hvdc'];
+export const ICON_OF = { pv: 'pv', wind: 'wind', bess: 'bess', dcCoal: 'coal', acCoal: 'coal', bigCoal: 'bigcoal', oilFire: 'bigcoal', lngFire: 'bigcoal', ccFire: 'bigcoal', nuclear: 'nuclear', geo: 'geo', ror: 'wheel', pond: 'dam', dam: 'dam', pumped: 'dam', sub: 'sub', lab: 'lab', rotary: 'conv', mercury: 'conv', fcMercury: 'fc', fcThyristor: 'fc', hvdc: 'fc' };
+const ORDER = ['dcCoal', 'acCoal', 'bigCoal', 'oilFire', 'lngFire', 'ccFire', 'nuclear', 'geo', 'ror', 'pond', 'dam', 'pumped', 'pv', 'wind', 'bess', 'sub', 'lab', 'rotary', 'mercury', 'fcMercury', 'fcThyristor', 'hvdc'];
 // 大きさの段（1〜3）：その種類の大きさの一覧のどのあたりか（同じ種類が複数あれば合計の出力で）
 export function sizeTier(type, kw) {
   if (type === 'lab') return 2;
@@ -161,6 +161,8 @@ const SHAPE = {
   coal: '<path class="gi-b" d="M-8 8V0l4-3v3l4-3v3h2V-6h3.5V8z"/><path class="gi-w" d="M-6 3h2M-2 3h2"/><g class="gsmoke gsync"><path d="M3.8-7c-1.6-2 1.6-3 0-5.4"/></g>',
   bigcoal: '<path class="gi-b" d="M-9 8V-1l4-3v3l4-3v3h1V-7h3V0h1.4V-7h3V8z"/><path class="gi-w" d="M-7 3h2M-3 3h2"/><g class="gsmoke gsync"><path d="M1.5-8c-1.6-2 1.6-3 0-5.4"/><path d="M5.9-8c-1.6-2 1.6-3 0-5.4"/></g>',
   nuclear: '<path class="gi-b" d="M-8.5 8V0a5.5 5.5 0 0 1 11 0V8z"/><rect class="gi-b" x="2.5" y="1" width="6" height="7" rx="1"/><circle class="gi-w" cx="-3" cy="2" r="2"/>',
+  // 1.72.0 地熱＝平たい建屋と、湯気の上がる冷却塔
+  geo: '<path class="gi-b" d="M-9.4 8V1.6H-1V8zM.6 8L1.6-1.4H8.4L9.4 8z"/><path class="gi-w" d="M-7.4 4.4h1.8M-4.4 4.4h1.8"/><g class="gsmoke gsync"><path d="M3.4-3c-1.6-2 1.6-3 0-5.4"/><path d="M6.8-3c-1.6-2 1.6-3 0-5.4"/></g>',
   wheel: '<path class="gi-b" d="M-9 8V-1l5-4 5 4V8z"/><g class="gwheel gsync"><circle cx="4.5" cy="2.5" r="4.6" class="gi-r"/><path class="gi-s" d="M4.5-2.1v9.2M-.1 2.5h9.2M1.2-.8l6.6 6.6M7.8-.8L1.2 5.8"/></g><path class="gwater gsync" d="M-9.5 9.4q1.6-1.6 3.2 0t3.2 0 3.2 0 3.2 0 3.2 0 3.2 0"/>',
   dam: '<path class="gi-lake" d="M-10-4h7V8h-7z"/><path class="gi-b" d="M-3-8h3.4L7 8H-3z"/><path class="gspray gsync" d="M7.4 3.6q2 1.6 2.4 4.4M5.6 1q3 1.2 4.2 2.6"/>',
   // 1.54.0 太陽光＝傾けたパネルの列、風力＝3 枚羽根の風車（発電しているときだけ回る。見えない円で回転の中心をそろえる）

@@ -20,6 +20,7 @@ import { rxIconSvg } from './gridnuke.js';
 import { info } from './help.js';
 import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
+import { geoBuildHtml } from './gridgeoui.js'; // 1.72.0
 import { vreBuildHtml } from './gridvreui.js';
 import { ugBuildHtml } from './gridugui.js';
 import { cbPreviewHtml, cbSwapBody } from './gridcbui.js';
@@ -44,6 +45,7 @@ const MI_ICON = {
 const TYPE_ICON = {
   coal: '<path d="M4 20V11l5 3v-3l5 3V7h3v13z"/><path d="M15 5c0-2 2-2 2-3.5"/>',
   hydro: '<path d="M3 17c2 0 2-1.5 4.5-1.5S10 17 12 17s2-1.5 4.5-1.5S19 17 21 17M3 21c2 0 2-1.5 4.5-1.5S10 21 12 21s2-1.5 4.5-1.5S19 21 21 21"/><path d="M12 3c-2.5 4-4 5.8-4 7.8a4 4 0 0 0 8 0C16 8.8 14.5 7 12 3z"/>',
+  geo: '<path d="M3 20h18M4 20v-6h7v6M13 20l1.5-8h4l1.5 8"/><path d="M15 9c-1.6-2 1.6-2.6 0-5M18.6 9c-1.6-2 1.6-2.6 0-5M7.5 14v-4"/>', // 1.72.0
   sub: '<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="9.5" cy="12.5" r="3"/><circle cx="14.5" cy="12.5" r="3"/>',
   conv: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 11c1.2-2.2 2.4-2.2 3.6 0s2.4 2.2 3.6 0M6 15h12"/>',
   fc: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M14 7.5L17 10l-3 2.5M17 14H7M10 11.5L7 14l3 2.5"/>',
@@ -52,7 +54,7 @@ const TYPE_ICON = {
   micro: '<path d="M12 21V11M8 21h8M7 9a5 5 0 0 1 10 0M4.5 6.5a8.5 8.5 0 0 1 15 0"/><circle cx="12" cy="10" r="1.5"/>', // 1.15.0 マイクロ波
   lab: '<rect x="5" y="10" width="14" height="10" rx="1"/><path d="M12 10V3M9 6l3-3 3 3M9 14h2M13 14h2"/>',
 };
-const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'lab' ? TYPE_ICON.lab : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
+const typeIcon = (c) => (c.b.startsWith('rm:') ? MI_ICON.rm : c.kind === 'line' ? TYPE_ICON.line : c.kind === 'link' ? TYPE_ICON.micro : c.kind === 'ctrl' ? TYPE_ICON.sub : c.kind === 'lab' ? TYPE_ICON.lab : c.kind === 'hvdc' ? TYPE_ICON.fc : c.kind === 'sub' ? TYPE_ICON.sub : c.kind === 'conv' ? TYPE_ICON.conv : c.kind === 'fc' ? TYPE_ICON.fc : c.kind === 'cap' ? TYPE_ICON.cap : c.key === 'geo' ? TYPE_ICON.geo: Gm.PLANTS[c.key].coal ? TYPE_ICON.coal : TYPE_ICON.hydro);
 // 地図の座標 → メニューの層（.gmid）の中の座標。地図は動かないので getScreenCTM を1回見るだけ
 function toBox(x, y) {
   const svg = document.querySelector('[data-top]');
@@ -789,6 +791,7 @@ export function pick(id) {
     const sizes = D.sizes.filter((z) => Gm.eraStatus(g, Math.max(D.era, z[2]?.era || 0), 0, lc) !== 'no');
     const fit = sizes.find((z) => Gm.quotePlant(g, lc, { type: U.B.type, kw: z[0], site: id }).ok) || sizes[0];
     if (!U.B.size || !sizes.some((z) => z[0] === U.B.size)) U.B.size = fit[0];
+    if (U.B.type === 'geo') U.B.gT = null; // 1.72.0 地点を変えたら、温度はその地点の史実に近い値から
     U.B.rxPick = false; // 1.52.0 地点を変えたら、炉型はその地点の史実の型から
     if (Gm.isHydroType(U.B.type)) U.B.turb = Gm.defaultOpenTurbine(g, lc, U.B.type, Gm.nodeOf(g, id));
   } else if (U.B.kind === 'line' || U.B.kind === 'hvdc' || U.B.kind === 'link') {
@@ -954,7 +957,10 @@ export function renderBuildCardInto(sb) {
       if (!U.B.gtPick || !ccOpen(g, lc, U.B.gt)) U.B.gt = Object.keys(Gm.CC_CLASSES).filter((k) => ccOpen(g, lc, k)).pop() || 't11';
       U.B.ax ||= 'single';
     }
-    const ccSpec = isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : {};
+    // 1.72.0 地熱：自分で選ぶまでは、シングルフラッシュと史実に近い温度
+    const isGeo = U.B.type === 'geo';
+    if (isGeo && U.B.gm === 'double' && Gm.techCheck(g, lc, { flash: 'double' }, false)) U.B.gm = 'single';
+    const ccSpec = isGeo ? Gm.geoSpec(U.B.site, U.B.gm, U.B.gT) : isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : {};
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx, ...ccSpec });
     const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}), ...(isCC ? { kw: U.B.size, ...ccSpec } : {}) };
     const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
@@ -965,6 +971,8 @@ export function renderBuildCardInto(sb) {
       ? '燃料も起動もいらない。いつも先に使う'
       : D.coal
       ? `熱効率 ${pct1(Gm.plantLo(asP))}〜${pct1(Gm.plantTop(asP))}%（いま ${(Gm.plantEff(asP, lc, g) * 100).toFixed(1)}%）・起動 ${Gm.dssOn(g, { type: U.B.type }) ? `${Math.ceil(D.start / 3)}〜${D.start}` : D.start}時間・最低出力 ${pct(isCC ? Gm.plantMin(asP) : D.min)}${U.B.type === 'nuclear' ? `・定期検査 1年に1回 ${Gm.nucInspDays(asP)}日停止${Mn.realText(Gm.nucInspDays(asP) * 24)}（修理費なし）` : ''}`
+      : isGeo
+        ? '燃料なし。天気にも季節にも左右されず、昼も夜も同じ出力で動く。井戸の蒸気は、使ううちに少しずつ減る'
       : U.B.type === 'ror'
         ? '燃料なし。出力は川の流量しだい（春 1.3・夏 1.0・秋 0.9・冬 0.6）'
         : U.B.type === 'dam'
@@ -1009,6 +1017,7 @@ export function renderBuildCardInto(sb) {
       turbCtrl = `<div class="gturbpick"><p class="small">炉型${info('reactor')}（建てたあとは変えられない）</p><div class="gturbgrid grxgrid">${btns}</div><p class="small">${RX_LINE[U.B.rx]}</p>${nucNode?.hRx ? `<p class="small">史実では ${Gm.REACTORS[nucNode.hRx].short}（${nucNode.year} 年）</p>` : ''}</div>`;
     }
     if (isCC) turbCtrl = ccBuildHtml(g, lc, asP);
+    if (isGeo) turbCtrl = geoBuildHtml(g, lc, U.B.site, U.B.size, ccSpec);
     if (isBat) turbCtrl = bessBuildHtml(g, U.B.size);
     else if (isV) turbCtrl = vreBuildHtml(g, U.B.type, U.B.site, U.B.size);
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
@@ -1024,12 +1033,12 @@ export function renderBuildCardInto(sb) {
       : '';
     if (D.ac && !isV && lc.gate.freq && q.hz !== true) {
       const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
-      const pv = Gm.govPreview(g, lc, { ...ccSpec, site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: U.B.type === 'nuclear' ? { mode: 'limit', droop: 0.05 } : U.B.gov });
+      const pv = Gm.govPreview(g, lc, { ...ccSpec, site: U.B.site, type: U.B.type, kw: U.B.size, hz: q.freq || U.B.hz || 50, gov: Gm.govFixWhy(U.B.type) ? { mode: 'limit', droop: 0.05 } : U.B.gov });
       const kCmp = `網の系統定数 K：${kw(pv.kBefore)}/Hz → 選ぶと <b>${kw(pv.kAfter)}/Hz</b>`;
       const dCmp = `いちばん大きい 1 台が外れたときの周波数の落ち込み：${Gm.govDropTxt(pv.dropBefore, pv.f0)} → <b class="${pv.dropAfter > Gm.FREQ.shed1 ? 'gneg' : ''}">${Gm.govDropTxt(pv.dropAfter, pv.f0)}</b>（負荷遮断の 1 段目は 0.8 Hz）`;
-      if (U.B.type === 'nuclear') {
+      if (Gm.govFixWhy(U.B.type)) {
         optsHtml = `<details class="gopts ggov"${U.B._optOpen ? ' open' : ''}><summary>詳しく（調速機：負荷制限に固定）</summary><div class="in">
-          <p class="small">${A.esc(Gm.GOV_NUC_WHY)}（ガバナに加わらない・故障率 ×0.9）。</p>
+          <p class="small">${A.esc(Gm.govFixWhy(U.B.type))}（ガバナに加わらない・故障率 ×0.9）。</p>
           <p class="small">${kCmp}<br>${dCmp}</p>
           ${unitButtons(fUnits)}
         </div></details>`;
@@ -1232,6 +1241,8 @@ export function renderBuildCardInto(sb) {
   on('[data-bsize]', 'click', (e) => ((U.B.size = Number(e.currentTarget.dataset.bsize)), syncSheet(true)));
   on('[data-brx]', 'click', (e) => ((U.B.rx = e.currentTarget.dataset.brx), (U.B.rxPick = true), syncSheet(true)));
   on('[data-bgt]', 'click', (e) => ((U.B.gt = e.currentTarget.dataset.bgt), (U.B.gtPick = true), syncSheet(true))); // 1.69.0
+  on('[data-bgm]', 'click', (e) => ((U.B.gm = e.currentTarget.dataset.bgm), syncSheet(true))); // 1.72.0
+  on('[data-bgeot]', 'click', (e) => ((U.B.gT = Number(e.currentTarget.dataset.bgeot)), syncSheet(true)));
   on('[data-bax]', 'click', (e) => ((U.B.ax = e.currentTarget.dataset.bax), syncSheet(true)));
   on('[data-bturb]', 'click', (e) => ((U.B.turb = e.currentTarget.dataset.bturb), syncSheet(true)));
   on('[data-bmva]', 'click', (e) => ((U.B.mva = Number(e.currentTarget.dataset.bmva)), syncSheet(true)));

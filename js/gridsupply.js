@@ -16,6 +16,7 @@ import { bessSupply } from './gridbessui.js';
 import { inertiaSupply } from './gridinertiaui.js';
 import { nightBind, nightSupply } from './gridnightui.js';
 import { hTop, vreBands, vreLegend, vreSupply } from './gridvreui.js';
+import { hydroGeoName } from './gridgeoui.js'; // 1.72.0
 
 let econTab = '7d'; // 収支のまとめのタブ：7d（直近7日の1日あたり）／1d（昨日）
 let moNet = null; // メリットオーダー図で選んでいる網のキー
@@ -86,7 +87,7 @@ export function supplyPanel(g, lc) {
   const maxD72 = hs.length ? Math.max(...hs.map((h) => h[1])) : 0;
   const chartSum = hs.length ? `72時間の最大 ${kw(maxD72)}` : '記録なし';
   const chartBody = hs.length > 1
-    ? `<div class="gscharthead"><span class="small note">直近 ${hs.length}時間</span><button class="btn small" data-zoom>拡大</button></div>${chartSvg(hs)}`
+    ? `<div class="gscharthead"><span class="small note">直近 ${hs.length}時間</span><button class="btn small" data-zoom>拡大</button></div>${chartSvg(hs, g)}`
     : '<p class="note">まだ記録がありません</p>';
 
   // 2. 網ごと（いま）
@@ -160,7 +161,7 @@ export function supplyPanel(g, lc) {
   const mixSum = mixSrc
     ? mixSrc.pv + mixSrc.wind + mixSrc.roof > 1e-6 // 1.54.0 太陽光・風力があるときは、見出しは 2 つだけ（内訳は開くと出る）
       ? `火力 ${mixSrc.thermalPct}%・太陽光${mixSrc.wind > 1e-6 ? 'と風力' : ''} ${mixSrc.pvPct + mixSrc.windPct + mixSrc.roofPct}%`
-      : `火力 ${mixSrc.thermalPct}%・水力 ${mixSrc.hydroPct}%${mixSrc.nuclear > 1e-6 ? `・原子力 ${mixSrc.nuclearPct}%` : ''}`
+      : `火力 ${mixSrc.thermalPct}%・水力 ${mixSrc.hydroPct}%${mixSrc.nuclear > 1e-6 ? `・原子力 ${mixSrc.nuclearPct}%` : ''}${mixSrc.geoPct > 0 ? `・地熱 ${mixSrc.geoPct}%` : ''}`
     : '';
   const mixSec = mixSrc ? sec('sup-mix', '今年の発電の割合', mixSum, genMixHtml(g)) : '';
 
@@ -231,7 +232,7 @@ export function supplyPanel(g, lc) {
   };
 }
 
-function chartSvg(hs) {
+function chartSvg(hs, g) {
   const W = 340, H = 150;
   const max = Math.max(1e-9, ...hs.map((h) => Math.max(h[1], hTop(h)))) * 1.1;
   const X = (i) => (i / (hs.length - 1)) * W;
@@ -246,7 +247,7 @@ function chartSvg(hs) {
       <path d="${line((h) => h[1])}" fill="none" stroke="var(--text)" stroke-width="1.6"/>
       <path d="${line((h) => h[2])}" fill="none" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="3 3"/>
     </svg>
-    <p class="legend"><span><i class="gl-hydro"></i>水力</span><span><i class="gl-coal"></i>火力（交流）</span>${hs.some((h) => h[3] > 0) || !hs.some((h) => h[7] != null) ? '<span><i class="gl-dc"></i>直流の火力</span>' : ''}${vreLegend(hs)}<span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span><span>縦線＝0時 ・ 上端 ${kw(max)}</span></p>`;
+    <p class="legend"><span><i class="gl-hydro"></i>${hydroGeoName(g)}</span><span><i class="gl-coal"></i>火力（交流）</span>${hs.some((h) => h[3] > 0) || !hs.some((h) => h[7] != null) ? '<span><i class="gl-dc"></i>直流の火力</span>' : ''}${vreLegend(hs)}<span><i class="gl-dem"></i>需要</span><span>緑の点線＝届いた分</span><span>縦線＝0時 ・ 上端 ${kw(max)}</span></p>`;
 }
 
 function freqSectionBody(g, lc, hs, f0) {
@@ -329,7 +330,7 @@ export function genMixHtml(g) {
     const lbl = m.items.filter((x) => x.v > 1e-6).map((x) => `${x.name} ${x.pct}%`).join('、');
     return `<div class="${cls}" role="img" aria-label="発電の割合：${lbl}">${segs}</div>`;
   };
-  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}${m.wind > 1e-6 ? ` ・ 風力 ${m.windPct}%` : ''}${m.pv > 1e-6 ? ` ・ 太陽光 ${m.pvPct}%` : ''}${m.roof > 1e-6 ? ` ・ 屋根の太陽光 ${m.roofPct}%` : ''}`;
+  const sumLine = (m) => `火力 ${m.thermalPct}% ・ 水力 ${m.hydroPct}%${m.nuclear > 1e-6 ? ` ・ 原子力 ${m.nuclearPct}%` : ''}${m.geo > 1e-6 ? ` ・ 地熱 ${m.geoPct}%` : ''}${m.wind > 1e-6 ? ` ・ 風力 ${m.windPct}%` : ''}${m.pv > 1e-6 ? ` ・ 太陽光 ${m.pvPct}%` : ''}${m.roof > 1e-6 ? ` ・ 屋根の太陽光 ${m.roofPct}%` : ''}`;
   let html = '<div class="gmix">';
   if (cur) {
     const leg = cur.items.filter((x) => x.v > 1e-6).map((x) => `<span><i class="gm-${x.key}"></i>${x.name} ${x.pct}%</span>`).join('');
@@ -356,7 +357,7 @@ function meritOrderHtml(g, lc, econPlants) {
   const cmax = Math.max(...cur.list.map((x) => x.cost), 1) * 1.18;
   const X = (v) => (v / xMax) * W;
   const Yh = (c) => Math.max(4, (c / cmax) * (base - top));
-  const cols = { hydro: 'var(--ghydro)', coal: 'var(--gcoal)', oil: 'var(--goil)', lng: 'var(--glng)', nuclear: 'var(--gnuc)', dc: 'var(--gdc)' };
+  const cols = { hydro: 'var(--ghydro)', coal: 'var(--gcoal)', oil: 'var(--goil)', lng: 'var(--glng)', nuclear: 'var(--gnuc)', geo: 'var(--ggeo)', dc: 'var(--gdc)' };
   let x0 = 0;
   let lastLblX = -999, lastWasteX = -999;
   let blocks = '';

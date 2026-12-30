@@ -18,6 +18,7 @@ import { unitsToggle } from './gridsupply.js';
 import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
 import { openResultView } from './gridresult.js';
 import { hTop, vreBands } from './gridvreui.js';
+import { hydroGeoName } from './gridgeoui.js'; // 1.72.0
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：暗くする → 絵が下から中央へ → 赤い太字「◯◯発生」→ ボタン ----
 // 開いている間に起きたものだけ（閉じていた間の分は前回からの結果と状態の札）。続けて起きたら順に、3つ目からはまとめる。
@@ -275,7 +276,7 @@ export function miniHtml(g) {
   const rtext = nr?.miss ? `届かない<br>${kw(nr.miss)}` : margin == null ? '予備 —' : `予備 ${nr?.many ? '最小' : ''}${margin < 0 ? '不足' : margin > 1 ? '100%超' : pct(margin)}`;
   // 1.6.1 色見本（1行）：需要・届いた量と、いま建っている電源の種類だけ（色は需給のパネルと同じ）
   const has = (f) => g.plants.some((p) => f(Gm.PLANTS[p.type]));
-  const key = ['<span><i class="gk-dem"></i>需要</span>', '<span><i class="gk-sv"></i>届いた量</span>', g.plants.some((p) => Gm.isHydroType(p.type)) ? '<span><i class="gk-hy"></i>水力</span>' : '', g.plants.some((p) => p.type === 'pv') || Gm.roofK(g) > 0 ? '<span><i class="gk-pv"></i>太陽光</span>' : '', g.plants.some((p) => p.type === 'wind') ? '<span><i class="gk-wind"></i>風力</span>' : '', g.plants.some((p) => p.type === 'bess') ? '<span><i class="gk-bat"></i>蓄電池</span>' : '', has((D) => D.coal && D.ac) ? '<span><i class="gk-co"></i>火力</span>' : '', has((D) => !D.ac) ? '<span><i class="gk-dc"></i>直流火力</span>' : ''].join('');
+  const key = ['<span><i class="gk-dem"></i>需要</span>', '<span><i class="gk-sv"></i>届いた量</span>', g.plants.some((p) => Gm.isHydroType(p.type) || Gm.isGeo(p)) ? `<span><i class="gk-hy"></i>${hydroGeoName(g)}</span>` : '', g.plants.some((p) => p.type === 'pv') || Gm.roofK(g) > 0 ? '<span><i class="gk-pv"></i>太陽光</span>' : '', g.plants.some((p) => p.type === 'wind') ? '<span><i class="gk-wind"></i>風力</span>' : '', g.plants.some((p) => p.type === 'bess') ? '<span><i class="gk-bat"></i>蓄電池</span>' : '', has((D) => D.coal && D.ac) ? '<span><i class="gk-co"></i>火力</span>' : '', has((D) => !D.ac) ? '<span><i class="gk-dc"></i>直流火力</span>' : ''].join('');
   return `<span class="gmplot"><svg class="gmsvg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${night}${days}
       ${o.cap <= max ? `<line x1="0" x2="${W}" y1="${P(Y(o.cap))}" y2="${P(Y(o.cap))}" class="gmcap"/>` : ''}
       <path d="${area(() => 0, (h) => h[5])}" class="gmhy"/>
@@ -771,6 +772,7 @@ export function showYearSummary(g) {
               if (gm.thermalPct > 0 || th.length) parts.push(`火力 ${gm.thermalPct}%${th.length > 1 || gm.lng > 0 ? `（${th.join('・')}）` : ''}`);
               if (gm.nuclear > 0) parts.push(`原子力 ${gm.nuclearPct}%`);
               if (gm.hydro > 0 || !parts.length) parts.push(`水力 ${gm.hydroPct}%${gm.pumped > 0 ? `（うち揚水 ${gm.pumpedPct}%）` : ''}`);
+              if (gm.geo > 0) parts.push(`地熱 ${gm.geoPct}%`);
               if (gm.wind > 0) parts.push(`風力 ${gm.windPct}%`);
               if (gm.pv > 0) parts.push(`太陽光 ${gm.pvPct}%`);
               if (gm.roof > 0) parts.push(`屋根の太陽光 ${gm.roofPct}%`);

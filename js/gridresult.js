@@ -37,6 +37,7 @@ function genMixHtml(gm) {
     ['nuclear', '原子力', gm.nuclearPct, 'var(--gnuc, #7c3aed)'],
     ['hydro', '水力', Math.max(0, (gm.hydroPct || 0) - (gm.pumpedPct || 0)), 'var(--ghydro, #2563eb)'],
     ['pumped', '揚水', gm.pumpedPct, 'var(--gpump, #60a5fa)'],
+    ['geo', '地熱', gm.geoPct || 0, 'var(--ggeo, #c0476f)'], // 1.72.0
     ['wind', '風力', gm.windPct || 0, 'var(--gwind, #5aa469)'], // 1.54.0
     ['pv', '太陽光', gm.pvPct || 0, 'var(--gpv, #d9a300)'],
     ['roof', '屋根の太陽光', gm.roofPct || 0, 'var(--groof, #ead07a)'], // 1.54.1

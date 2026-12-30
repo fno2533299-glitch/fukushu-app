@@ -30,6 +30,7 @@ import { cbSec } from './gridcbui.js';
 import { stabSec } from './gridstabui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
+import { geoLineHtml } from './gridgeoui.js'; // 1.72.0
 
 const govDraft = new Map();
 const VAR_UNITS = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
@@ -231,7 +232,7 @@ export function nodePanel(g, lc, id) {
   const start = Gm.startId(g);
   const dist = start === id ? (Gm.isJapan(g) ? '始めた町' : '中央の町') : `${A.esc(Gm.nodeOf(g, start).name)}から ${Gm.distKm(g, start, id) < 0.5 ? '0' : Gm.distKm(g, start, id).toFixed(1)} km`;
   const where = Gm.isJapan(g) ? `${A.esc(n.pref)}${n.place ? ` ${A.esc(n.place)}` : ''}${n.river ? `・${A.esc(n.river)}` : ''} ・ ` : '';
-  const placeKind = n.town ? '町' : n.fc ? '変換所（FC・直流送電の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
+  const placeKind = n.town ? '町' : n.fc ? '変換所（FC・直流送電の地点）' : n.npp ? `原子力の地点（上限 ${kw(n.maxKw)}）` : n.pumped ? `揚水の地点（上限 ${kw(n.maxKw)}）` : n.geo ? '地熱の地点（地下に熱い蒸気と熱水）' : n.hydro ? `水力の地点（使える水 ${kw(n.hydro)}${n.dam ? '・ダムを作れる' : n.pond ? '・調整池を作れる' : ''}）` : n.coal && Gm.isJapan(g) ? '炭田' : '石炭火力の用地';
   let h = `<div class="gssub">${where}${placeKind} ・ ${dist} ・ 危険：${hazardText(n.tags)}</div>`;
   if (n.coal && Gm.isJapan(g)) h += `<p class="small">炭田：石炭火力の燃料が安い（運び代がほとんどかからない・燃料費 ×${Gm.FUEL_HAUL.coal.toFixed(2)}）</p>`;
   const tramHint = Gm.tramHintText(g, id);
@@ -312,8 +313,8 @@ export function nodePanel(g, lc, id) {
       const fUnits = (lc.tables || Gm.gridTables(null)).gate.freq || Gm.GATES.freq;
       const gKey = `gov-${p.id}`;
       const gOpen = detailOpen.has(gKey) ? ' open' : '';
-      if (p.type === 'nuclear') {
-        govLine = `<details class="gopts ggov" data-dsec="${gKey}"${gOpen}><summary>調速機：負荷制限（固定）　詳しく</summary><div class="in"><p class="small">${A.esc(Gm.GOV_NUC_WHY)}（ガバナに加わらない・故障率 ×0.9）。</p>${unitButtons(fUnits)}</div></details>`;
+      if (Gm.govFixWhy(p.type)) {
+        govLine = `<details class="gopts ggov" data-dsec="${gKey}"${gOpen}><summary>調速機：負荷制限（固定）　詳しく</summary><div class="in"><p class="small">${A.esc(Gm.govFixWhy(p.type))}（ガバナに加わらない・故障率 ×0.9）。</p>${unitButtons(fUnits)}</div></details>`;
       } else {
         const cur = Gm.plantGov(p);
         const draft = govDraft.get(p.id) || { mode: cur.mode, droop: cur.droop };
@@ -372,6 +373,7 @@ export function nodePanel(g, lc, id) {
       const reg = Gm.flowRegionOf(g, p.site);
       flowLine = `<p class="small">今日の川の水 ${Math.round(fk * 100)}%（${Gm.flowState(fk)}・${Gm.FLOW_REGION_NAME[reg]}${g.flow?.[reg]?.rain ? '・雨' : ''}）${p.type === 'ror' && fk > 1 ? '。流れ込み式は定格までしか出せない' : ''}</p>`;
     }
+    if (Gm.isGeo(p) && p.readyAt <= t) flowLine = geoLineHtml(g, p); // 1.72.0
     const turbTag = Gm.isHydroType(p.type) && p.turb && Gm.TURBINES[p.turb] ? (() => {
       const parts = [
         Gm.TURBINES[p.turb].short,
@@ -379,7 +381,7 @@ export function nodePanel(g, lc, id) {
         p.turbWork && p.turbWork.until > t ? `水車の取り替え中 ${p.turbWork.n + 1}/${p.turbWork.units} 台` : '',
       ].filter(Boolean);
       return `（${parts.join('・')}）`;
-    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : Gm.isCc(p) ? `（${Gm.ccClass(p).name}・${Gm.CC_AXES[Gm.ccMulti(p) ? 'multi' : 'single'].short}）` : '';
+    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : Gm.isCc(p) ? `（${Gm.ccClass(p).name}・${Gm.CC_AXES[Gm.ccMulti(p) ? 'multi' : 'single'].short}）` : Gm.isGeo(p) ? `（${Gm.GEO_MODES[p.gm]?.name || ''}）` : '';
     return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${turbTag}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];

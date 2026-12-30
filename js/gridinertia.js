@@ -6,11 +6,11 @@ import { isHydroType, nodeOf, PLANTS } from './griddata.js';
 import { ccRunUnits, ccUnits, isCc } from './gridcc.js';
 import { capNow, hydroCondPlants, networks, plantReady, subVarActive } from './gridnet.js';
 import { bessUsable } from './gridbess.js';
-import { isVre } from './gridvre.js';
+import { isKeep, isVre } from './gridvre.js';
 
 // 単位慣性定数 H（秒）：容量と同じ電力を何秒出せるだけの回転のエネルギーか
 export const INERTIA_H = { th: 4, nuc: 4, hy: 5, sync: 8, gfm: 8 };
-export const INERTIA_NAMES = { th: '火力', nuc: '原子力', hy: '水力', sync: '同期調相機', gfm: '蓄電池' };
+export const INERTIA_NAMES = { th: '火力・地熱', nuc: '原子力', hy: '水力', sync: '同期調相機', gfm: '蓄電池' };
 export const INERTIA_UNITS = ['power-system-U01', 'power-system-U03', 'generation-U10', 'control-1-U05'];
 export const ROCOF_MAX = 2; // Hz/s。これを超えると、太陽光・風力のインバータが運転を続けられない
 // 2 Hz/s のすぐ近くだけ、超えたかどうかが分かるように小数 2 桁で
@@ -53,7 +53,7 @@ export function rocofN1(list, base, f0) {
 export function inertiaShort(G, net, t, list, need, V, f0) {
   if (!(V > 0.05 * (need + V))) return false; // 太陽光・風力がほとんど出ていない時間は要らない
   if (list.length < 2) return true;
-  const minOf = (c) => (c.p.type === 'nuclear' || c.p.type === 'ror' ? c.cap : Math.min(c.min, c.cap));
+  const minOf = (c) => (isKeep(c.p.type) ? c.cap : Math.min(c.min, c.cap));
   // 出力の見込み：最低出力から始めて、決めた順に足す（いちばん大きく出る場合に寄せる）
   let left = need - list.reduce((a, c) => a + minOf(c), 0);
   const us = list.map((c) => {

@@ -410,7 +410,7 @@ export function meritOrderNets(G, lc, econPlants = null) {
       const kwNow = capNow(G, p, t, false, lc);
       const fk = plantFuel(p);
       const cost = D.coal ? fuelPrice(G, t, p.site, fk) / plantEff(p, lc, G) : 0;
-      const colorKey = !D.ac ? 'dc' : !D.coal ? 'hydro' : fk;
+      const colorKey = !D.ac ? 'dc' : p.type === 'geo' ? 'geo' : !D.coal ? 'hydro' : fk;
       const name = nodeOf(G, p.site)?.name || p.site;
       const waste = (econPlants?.[p.id]?.waste || 0) > 0.5;
       return { id: p.id, name, short: D.short, type: p.type, kw: kwNow, full: p.kw, cost, colorKey, waste, prio: prioIdx.get(p.id) ?? 1e9 };
@@ -602,7 +602,7 @@ export function appMarginalCost(G, lc, appId) {
     }
     const marg = diffs.length ? diffs[diffs.length - 1] : units.filter((u) => P(u.p).coal).slice(-1)[0] || units[units.length - 1];
     if (!marg) return { kind: 'short', cost: null, hour, rate };
-    if (!P(marg.p).coal) return { kind: 'hydro', cost: 0, hour, rate, plantId: marg.p.id };
+    if (!P(marg.p).coal) return { kind: marg.p.type === 'geo' ? 'geo' : 'hydro', cost: 0, hour, rate, plantId: marg.p.id };
     const outKw = plan1.out.get(marg.p.id) || 0;
     const x = marg.kw > 0 ? outKw / marg.kw : 0;
     return { kind: 'thermal', cost: incCost(G, lc, marg.p, x, tPeak), hour, rate, plantId: marg.p.id };
