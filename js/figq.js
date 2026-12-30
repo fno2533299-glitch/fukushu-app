@@ -32,6 +32,15 @@ const dsl = { fig: 'dsl', eg: '入力 1.20 V・E<sub>r</sub> ＝ 1 V・N<sub>1</
 const gi = { fig: 'gi', m: 'co', D: 135, eg: '有効 3.2 μs・GI 0.8 μs は図のための例' };
 const ray = { fig: 'ray' };
 const qw = { fig: 'qw', z0: 50, r: 200, eg: 'Z<sub>0</sub> ＝ 50 Ω・負荷 200 Ω は図のための例' };
+// 回路（figcir.js）：rl・rc 過渡現象・vi ダイオード・rail 導体棒・loop 磁界を横切るコイル・hb 単相インバータ／電力と波（figpow.js）：pang 相差角・nose ノーズカーブ・pulse 反射・dopp ドップラー効果
+const rl = { fig: 'rl', V: 10, R: 10, L: 10, eg: 'V ＝ 10 V・R ＝ 10 Ω・L ＝ 10 H は図のための例' };
+const loop = { fig: 'loop', eg: '磁界の幅がコイルの 2 倍なのは図のための例' };
+const rc3 = { fig: 'rc', m: 'on', E: 10, R1: 1, R2: 3, C: 1 };
+const lqR = { fig: 'fb', kind: 'r', a0: 0, a1: 3, q1: 4, q2: 2, lr: Math.log10(0.25), re: -7, im: 4, eg: x01 };
+const pf480 = { fig: 'pf', p: 480, pf: 0.8, unit: 'kW', addPf: 0.8, add: 0, addMax: 100, cap: 600, qcMax: 450, eg: '変圧器 600 kV·A は図のための例' };
+const hb = { fig: 'hb' };
+const inv100 = { fig: 'chop', mode: 'inv', E: 100, d: 0.6, T: 1e-4, L: 1e-3, C: 1, R: 10, dr: [0.1, 0.8] };
+const nose = { fig: 'nose', eg: '送電端 1.0 pu・X ＝ 0.50 pu・負荷の tanφ ＝ 0.2 は図のための例' };
 const lqOsc = { fig: 'fb', kind: 'r', a0: 1, a1: 0, q1: 0, q2: 1, re: -7, im: 3, T: 14, eg: x01 };
 
 export const FIG_QUESTIONS = {
@@ -209,5 +218,78 @@ export const FIG_QUESTIONS = {
   'rikugi1-a-Q46': { fig: 'echo', eg: 'r ＝ 0.50・t<sub>d</sub> ＝ 2 μs・θ ＝ 0 は図のための例' },
   'rikugi1-a-Q14': { fig: 'zp', k: 'ma', M: 3, w: 120 },
   'rikugi1-a-Q15': lines5,
+  'rikugi1-kiso-Q21': loop,
+  'rikugi1-kiso-Q22': loop,
+  'rikugi1-kiso-Q23': loop,
+  'rikugi1-kiso-Q24': loop,
+  'rikugi1-kiso-Q25': loop,
+  'rikugi1-kiso-Q71': rl,
+  'rikugi1-kiso-Q72': rl,
+  'rikugi1-kiso-Q73': rl,
+  'rikugi1-kiso-Q74': rl,
+  'rikugi1-kiso-Q75': rl,
+  'rikugi1-kiso-Q76': { fig: 'vi', k: 'rd' },
+  'rikugi1-kiso-Q77': { fig: 'vi', k: 'pd', x: -3 },
+  'rikugi1-kiso-Q78': { fig: 'vi', k: 'rz', x: -4 },
+  'rikugi1-kiso-Q79': { fig: 'vi', k: 'zz', x: -3 },
+  'rikugi1-kiso-Q80': { fig: 'vi', k: 'pz', x: -3 },
+
+  // 国総工学（択一・記述）
+  'kokuso-kogaku-taku-Q43': { fig: 'rail', l: 1, R: 2, eg: 'v ＝ 2 m/s・B ＝ 1 T・l ＝ 1 m・R ＝ 2 Ω は図のための例' },
+  'kokuso-kogaku-taku-Q47': { fig: 'rc', m: 'off', E: 10, R1: 1, R2: 4, C: 1, vt: 5, T1: 6, T2: 10 },
+  'kokuso-kogaku-taku-Q64': { fig: 'quant', N: 7, rate: 8, eg: '振幅 1 V の正弦波は図のための例' },
+  'kokuso-kogaku-taku-Q80': { fig: 'pulse' },
+  'kokuso-kogaku-taku-Q126': { fig: 'am', m: 0.5, eg: '変調度 50 % は図のための例' },
+  'kokuso-kogaku-taku-Q146': { fig: 'dopp', eg: 'v／V ＝ 0.20 は図のための例' },
+  'kokuso-kogaku-taku-Q148': { fig: 'loop', neg: true },
+  'kokuso-kogaku-taku-Q191': { fig: 'am', m: 1 },
+  'kokuso-kogaku-taku-Q192': qw,
+  'kokuso-kogaku-taku-Q194': { fig: 'four', w: 'pulse', d: 0.25, n: 3, eg: 'A ＝ 1・τ／T ＝ 0.25 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q11': { fig: 'sine', o: 2, wn: 1, w: 0.9, z: 0.3, eg: 'K ＝ 1・ω<sub>n</sub> ＝ 1・ζ ＝ 0.30 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q12': { fig: 'sine', o: 2, wn: 1, w: 0.9, z: 0.3, eg: 'K ＝ 1・ω<sub>n</sub> ＝ 1・ζ ＝ 0.30 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q13': { fig: 'sine', o: 2, K: Math.sqrt(3), wn: 20 * Math.SQRT2, w: 20, z: 0.5, wmax: 60, u: 'rad/s' },
+  'kokuso-kogaku-kijutsu-Q22': { ...lqOsc, eg: `r ＝ 1 と、${x01}` },
+  'kokuso-kogaku-kijutsu-Q23': { ...lqOsc, eg: 'r ＝ 1 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q24': { ...lqOsc, lr: Math.log10(0.25) },
+  'kokuso-kogaku-kijutsu-Q47': { ...hb, eg: '時定数 0.25T は図のための例' },
+  'kokuso-kogaku-kijutsu-Q48': hb,
+  'kokuso-kogaku-kijutsu-Q49': hb,
+  'kokuso-kogaku-kijutsu-Q57': { ...pi66eg, start: { len: 1 } },
+  'kokuso-kogaku-kijutsu-Q58': { ...pi66eg, start: { len: 1, rc: 0 } },
+  'kokuso-kogaku-kijutsu-Q249': { fig: 'fer', vs: 66, x: 2 * Math.PI, b: 5 * Math.PI, ref: 450, start: { len: 1 }, eg: '送電端 66 kV は図のための例' },
+  'kokuso-kogaku-kijutsu-Q79': { fig: 'conv', c: 'rect', t: 0.5 },
+  'kokuso-kogaku-kijutsu-Q109': { fig: 'nyq', a: 1, w: 0.58 },
+  'kokuso-kogaku-kijutsu-Q110': { fig: 'nyq', a: 1, w: 0.58 },
+  'kokuso-kogaku-kijutsu-Q111': { fig: 'nyq', a: 1 / 3, w: 0.58 },
+  'kokuso-kogaku-kijutsu-Q112': { fig: 'nyq', a: 1, w: 0.78, eg: 'α ＝ 1 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q113': { fig: 'nyq', a: 0.5, eg: 'α ＝ 0.50 は図のための例' },
+  'kokuso-kogaku-kijutsu-Q120': { fig: 'fb', kind: 'x2', s: { k1: -3, k2: -7 }, eg: x01 },
+  'kokuso-kogaku-kijutsu-Q122': { ...obs8, eg: '極の位置・対象・最初の状態は図のための例' },
+  'kokuso-kogaku-kijutsu-Q134': rc3,
+  'kokuso-kogaku-kijutsu-Q135': rc3,
+  'kokuso-kogaku-kijutsu-Q142': { ...inv100, eg: 'R ＝ 10 Ω・L ＝ 1 mH・10 kHz は図のための例' },
+  'kokuso-kogaku-kijutsu-Q143': { ...inv100, eg: 'L ＝ 1 mH・10 kHz は図のための例' },
+  'kokuso-kogaku-kijutsu-Q144': { ...inv100, eg: 'R ＝ 10 Ω・L ＝ 1 mH・10 kHz は図のための例' },
+  'kokuso-kogaku-kijutsu-Q145': { ...inv100, eg: 'R ＝ 10 Ω は図のための例' },
+  'kokuso-kogaku-kijutsu-Q147': w80,
+  'kokuso-kogaku-kijutsu-Q156': nose,
+  'kokuso-kogaku-kijutsu-Q157': nose,
+  'kokuso-kogaku-kijutsu-Q158': nose,
+  'kokuso-kogaku-kijutsu-Q171': { fig: 'bell', eg: 'σ ＝ 0.40A は図のための例' },
+  'kokuso-kogaku-kijutsu-Q172': { fig: 'bell', eg: 'σ ＝ 0.40A は図のための例' },
+  'kokuso-kogaku-kijutsu-Q216': lqR,
+  'kokuso-kogaku-kijutsu-Q217': lqR,
+  'kokuso-kogaku-kijutsu-Q228': { fig: 'wave', em: true, g: -1, l: 0.25 },
+  'kokuso-kogaku-kijutsu-Q243': boost2,
+  'kokuso-kogaku-kijutsu-Q244': boost2,
+  'kokuso-kogaku-kijutsu-Q245': boost2,
+  'kokuso-kogaku-kijutsu-Q251': { fig: 'pang', P: 1, x: 0.5 },
+  'kokuso-kogaku-kijutsu-Q252': { fig: 'pang', P: 1, x: 0.5, eg: '電圧 1.0 pu・X ＝ 0.50 pu・P ＝ 1.00 pu は図のための例' },
+  'kokuso-kogaku-kijutsu-Q253': { fig: 'feeder', V: 6280, sec: [{ R: 2, X: 2 }], loads: [{ I: 100 / Math.sqrt(3), pf: 0.8 }], ref: 60, yr: [5900, 6400], start: { pf: 0.8 } },
+  'kokuso-kogaku-kijutsu-Q254': { ...pf480, qc: 0 },
+  'kokuso-kogaku-kijutsu-Q255': { ...pf480, qc: 0 },
+  'kokuso-kogaku-kijutsu-Q265': { ...gi, m: 'gi', D: 180 },
+  'kokuso-kogaku-kijutsu-Q266': { fig: 'gi', m: 'gi', D: 180 },
+
   'rikugi1-a-Q17': { ...sampEg, fm: 6, eg: '標本化 10 kHz（f<sub>O</sub> ＝ 5 kHz）・最高 6 kHz・波 7 kHz は図のための例' },
 };

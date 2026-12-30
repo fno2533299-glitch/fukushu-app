@@ -119,7 +119,7 @@ export function feederFig(Q) {
   const show = (x) => (Math.abs(x) < 0.05 ? '0' : num(x, 0));
   return {
     h: 128, aria: '配電線の電流の有効分と無効分。点で流れる', own: '最初の値に戻す', s: { ...Q.start },
-    sliders: () => Object.keys(Q.start).map((k) => range(k, ...SL[k])),
+    sliders: () => Object.keys(Q.start).map((k) => range(k, ...(k === 'pf' && n < 2 ? ['負荷の力率', ...SL.pf.slice(1)] : SL[k]))),
     fmt: (k, v) => (k === 'pf' ? num(v, 2) : k === 'qc' ? `${num(v, 0)} kvar` : `${num(v, 0)} A`),
     paths: () => Object.fromEntries(Q.sec.flatMap((_, k) => [[`p${k}`, [`M${X[k]} 36H${X[k + 1]}`]], [`q${k}`, [`M${X[k]} 60H${X[k + 1]}`, ' fl-b']], [`lp${k}`, [`M${X[k + 1]} 36V108`]], [`lq${k}`, [`M${X[k + 1]} 60H${X[k + 1] + 14}V108`, ' fl-b']]])),
     svg: () => `${ln(`M${X[0]} 26V70`)}${X.slice(1).map((x) => ln(`M${x} 26V44`)).join('')}${X.map((x, k) => tx(x, 18, nm[k], 'middle')).join('')}
@@ -131,13 +131,13 @@ export function feederFig(Q) {
     fml: (S, C) => {
       const nn = ['S–A', 'A–B'];
       if (Q.kv) return `電圧降下 ＝ (${Q.sec[0].R}×2 000＋${Q.sec[0].X}×(1 500−${num(S.qc, 0)}))／22 ＝ <b>${num(C.out[0].dv, 0)} V</b><br>受電端の電圧 ＝ <b>${V(C.out[0].v)}</b>${S.qc ? `（コンデンサなしより <b>${num(Q.sec[0].X * S.qc * 1000 / Q.V, 0)} V</b> 高い）` : ''}`;
-      return `${C.out.map((o, k) => `${nn[k]} の電圧降下 ＝ √3×(${num(Q.sec[k].R, Q.sec[k].R % 1 ? 1 : 0)}×${num(o.p, 0)}＋${num(Q.sec[k].X, Q.sec[k].X % 1 ? 1 : 0)}×${num(o.q, 0)}) ＝ <b>${num(o.dv, 0)} V</b>`).join('<br>').replace(/×(−[\d ]+)/g, '×($1)')}<br>${nm[n]} の電圧 ＝ <b>${V(C.out[n - 1].v)}</b>${Q.eg ? note(Q.eg) : ''}`;
+      return `${C.out.map((o, k) => `${n > 1 ? `${nn[k]} の` : ''}電圧降下 ＝ √3×(${num(Q.sec[k].R, Q.sec[k].R % 1 ? 1 : 0)}×${num(o.p, 0)}＋${num(Q.sec[k].X, Q.sec[k].X % 1 ? 1 : 0)}×${num(o.q, 0)}) ＝ <b>${num(o.dv, 0)} V</b>`).join('<br>').replace(/×(−[\d ]+)/g, '×($1)')}<br>${nm[n]}${n > 1 ? ' ' : ''}の電圧 ＝ <b>${V(C.out[n - 1].v)}</b>${Q.eg ? note(Q.eg) : ''}`;
     },
     say: (S, C) => {
       const o = C.out[n - 1];
       if (S.pv !== undefined) return o.v > Q.V ? 'B の電圧が、変電所より高くなった。電流が逆向きだと、線路では電圧が「上がって」いくんだ。' : C.out.some((x) => x.p < -0.05) ? '余った電気が逆向きに流れ始めた。その区間では、進むほど電圧が上がっているよ。' : '発電が少ないうちは、ふだんと同じ。変電所から離れるほど電圧が下がるよ。';
       if (S.qc !== undefined) return o.q < -0.05 ? '入れすぎると無効分が逆向きになって、受電端の電圧がさらに上がっていくよ。' : 'コンデンサが無効分を出すほど、線路を通る無効分が減る。X の大きい線路では、これが電圧によく効くんだ。';
-      return S.pf >= 0.95 ? '力率がいいと無効分がほとんどない。同じ電流でも、電圧の下がり方が小さくなるよ。' : 'S–A 間には、A と B の両方の電流が流れる。だから手前の区間のほうが、電圧が大きく下がるんだ。';
+      return S.pf >= 0.95 ? '力率がいいと無効分がほとんどない。同じ電流でも、電圧の下がり方が小さくなるよ。' : n < 2 ? '同じ電流でも、力率が悪いと無効分が増える。無効分はリアクタンスで電圧を下げるので、降下が大きくなるよ。' : 'S–A 間には、A と B の両方の電流が流れる。だから手前の区間のほうが、電圧が大きく下がるんだ。';
     },
     plot: (S, C) => {
       const vs = [Q.V, ...C.out.map((o) => o.v)], [lo, hi] = Q.yr, Y = (v) => 14 + 74 * (1 - (v - lo) / (hi - lo));
@@ -157,7 +157,7 @@ export function ferranti({ vs, x, b, len = 1, p = 0, rc = 0 }) {
 }
 export function ferrantiFig(Q) {
   const rcOn = Q.start.rc !== undefined, A = (x) => `${num(x, 1)} A`;
-  const calc = (S) => { const c = ferranti({ ...Q, ...S }); return { ...c, ref: 45, i: { s: c.is, l: c.il, c1: c.c1, c2: c.c2, e: rcOn ? -c.cr : c.ig } }; };
+  const calc = (S) => { const c = ferranti({ ...Q, ...S }); return { ...c, ref: Q.ref ?? 45, i: { s: c.is, l: c.il, c1: c.c1, c2: c.c2, e: rcOn ? -c.cr : c.ig } }; };
   const SL = { len: ['線路の長さ', 0.2, 2, 0.05], p: ['負荷', 0, 15, 0.5], rc: ['リアクトル', 0, 100, 5] };
   return {
     h: 156, aria: '長い送電線の等価回路。充電電流が点で流れる', own: '最初の値に戻す', s: { ...Q.start },
@@ -167,7 +167,7 @@ export function ferrantiFig(Q) {
     paths: () => ({ s: ['M12 40H74'], l: ['M74 40H236'], c1: ['M74 40V132', ' fl-c'], c2: ['M236 40V132', ' fl-c'], e: ['M236 40H286V132', ' fl-b'] }),
     svg: () => `${ln('M12 40H131M179 40H286M74 40V88M74 94V132M236 40V88M236 94V132')}${coilH(131, 40)}${capV(74, 88)}${capV(236, 88)}${gnd(74, 132)}${gnd(236, 132)}${dot(74, 40)}${dot(236, 40)}${ln('M286 40V70M286 118V132')}${rcOn ? coilV(286, 70) : ln('M286 70V80M286 108V118') + resV(286, 80)}${gnd(286, 132)}
       ${tx(155, 26, '', 'middle', 'fl-l', 'x')}${tx(155, 62, '', 'middle', 'fl-l', 'l')}${tx(88, 84, '', 'start', 'fl-l', 'c1')}${tx(222, 84, '', 'end', 'fl-l', 'c2')}${tx(297, 98, '', 'start', 'fl-l', 'e')}${tx(12, 26, '送電端')}${tx(338, 26, '受電端', 'end')}${tx(6, 62, '', 'start', 'fl-l', 'is')}`,
-    texts: (S, C) => ({ x: `X ＝ ${num(Q.x * S.len, 0)} Ω`, l: A(C.il), c1: A(C.c1), c2: A(C.c2), e: rcOn ? A(C.cr) : S.p ? A(C.ig) : '0 A', is: A(C.is) }),
+    texts: (S, C) => ({ x: `X ＝ ${num(Q.x * S.len, Q.x < 20 ? 2 : 0)} Ω`, l: A(C.il), c1: A(C.c1), c2: A(C.c2), e: rcOn ? A(C.cr) : S.p ? A(C.ig) : '0 A', is: A(C.is) }),
     cap: () => (rcOn ? '緑：充電電流　オレンジ：リアクトル' : '緑：充電電流　オレンジ：負荷の電流'),
     fml: (S, C) => {
       const xb = (Q.x * S.len * Q.b * S.len) / 2000, r = (S.rc || 0) / 100;

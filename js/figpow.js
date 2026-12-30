@@ -28,7 +28,7 @@ export function noseFig(Q) {
   const tan = 0.2, X = (p) => 36 + (296 * p) / 2.2, Y = (v) => 156 - 112 * v;
   const crv = (x, qc) => { const m = noseP(x, tan, qc), f = (k) => curve((u) => { const p = m * (1 - u * u), v = noseV(p * 0.999999, x, tan, qc); return v ? [X(p), Y(v[k])] : [NaN, NaN]; }, 80); return [m, f(0), f(1)]; };
   return {
-    own: '最初の値に戻す', s: { P: 0.6, qc: 0, x: 0.5 }, ...still, sliders: () => [range('P', '負荷の電力 P', 0, 2, 0.05), range('qc', 'SVC の無効電力', 0, 0.6, 0.05), range('x', '線路の X', 0.25, 0.6, 0.05)], fmt: (k, v) => `${num(v, 2)} pu`,
+    own: '最初の値に戻す', s: { P: 0.6, qc: 0, x: 0.5 }, ...still, sliders: () => [range('P', '負荷の電力 P', 0, 2, 0.05), range('qc', 'SVC の出力', 0, 0.6, 0.05), range('x', '線路の X', 0.25, 0.6, 0.05)], fmt: (k, v) => `${num(v, 2)} pu`,
     plot: (S) => {
       const [m, a, b] = crv(S.x, S.qc), v = noseV(S.P, S.x, tan, S.qc), [m0, a0, b0] = crv(0.5, 0), ch = S.qc > 0 || Math.abs(S.x - 0.5) > 1e-9, vn = noseV(m * 0.99999, S.x, tan, S.qc);
       return svg(192, 'ノーズカーブ', `${gl(36, 156, 336, 156)}${gl(36, 8, 36, 156)}${ch ? pa(a0, 'fl-tan') + pa(b0, 'fl-tan') : ''}${pa(a, 'fl-ca')}${pa(b, 'fl-cb')}${gl(X(S.P), 8, X(S.P), 156, 'fl-now')}${v ? pt(X(S.P), Y(v[1]), ' fl-b') + pt(X(S.P), Y(v[0])) : ''}<circle class="fl-f" cx="${X(m).toFixed(1)}" cy="${Y(vn[0]).toFixed(1)}" r="3"/>${[0, 0.5, 1, 1.5, 2].map((p) => at(X(p), 170, n0(p))).join('')}${at(32, Y(1) + 4, '1', 'end')}${at(32, Y(0) + 4, '0', 'end')}${at(42, 14, '受電端の電圧', 'start')}${at(336, 188, '受電端の電力 P [pu]', 'end')}`);
