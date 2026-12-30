@@ -16,17 +16,17 @@ const pi66eg = { ...pi66, eg: '送電端 66 kV・X ＝ 200 Ω・B ＝ 0.8 mS は
 const pairEg = 'テール電流 1 mA は図のための例';
 const inv300 = { fig: 'inv', E: 300, v: 1 };
 
-// 1.71.0 で足した図：信号処理（figsig.js）
+// 1.73.0 で足した図：信号処理（figsig.js）
 //   samp 標本化（kHz）・four フーリエ級数・lines 線スペクトル・rot 複素正弦波・conv たたみ込み・zp z 平面・quant 量子化・win 窓・interp 補間・sine 正弦波の応答
 const sampEg = { fig: 'samp', mode: 'band', eg: '標本化 10 kHz・最高 3 kHz・波 7 kHz は図のための例' };
 const lines5 = { fig: 'lines', m: 5 };
 const res9 = { fig: 'zp', k: 'res', r: 0.9, phi: 60, w: 60 };
 const x5 = [1, 3, 2, -1, 0.5, 2];
-// 1.71.0 制御（figctl.js）：fb 極と応答（kind：k ゲイン・c 速度のゲイン・mk ばねとダンパ・pole 極・r 最適レギュレータの重み）・obs オブザーバ・lyap リアプノフ・dp 動的計画法・nyq ナイキスト
+// 1.73.0 制御（figctl.js）：fb 極と応答（kind：k ゲイン・c 速度のゲイン・mk ばねとダンパ・pole 極・r 最適レギュレータの重み）・obs オブザーバ・lyap リアプノフ・dp 動的計画法・nyq ナイキスト
 const x01 = '最初の状態（位置 1・速度 0）は図のための例';
 const obs8 = { fig: 'obs', p1: 8, p2: 10, eg: '対象 x″ ＝ u と、推定の出だし 0 は図のための例' };
 const lqEx = { fig: 'fb', kind: 'r', a0: 0, a1: 0, q1: 4, q2: 0, re: -7, im: 5, eg: `対象 x″ ＝ u・評価関数 4x²＋ru² と、${x01}` };
-// 1.71.0 無線（figrf.js）：wave 定在波・qw 1/4 波長整合・iq 信号点・bell 判定の分布・am 振幅変調・shift 変調とスペクトル・dsl 二重積分・gi OFDM・echo 回り込み・ray 電波通路
+// 1.73.0 無線（figrf.js）：wave 定在波・qw 1/4 波長整合・iq 信号点・bell 判定の分布・am 振幅変調・shift 変調とスペクトル・dsl 二重積分・gi OFDM・echo 回り込み・ray 電波通路
 const wv = { fig: 'wave', g: 0.5, eg: 'Γ ＝ 0.50・Z<sub>0</sub> ＝ 50 Ω は図のための例' };
 const dsl = { fig: 'dsl', eg: '入力 1.20 V・E<sub>r</sub> ＝ 1 V・N<sub>1</sub> ＝ 1000 は図のための例' };
 const gi = { fig: 'gi', m: 'co', D: 135, eg: '有効 3.2 μs・GI 0.8 μs は図のための例' };

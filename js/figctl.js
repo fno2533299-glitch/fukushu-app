@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：制御（極と応答・最適レギュレータ・オブザーバ・リアプノフ関数・動的計画法・ナイキスト線図）
+// 1.73.0 解説の動く図：制御（極と応答・最適レギュレータ・オブザーバ・リアプノフ関数・動的計画法・ナイキスト線図）
 import { num, note, range } from './figflow.js';
 import { PI2, curve, at, gl, pa, pt, box, svg, cross, move, n0, clamp, memo, cx } from './figplot.js';
 

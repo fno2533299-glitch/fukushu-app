@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：回路と電磁誘導（RL・RC の過渡現象・ダイオードの組み合わせ・導体棒・磁界を横切るコイル・単相インバータ）
+// 1.73.0 解説の動く図：回路と電磁誘導（RL・RC の過渡現象・ダイオードの組み合わせ・導体棒・磁界を横切るコイル・単相インバータ）
 import { ln, tx, dot, resV, resH, coilV, capV, batV, dio, sw, num, note, range, sb } from './figflow.js';
 import { PI2, curve, at, gl, pa, pt, box, svg, move, n0, clamp } from './figplot.js';
 

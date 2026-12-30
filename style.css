@@ -2922,7 +2922,7 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gvv .nd { fill: var(--text); }
 .gvv text { font-size: 10.5px; fill: var(--ng); }
 .gvv .big { font-size: 12px; font-weight: 700; fill: var(--text); }
-/* 1.71.0 解説の動く図：波形・スペクトル・複素平面 */
+/* 1.73.0 解説の動く図：波形・スペクトル・複素平面 */
 .fl-st { fill: none; stroke: var(--primary); stroke-width: 2; }
 .fl-sd { fill: var(--primary); }
 .fl-st.fl-b { stroke: var(--fl-b); }

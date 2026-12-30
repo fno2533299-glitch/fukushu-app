@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：信号処理（標本化・フーリエ級数・複素正弦波・たたみ込み・z 平面・量子化・窓・補間・正弦波の応答）
+// 1.73.0 解説の動く図：信号処理（標本化・フーリエ級数・複素正弦波・たたみ込み・z 平面・量子化・窓・補間・正弦波の応答）
 import { num, note, range, sb } from './figflow.js';
 import { PI2, curve, at, gl, pa, pt, box, svg, stem, cross, move, n0, clamp, memo, cx } from './figplot.js';
 

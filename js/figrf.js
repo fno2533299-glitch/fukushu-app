@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：無線（定在波・1/4 波長整合・信号点・振幅変調・二重積分・OFDM のガードインターバル・回り込み・電波通路）
+// 1.73.0 解説の動く図：無線（定在波・1/4 波長整合・信号点・振幅変調・二重積分・OFDM のガードインターバル・回り込み・電波通路）
 import { num, note, range } from './figflow.js';
 import { PI2, curve, at, gl, pa, pt, box, svg, stem, move, n0, clamp, cx } from './figplot.js';
 

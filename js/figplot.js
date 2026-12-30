@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：グラフを描くときの共通の部品（波形・スペクトル・複素平面の図で使う）
+// 1.73.0 解説の動く図：グラフを描くときの共通の部品（波形・スペクトル・複素平面の図で使う）
 import { num } from './figflow.js';
 export const PI2 = 2 * Math.PI;
 export const f1 = (x) => (Math.round(x * 10) / 10).toString();

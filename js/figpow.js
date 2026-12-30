@@ -1,4 +1,4 @@
-// 1.71.0 解説の動く図：電力の安定（相差角・ノーズカーブ）と波（パルスの反射・ドップラー効果）
+// 1.73.0 解説の動く図：電力の安定（相差角・ノーズカーブ）と波（パルスの反射・ドップラー効果）
 import { num, note, range } from './figflow.js';
 import { PI2, curve, at, gl, pa, pt, box, svg, move, n0 } from './figplot.js';
 const eg = (Q) => (Q.eg ? note(Q.eg) : '');
