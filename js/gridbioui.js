@@ -68,7 +68,7 @@ export function bioBuildHtml(g, lc, site, kw, spec) {
   const road = imp ? 0 : Gm.bioAreaOf(g, p).road, cost = Gm.bioPrice(g, p) / Gm.plantEff({ ...p, proto: false }, lc, g);
   return `<div class="gturbpick"><p class="small">燃料${info('bio')}（建てたあとは変えられない）</p><div class="gturbgrid">${btns}</div><p class="small">${BIO_FUEL_LINE[p.bf]}</p>${dry}
     <p class="small">水分 <b>${pct(c.w)}</b>・1 kg の発熱量 <b>${c.lhv.toFixed(1)} MJ</b>${c.capK < 0.9995 ? `・出せる上限 <b>${Gm.fmtKw(kw * c.capK)}</b>` : ''}</p>
-    <p class="small">${bioUseText(p)}</p>${area}${bioCostBar(p, road)}<p class="small">燃料費 <b>${cost.toFixed(1)} 円/kWh</b></p>${BIO_REAL[kw] ? `<p class="small">${BIO_REAL[kw]}</p>` : ''}</div>`;
+    <p class="small">${bioUseText(p)}</p>${area}${bioCostBar(p, road)}<p class="small">燃料費 <b>${cost.toFixed(1)} 円/kWh</b></p>${BIO_REAL[kw] && imp === kw >= 50000 ? `<p class="small">${BIO_REAL[kw]}</p>` : ''}</div>`;
 }
 // 地点の詳細の 1 行
 export function bioLineHtml(g, p) {

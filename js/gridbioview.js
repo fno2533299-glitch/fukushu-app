@@ -52,7 +52,7 @@ export function bioSceneSvg(vs, sel = null) {
   s += pt('cyc', `<path d="M400 90H420M418 82H456V124L442 156H432L418 124z" fill="#dfe5ea" ${EDGE}/><path d="M437 156V214H396" fill="none" stroke="#a8753f" stroke-width="6"/><path class="gp-flow" d="M437 156V214H396" stroke="#f3d9b0" stroke-width="2"/>`, 408, 78, 52, 142) + L(438, 76, 'サイクロン', 10);
   s += pt('sh', `<path d="M456 92H496V226H466V124H456z" fill="#ece3d2" ${EDGE}/>${[136, 152, 168, 184, 200].map((y) => `<path d="M470 ${y}H492" stroke="${y > 180 ? COL.wt : COL.st}" stroke-width="4"/>`).join('')}`, 460, 88, 40, 142);
   s += `<path d="M496 214H526V222" fill="none" stroke="#9aa7b2" stroke-width="8"/>`;
-  s += pt('stack', `${R(516, 188, 34, 48, '#b9c2ca', EDGE)}<path d="M556 236L561 40H577L582 236z" fill="#ece7dc" stroke="#8f8878"/>${R(560, 46, 18, 11, '#c0392b')}${R(559, 70, 20, 11, '#c0392b')}${vs.running ? `<g fill="#fff" opacity="${n ? 0.35 : 0.75}"><circle cx="572" cy="28" r="8"/><circle cx="584" cy="14" r="11"/></g>` : ''}`, 512, 36, 74, 202) + L(552, 254, '集じん機と煙突', 10);
+  s += pt('stack', `${R(516, 188, 34, 48, '#b9c2ca', EDGE)}<path d="M556 236L561 40H577L582 236z" fill="#ece7dc" stroke="#8f8878"/>${R(560, 46, 18, 11, '#c0392b')}${R(559, 70, 20, 11, '#c0392b')}${vs.running ? `<g fill="#fff" opacity="${n ? 0.35 : 0.75}"><circle cx="572" cy="28" r="8"/><circle cx="584" cy="14" r="11"/></g>` : ''}`, 512, 36, 74, 202) + L(552, 266, '集じん機と煙突', 10);
   // タービン・発電機・復水器
   s += R(600, 118, 176, 120, '#d9d6cd', 'stroke="#8f8b80"') + R(594, 110, 188, 10, '#7d97a8') + R(608, 128, 160, 108, '#eef1f3') + L(690, 104, 'タービン建屋');
   s += P('M494 136H588V100H622V150', COL.st, 5) + R(616, 167, 144, 5, '#5b6670');
@@ -77,7 +77,7 @@ export function bioPartInfo(vs, k) {
     chip: imp
       ? { t: 'コンベヤ', d: 'ペレットを倉庫からボイラまで運ぶ。粉がたまると火がつくことがあるので、ほこりを吸い取りながら運ぶ。', v: [] }
       : { t: 'チップにする機械', d: '丸太を数 cm のかけら（チップ）にくだく。形がそろうと、ボイラに一定の速さで入れられ、燃え方も落ち着く。', v: [] },
-    boiler: { t: '火炉（循環流動層）', d: '下から空気を吹いて、熱い砂を炉の中で舞わせる。砂がたっぷり熱を持っているので、湿った木や形のそろわない木でもすぐ火がつき、火が消えにくい。温度は 850 ℃ くらいで、石炭の微粉炭ボイラより低い。', v: [['ボイラ効率', `${pct(c.boil)}（低位発熱量で）`]], u: [UQ.fire, ...BIO_UNITS_Q] },
+    boiler: { t: '火炉（循環流動層）', d: '下から空気を吹いて、熱い砂を炉の中で舞わせる。砂がたっぷり熱を持っているので、湿った木や形のそろわない木でもすぐ火がつき、火が消えにくい。温度は 800〜900 ℃ で、石炭の微粉炭ボイラより低い。', v: [['ボイラ効率', `${pct(c.boil)}（低位発熱量で）`]], u: [UQ.fire, ...BIO_UNITS_Q] },
     cyc: { t: 'サイクロン', d: '煙をぐるぐる回して、砂と燃え残りだけを外側に集める。集めた砂は下の管から火炉へ戻り、何度も回る。これが「循環」の意味。', v: [] },
     sh: { t: '過熱器と節炭器', d: `煙の熱で、蒸気をさらに熱くし、ボイラに入る水も温める。${U.rh ? 'この大きさでは、一度タービンを通った蒸気をもう一度温める「再熱」もする。' : 'この大きさでは、再熱はしない。'}木の灰にはカリウムなどが多く、温度が高すぎると管が傷みやすい。`, v: [['蒸気の圧力', `${U.P} MPa`], ['蒸気の温度', `${U.T} ℃${U.rh ? `（再熱 ${U.rh} ℃）` : ''}`]], u: [UQ.steam, UQ.fire] },
     stack: { t: '集じん機と煙突', d: '灰を布や電気の力で取ってから、煙を出す。木の中の水も水蒸気になって、熱を持ったまま出ていく。木が燃えて出る CO₂ は、もとは木が育つときに空気から取りこんだ分。', v: [['水の蒸発に使われる熱', pct(1 - c.kl)]] },
@@ -114,14 +114,15 @@ export function bioDryHtml(vs) {
   if (vs.imp) return `${eq}${tb}<p class="gp-note">ペレットは、工場で粉にして乾かしてから固めるので、水分が少ない。</p>`;
   return `${bioDrySvg(p.dm)}${eq}<p class="gp-note">${c.capK < 0.9995 ? `水分 ${pct(w, 0)} では、炉に入る熱が足りず、出せるのは <b>${Gm.fmtKw(p.kw * c.capK)}</b> まで。` : `水分 ${pct(w, 0)} なら、定格まで出せる。`}湿った木は炉の温度も下げるので、入れる量を増やすだけでは補えない。</p>${tb}`;
 }
+const costBar = (p, road) => bioCostBar(p, road).replace('"small ggeokey"', '"gp-note ggeokey"');
 export function bioAreaHtml(vs, g) {
   const { p } = vs;
-  if (vs.imp) return `<p class="gp-note">${BIO_FUEL_LINE.import}。</p><p class="gp-note">${bioUseText(p)}（1 年の 8 割を動かすとき）。</p>${bioCostBar(p, 0)}<p class="gp-note">燃料費は、いまの効率で <b>${vs.cost.toFixed(1)} 円/kWh</b>。</p>`;
+  if (vs.imp) return `<p class="gp-note">${BIO_FUEL_LINE.import}。</p><p class="gp-note">1 年の 8 割を動かすと、${bioUseText(p)}。</p>${costBar(p, 0)}<p class="gp-note">燃料費は、いまの効率で <b>${vs.cost.toFixed(1)} 円/kWh</b>。</p>`;
   const A = Gm.bioAreaOf(g, p), P1 = { ...p, kw: 5000 }, P2 = { ...p, kw: 20000 };
-  return `${bioAreaSvg(g, p)}<p class="gp-note">${bioAreaText(g, p)}。</p><p class="gp-note">${bioUseText(p)}（1 年の 8 割を動かすとき）。</p>${bioCostBar(p, A.road)}
+  return `${bioAreaSvg(g, p)}<p class="gp-note">${bioAreaText(g, p)}。</p><p class="gp-note">1 年の 8 割を動かすと、${bioUseText(p)}。</p>${costBar(p, A.road)}
     <p class="gp-big">必要な木 ＝ 円の面積 × 1 km² で集まる木</p>
     <p class="gp-note">この町のまわりでは、1 km² から年に約 ${A.rho.toFixed(1)} t（乾いた重さ）${A.k < 1 ? '。海の側は半分とみる' : ''}。面積は半径の 2 乗なので、木が 4 倍いると、半径と運ぶ道のりは 2 倍になる。</p>
-    <p class="gp-note">大きくすると効率は上がるが（5,000 kW で ${pct(Gm.bioTop(P1))}、20,000 kW で ${pct(Gm.bioTop(P2))}）、遠くから運ぶことになる。実物の地元の木を使う発電所に、5,000 kW くらいのものが多いのは、このつり合いのため。</p>
+    <p class="gp-note">大きくすると効率は上がるが（5,000 kW で ${pct(Gm.bioTop(P1))}、20,000 kW で ${pct(Gm.bioTop(P2))}）、遠くから運ぶことになる。会津若松や日田など、間伐材をおもに使う実物の発電所には、5,000 kW くらいのものがある。</p>
     <p class="gp-note">燃料費は、いまの効率で <b>${vs.cost.toFixed(1)} 円/kWh</b>。</p>`;
 }
 export function bioRunHtml(vs) {
