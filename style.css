@@ -408,7 +408,7 @@ button.tile:active { border-color: var(--primary); }
 .tile.mini .ft { margin-top: 2px; }
 
 .quizbar .endbtn { margin-left: auto; }
-.row input[type=radio] + span small { display: block; line-height: 1.5; }
+.row input[type=radio] + span small, .row input[data-sound] + span small { display: block; line-height: 1.5; }
 .mapcard .go { white-space: nowrap; }
 
 .streakline { text-align: center; font-size: 0.9rem; color: var(--muted); margin: 0 0 4px; }

@@ -24,6 +24,7 @@ import { vreBuildHtml } from './gridvreui.js';
 import { ugBuildHtml } from './gridugui.js';
 import { cbPreviewHtml, cbSwapBody } from './gridcbui.js';
 import { rewireBody, wireBuildHtml, wireChoices } from './gridwireui.js';
+import { chime } from './gridsnd.js';
 
 let buildPerfOpen = false; // 建設カードの「性能を見る」の開閉
 // ---- 1.5.2 地点のメニュー（SAO 風）：地点の横に丸いボタンを縦に並べ、「建設」「線を引く」「撤去」はさらに横へ枝分かれ ----
@@ -90,7 +91,7 @@ export function openSel(kind, id, detail = false) {
   drawMap();
   drawMenu();
   syncSheet();
-  if (A.fx()) A.playNotes([[987.8, 0]]);
+  chime([[987.8, 0]]);
   tutEv(`menu:${id}`);
 }
 export function closeSel() {
@@ -1321,7 +1322,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
   if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);
   else if (payMode === 'bond' && yp.borrowed > 0) band(`社債で ${yenShort(yp.borrowed)} 借りて建てた`);
-  if (A.fx()) A.playNotes([[440, 0], [554.4, 0.08], [659.3, 0.16]]);
+  chime([[440, 0], [554.4, 0.08], [659.3, 0.16]]);
   after?.();
   await save();
   document.querySelector('.modal.gsheet')?.remove();

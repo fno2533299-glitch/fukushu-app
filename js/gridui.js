@@ -26,6 +26,7 @@ import { runPanel } from './gridrun.js';
 import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, startTutorial, tutWords, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
+import { chime, gridHum, initSnd } from './gridsnd.js';
 export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
@@ -49,6 +50,8 @@ export function init(api) {
   store = Dv.makeStore(A.db, A.S, DEV);
   setInterval(tick, 15000);
   setInterval(devTick, 1000);
+  initSnd(api); // 1.71.0 効果音
+  setInterval(() => gridHum(G(), onGrid() && !document.querySelector('.gfreqov')), 1000);
   // 画面の大きさが変わったら、メニューと下シートの高さを直す
   window.addEventListener('resize', () => {
     if (!onGrid()) return;
@@ -719,7 +722,7 @@ export function overlay(picKey, title, text, notes, lines = [], onClose = null) 
     : `<div class="gov">${pic(picKey, 'wide')}${body}</div>`;
   document.body.append(ov);
   seen(PIC[picKey]);
-  if (A.fx()) A.playNotes(notes.map((f, i) => [f, i * 0.12]));
+  chime(notes.map((f, i) => [f, i * 0.12]));
   ov.querySelector('[data-close]').onclick = () => {
     ov.remove();
     onClose?.();
