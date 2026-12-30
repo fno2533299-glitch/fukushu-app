@@ -6,7 +6,7 @@ import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
 import { aboutHtml } from './about.js';
 import { bindItems, itemsHtml, keptOnReset, settingGroups } from './settings.js';
-import { openGuide, info } from './help.js';
+import { openGuide, openHowto, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
 import { seGain, soundAllowed } from './sound.js';
@@ -843,7 +843,7 @@ function settingsScreen(keep = false) {
   const act = (go) => {
     S.setY = window.scrollY;
     S.from = 'settings';
-    ({ target: targetScreen, data: dataScreen, guide: openGuide, changelog: changelogSheet, about: aboutSheet, a2hs: a2hsSheet, reset: resetSettingsSheet, demo: () => GU.enterDemo(), tutorial: () => GU.startTutorial() })[go]?.();
+    ({ target: targetScreen, data: dataScreen, guide: openGuide, howto: () => openHowto(), changelog: changelogSheet, about: aboutSheet, a2hs: a2hsSheet, reset: resetSettingsSheet, demo: () => GU.enterDemo(), tutorial: () => GU.startTutorial() })[go]?.();
   };
   show(
     `<header class="top"><button class="back" data-back>‹ ${has ? 'ホーム' : '戻る'}</button><h1>設定</h1></header>

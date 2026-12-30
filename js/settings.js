@@ -85,6 +85,7 @@ export function settingGroups(env, on = {}) {
       name: 'アプリ',
       items: [
         { id: 'guide', kind: 'link', label: '使い方', go: 'guide' },
+        { id: 'howto', kind: 'link', label: '操作のしかた', note: '動く系統の押す所を、画面の絵で', go: 'howto' },
         { id: 'changelog', kind: 'link', label: '更新履歴', note: `いまの版 ${env.version || ''}`, go: 'changelog' },
         { id: 'a2hs', kind: 'link', label: 'ホーム画面に追加する方法', go: 'a2hs' },
         { id: 'about', kind: 'link', label: 'このアプリについて', go: 'about' },
