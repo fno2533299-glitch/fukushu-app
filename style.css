@@ -2925,6 +2925,7 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .fl-hl { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
 .fl-bar { fill: var(--primary); }
 .fl-bar.fl-b { fill: var(--fl-b); }
+.fl-bar.fl-c { fill: var(--fl-c); }
 .fl-bv { font-size: 12px; font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
 
 /* 1.68.0 このアプリについて */
