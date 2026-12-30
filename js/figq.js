@@ -26,6 +26,12 @@ const x5 = [1, 3, 2, -1, 0.5, 2];
 const x01 = '最初の状態（位置 1・速度 0）は図のための例';
 const obs8 = { fig: 'obs', p1: 8, p2: 10, eg: '対象 x″ ＝ u と、推定の出だし 0 は図のための例' };
 const lqEx = { fig: 'fb', kind: 'r', a0: 0, a1: 0, q1: 4, q2: 0, re: -7, im: 5, eg: `対象 x″ ＝ u・評価関数 4x²＋ru² と、${x01}` };
+// 1.71.0 無線（figrf.js）：wave 定在波・qw 1/4 波長整合・iq 信号点・bell 判定の分布・am 振幅変調・shift 変調とスペクトル・dsl 二重積分・gi OFDM・echo 回り込み・ray 電波通路
+const wv = { fig: 'wave', g: 0.5, eg: 'Γ ＝ 0.50・Z<sub>0</sub> ＝ 50 Ω は図のための例' };
+const dsl = { fig: 'dsl', eg: '入力 1.20 V・E<sub>r</sub> ＝ 1 V・N<sub>1</sub> ＝ 1000 は図のための例' };
+const gi = { fig: 'gi', m: 'co', D: 135, eg: '有効 3.2 μs・GI 0.8 μs は図のための例' };
+const ray = { fig: 'ray' };
+const qw = { fig: 'qw', z0: 50, r: 200, eg: 'Z<sub>0</sub> ＝ 50 Ω・負荷 200 Ω は図のための例' };
 const lqOsc = { fig: 'fb', kind: 'r', a0: 1, a1: 0, q1: 0, q2: 1, re: -7, im: 3, T: 14, eg: x01 };
 
 export const FIG_QUESTIONS = {
@@ -141,6 +147,7 @@ export const FIG_QUESTIONS = {
   'signal-1-Q18': { fig: 'interp', x: x5, m: 's', t: 1.5, eg: '標本値は図のための例' },
   'signal-1-Q91': { fig: 'interp', x: [2, 6, 4], s0: true, m: '1', t: 1.25 },
   'signal-1-Q37': { fig: 'sine', o: 1, wn: 1000, w: 1000, u: 'rad/s' },
+  'signal-1-Q85': { fig: 'shift', eg: '三角の形は図のための例' },
   'signal-1-Q87': { fig: 'sine', o: 1, wn: 2, w: 2, A: 3 },
 
   // 制御工学Ⅱ
@@ -169,4 +176,38 @@ export const FIG_QUESTIONS = {
   'control-2-Q100': { fig: 'lyap', sys: 'cub', eg: '最初の状態は図のための例' },
   'control-2-Q60': { fig: 'dp' },
   'control-2-Q33': { fig: 'dp', eg: '道と費用は図のための例' },
+
+  // 1陸技
+  'rikugi1-b-Q41': { ...wv, l: 0.1 },
+  'rikugi1-b-Q42': wv,
+  'rikugi1-b-Q43': wv,
+  'rikugi1-b-Q44': wv,
+  'rikugi1-b-Q45': wv,
+  'rikugi1-b-Q51': { fig: 'wave', v: 90, z0: 50, g: 1 / 9, gs: 1 / 36, l: 0.5 },
+  'rikugi1-b-Q53': qw,
+  'rikugi1-b-Q81': ray,
+  'rikugi1-b-Q82': ray,
+  'rikugi1-b-Q84': ray,
+  'rikugi1-b-Q85': { fig: 'ray' },
+  'rikugi1-a-Q04': { fig: 'iq', M: 16, eg: '雑音の点は図のための例' },
+  'rikugi1-a-Q47': { fig: 'iq', M: 64, eg: '雑音の点は図のための例' },
+  'rikugi1-a-Q61': { fig: 'iq', M: 16, n: 0.4, eg: '雑音の点は図のための例' },
+  'rikugi1-a-Q42': { fig: 'am', m: 0.5, eg: 'm ＝ 50 % は図のための例' },
+  'rikugi1-a-Q43': { fig: 'am', m: 0.5, eg: 'm ＝ 50 % は図のための例' },
+  'rikugi1-a-Q44': { fig: 'am', m: 0.5 },
+  'rikugi1-a-Q45': { fig: 'am', m: 1 },
+  'rikugi1-a-Q63': { fig: 'am', m: 0.5, db: true },
+  'rikugi1-a-Q86': dsl,
+  'rikugi1-a-Q87': dsl,
+  'rikugi1-a-Q88': dsl,
+  'rikugi1-a-Q89': dsl,
+  'rikugi1-a-Q90': { fig: 'dsl', noise: true, eg: '入力 1.20 V・雑音の振幅 0.6 V・E<sub>r</sub> ＝ 1 V は図のための例' },
+  'rikugi1-kiso-Q20': dsl,
+  'rikugi1-a-Q27': gi,
+  'rikugi1-a-Q28': { ...gi, D: 180 },
+  'rikugi1-a-Q29': { ...gi, D: 180 },
+  'rikugi1-a-Q46': { fig: 'echo', eg: 'r ＝ 0.50・t<sub>d</sub> ＝ 2 μs・θ ＝ 0 は図のための例' },
+  'rikugi1-a-Q14': { fig: 'zp', k: 'ma', M: 3, w: 120 },
+  'rikugi1-a-Q15': lines5,
+  'rikugi1-a-Q17': { ...sampEg, fm: 6, eg: '標本化 10 kHz（f<sub>O</sub> ＝ 5 kHz）・最高 6 kHz・波 7 kHz は図のための例' },
 };
