@@ -11,7 +11,7 @@ export const U = {
   B: null, // 建設モード：{ kind: 'plant'|'line'|'sub', ... }
   whyOpen: null, // 建設のパネルで、理由を開いている種類
   townView: null, // 1.10.3 「町を見る」画面を開いている町の ID（null＝地図）
-  townSnd: null, // 1.74.0 町を見る画面のまわりの音：{ weather, season, h, matsuri, fireworks }
+  townSnd: null, // 1.75.0 町を見る画面のまわりの音：{ weather, season, h, matsuri, fireworks }
   townNeedMapSync: false, // 町を見る画面を開いている間に時間が進んだ印（戻ったときに地図を最新化）
   resultView: null, // 1.45.0 1年のリザルト画面を開いている状態：{ yearIdx }（null＝閉じている）
   // 1.5.2 地点のメニュー：{ kind: 'node'|'line', id, branch: null|'build'|'line'|'rm', detail: false, anim: 'menu'|'branch'|null }

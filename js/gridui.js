@@ -27,7 +27,7 @@ import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, startTutorial, tutWords, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
 import { ambOf, chime, cue, gridHum, initSnd, seenPlant, setAmb, sndOn } from './gridsnd.js';
-export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
+export { closeResultView, gridRecordTab, openResultView, openSnapshotResult, startTutorial }; // startTutorial：設定の画面から（1.74.0）
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
 // チュートリアル（1.5.2）：練習の島（kv「gridTutorial」）で動かす。DEV と同じ仕組み（tut: true）
@@ -176,7 +176,7 @@ export async function save() {
   await store.save();
   if (!DEV.on && A?.S.grid) await recordNow();
 }
-// 音の 1 秒ごとの確かめ：うなり（1.71.0）と、町・発電所のまわりの音（1.74.0）
+// 音の 1 秒ごとの確かめ：うなり（1.71.0）と、町・発電所のまわりの音（1.75.0）
 function soundTick() {
   const g = G(), open = onGrid();
   const pv = !!document.querySelector('.gplant');
@@ -188,7 +188,7 @@ function soundTick() {
   setAmb(ambOf({ plant: p && { type: p.type, run: (g.last?.plants?.[p.id] || 0) > 1e-6 }, town: tw }));
   if (tw?.fireworks) cue('firework', {}, { gap: 3500 });
 }
-// 1.74.0 BGM に渡す場面：系統を開いているか・時代・全域停電か
+// 1.75.0 BGM に渡す場面：系統を開いているか・時代・全域停電か
 export const soundScene = () => {
   const g = U.inGrid ? G() : null;
   return { grid: !!g, era: g?.era || A?.S.grid?.era || 1, dark: !!g && Object.values(g.black || {}).some((u) => u > g.t) };

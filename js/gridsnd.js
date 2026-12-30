@@ -336,7 +336,7 @@ export function gridHum(g, open) {
 }
 export const humState = () => (H ? { who: H.who, f: H.f, vol: H.vol } : null);
 
-// ---- まわりの音（1.74.0）：「町を見る」の雨・風・虫・祭り、「発電所を見る」の水・蒸気・風車など。8 秒分を一度だけ書き出して繰り返す ----
+// ---- まわりの音（1.75.0）：「町を見る」の雨・風・虫・祭り、「発電所を見る」の水・蒸気・風車など。8 秒分を一度だけ書き出して繰り返す ----
 // town：{ weather, season, h, matsuri, fireworks }、plant：{ type, run }。発電所を開いているときは発電所の音
 export function ambOf({ town = null, plant = null } = {}) {
   if (plant) {

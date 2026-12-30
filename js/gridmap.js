@@ -88,7 +88,7 @@ export function renderTownView(first) {
   if (!tv || !U.townView) return;
   const g = G(), lc = learningNow();
   const st = Tw.townSceneState(g, U.townView);
-  U.townSnd = { weather: st.weather, season: Gm.seasonOf(g.t), h: st.h, matsuri: st.tev?.key === 'matsuri' && st.tevLive, fireworks: !!st.crowd.fireworks }; // 1.74.0 まわりの音
+  U.townSnd = { weather: st.weather, season: Gm.seasonOf(g.t), h: st.h, matsuri: st.tev?.key === 'matsuri' && st.tevLive, fireworks: !!st.crowd.fireworks }; // 1.75.0 まわりの音
   if (first && st.tramRunning) cue('bell', {}, { gap: 8000 });
   const held = g.apps.filter((a) => a.town === U.townView && a.held).map((a) => a.id);
   const existingSvg = tv.querySelector('[data-townsvg]');
@@ -341,7 +341,8 @@ function japanSpec(g, scene) {
 const HZ_D = `M${JAPAN_HZ_LINE.map((p) => p.join(',')).join(' L')}`;
 // 色：CSS 変数を読み替えたもの。テーマ（シンプル／演出あり）・ライト／ダークが変わったら読み直す（鍵 colorKey）
 const darkMQ = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
-const colorKey = () => `${document.documentElement.dataset.theme || ''}|${darkMQ?.matches ? 'dark' : 'light'}`;
+// 1.74.0：設定で「明るい／暗い」を選んでいれば、端末の設定より優先（index.html の applyScheme）
+const colorKey = () => `${document.documentElement.dataset.theme || ''}|${document.documentElement.dataset.scheme || (darkMQ?.matches ? 'dark' : 'light')}`;
 let colorCache = { key: null, colors: null };
 const colorsNow = (parent) => {
   const ck = colorKey();

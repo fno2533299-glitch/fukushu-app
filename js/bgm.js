@@ -1,4 +1,4 @@
-// BGM（1.74.0）：曲はすべてこのアプリのために作ったもの（音の並びをここに書き、Web Audio で音にする。音のファイルは同梱しない）
+// BGM（1.75.0）：曲はすべてこのアプリのために作ったもの（音の並びをここに書き、Web Audio で音にする。音のファイルは同梱しない）
 // 流し方：1 曲を裏で一度だけ書き出して（OfflineAudioContext）、切れ目なく繰り返す。流している間の計算はほとんどない
 // 設定の値は sound.js（bgm・bgmVol・bgmTune）。マナーモードで鳴らさず、ほかのアプリの音楽を止めない設定は app.js の openAudio（ambient）
 import { bgmMode, bgmTuneOf, useSound, bgmGain } from './sound.js';

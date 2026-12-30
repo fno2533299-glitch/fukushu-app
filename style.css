@@ -53,7 +53,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  font: 1.0625rem/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
 main {
@@ -2945,3 +2945,49 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .fl-ca2 { fill: none; stroke: var(--primary); stroke-width: 1; opacity: .7; }
 .fl-tri.fl-off2 { fill: var(--muted); stroke: var(--muted); }
 .fl-ring { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .45; }
+
+/* 文字の大きさ（1.74.0。設定の textSize。rem で決めた文字だけが大きくなる。動く系統の画面は標準のまま） */
+:root[data-text=large]:not(.ingrid) { font-size: 112.5%; }
+:root[data-text=xlarge]:not(.ingrid) { font-size: 125%; }
+
+/* 設定の画面（1.74.0。settings.js） */
+.setnav {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -16px 8px; padding: calc(6px + env(safe-area-inset-top)) 16px 6px; background: var(--bg);
+}
+.setnav::-webkit-scrollbar { display: none; }
+.setnav button { flex: 1 0 auto; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 0.85rem; font-weight: 600; }
+.setcard { scroll-margin-top: calc(64px + env(safe-area-inset-top)); padding-bottom: 4px; }
+.setcard > h2 { color: var(--muted); font-size: 0.85rem; margin: 0; }
+.setrow + .setrow { border-top: 1px solid var(--line); }
+.setline { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; min-height: 52px; padding: 8px 0; text-align: left; }
+.setline.setcol { flex-direction: column; align-items: stretch; justify-content: center; }
+.setname { flex: 1 1 auto; min-width: 0; }
+.setname b { display: block; font-weight: 600; font-size: 0.95rem; line-height: 1.5; }
+.setbelow { margin: -4px 0 10px; line-height: 1.5; }
+.setname small, .setbelow small { display: block; color: var(--muted); font-size: 0.8rem; line-height: 1.5; }
+button.setgo { border: 0; background: none; }
+.setgo i { flex: none; font-style: normal; font-size: 1.3rem; line-height: 1; color: var(--muted); }
+.setsw { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 15px; background: color-mix(in srgb, var(--muted) 60%, transparent); transition: background .15s; }
+.setsw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); transition: transform .15s; }
+.setsw:checked { background: var(--ok); }
+.setsw:checked::after { transform: translateX(20px); }
+.setnum { flex: none; display: flex; align-items: center; }
+.setnum button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 1.15rem; line-height: 1; }
+.setnum button:disabled { opacity: .35; }
+.setnum input { appearance: textfield; -moz-appearance: textfield; width: 2.1em; min-height: 44px; padding: 0; border: 0; background: none; text-align: right; font-weight: 600; font-size: 1.0625rem; }
+.setnum input::-webkit-inner-spin-button, .setnum input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.setnum em { font-style: normal; font-size: 0.8rem; color: var(--muted); margin: 0 6px 0 2px; }
+.settext { flex: none; width: 7.6em; min-height: 44px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 1rem; }
+.setseg { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--line); }
+.setseg button { flex: 1 1 auto; min-height: 42px; padding: 4px 4px; border: 0; border-radius: 9px; background: none; font-size: 0.85rem; line-height: 1.3; }
+.setseg button[aria-pressed=true] { background: var(--card); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.setseg.many { flex-wrap: wrap; gap: 6px; padding: 0; background: none; }
+.setseg.many button { flex: none; min-height: 44px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+.setseg.many button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.setbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.setbtns .btn.small { margin: 0; min-height: 44px; color: var(--text); }
+.setrange { display: flex; align-items: center; gap: 12px; }
+.setrange input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--primary); }
+.setrange output { flex: none; min-width: 3.2em; text-align: right; font-size: 0.85rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .setsw, .setsw::after { transition: none; } }

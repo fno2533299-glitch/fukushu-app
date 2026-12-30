@@ -559,7 +559,7 @@ export function act(kind, x, action = null) {
   const text = Mn.actText(G(), kind, x);
   if (text) band(text, action, actCue(kind));
 }
-// snd：そのことに合う音（1.74.0）。なければ短い 2 音
+// snd：そのことに合う音（1.75.0）。なければ短い 2 音
 export function band(text, action = null, snd = null) {
   ACTQ.push({ text, action, snd });
   if (ACTQ.length > 6) ACTQ.splice(0, ACTQ.length - 6);
