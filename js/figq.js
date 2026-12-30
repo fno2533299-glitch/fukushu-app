@@ -22,6 +22,11 @@ const sampEg = { fig: 'samp', mode: 'band', eg: '標本化 10 kHz・最高 3 kHz
 const lines5 = { fig: 'lines', m: 5 };
 const res9 = { fig: 'zp', k: 'res', r: 0.9, phi: 60, w: 60 };
 const x5 = [1, 3, 2, -1, 0.5, 2];
+// 1.71.0 制御（figctl.js）：fb 極と応答（kind：k ゲイン・c 速度のゲイン・mk ばねとダンパ・pole 極・r 最適レギュレータの重み）・obs オブザーバ・lyap リアプノフ・dp 動的計画法・nyq ナイキスト
+const x01 = '最初の状態（位置 1・速度 0）は図のための例';
+const obs8 = { fig: 'obs', p1: 8, p2: 10, eg: '対象 x″ ＝ u と、推定の出だし 0 は図のための例' };
+const lqEx = { fig: 'fb', kind: 'r', a0: 0, a1: 0, q1: 4, q2: 0, re: -7, im: 5, eg: `対象 x″ ＝ u・評価関数 4x²＋ru² と、${x01}` };
+const lqOsc = { fig: 'fb', kind: 'r', a0: 1, a1: 0, q1: 0, q2: 1, re: -7, im: 3, T: 14, eg: x01 };
 
 export const FIG_QUESTIONS = {
   'ic-a-Q18': { fig: 'diffpair', mode: 'd', vd: 104, i0: 1, eg: pairEg },
@@ -137,4 +142,31 @@ export const FIG_QUESTIONS = {
   'signal-1-Q91': { fig: 'interp', x: [2, 6, 4], s0: true, m: '1', t: 1.25 },
   'signal-1-Q37': { fig: 'sine', o: 1, wn: 1000, w: 1000, u: 'rad/s' },
   'signal-1-Q87': { fig: 'sine', o: 1, wn: 2, w: 2, A: 3 },
+
+  // 制御工学Ⅱ
+  'control-2-Q05': { fig: 'fb', kind: 'mk', s: { k: 4, mu: 1 }, eg: `m ＝ 1・k ＝ 4・μ ＝ 1 と、${x01}` },
+  'control-2-Q22': { fig: 'fb', kind: 'pole', s: { a: -0.6, b: 2 }, eg: `極の位置と、${x01}` },
+  'control-2-Q50': { fig: 'fb', kind: 'mk', s: { k: 4, mu: 0 }, T: 8, eg: x01 },
+  'control-2-Q26': { fig: 'fb', kind: 'pole', s: { a: -4, b: 0.8 }, pick: [['ア', -4, 0.8], ['イ', -3.6, 2.5], ['ウ', -0.8, 0.4], ['エ', 0.5, 0.8]], eg: `目盛りの値と、${x01}` },
+  'control-2-Q25': { fig: 'fb', kind: 'k', a0: -2, a1: 1, s: { k1: 0, k2: 0 }, eg: `対象 x″＋x′−2x ＝ u と、${x01}` },
+  'control-2-Q53': { fig: 'fb', kind: 'k', a0: 0, a1: 0, s: { k1: 6, k2: 5 }, eg: x01 },
+  'control-2-Q54': { fig: 'fb', kind: 'k', a0: 4, a1: 3, s: { k1: 4, k2: 1 }, eg: x01 },
+  'control-2-Q80': { fig: 'fb', kind: 'c', a0: 4, a1: 0.4, s: { k2: 0 }, T: 10, eg: x01 },
+  'control-2-Q115': { fig: 'fb', kind: 'k', a0: 2, a1: -3, s: { k1: 2, k2: 7 }, r2: [0, 10, 0.5], eg: x01 },
+  'control-2-Q35': lqEx,
+  'control-2-Q36': lqEx,
+  'control-2-Q74': { ...lqEx, eg: x01 },
+  'control-2-Q76': lqOsc,
+  'control-2-Q27': obs8,
+  'control-2-Q28': obs8,
+  'control-2-Q30': obs8,
+  'control-2-Q57': obs8,
+  'control-2-Q55': { ...obs8, p1: 4, p2: 5, eg: 'フィードバックの極 −2±j2 と、推定の出だし 0 は図のための例' },
+  'control-2-Q23': { fig: 'lyap', sys: 'pen', eg: 'g／L ＝ 1 と、最初の角度は図のための例' },
+  'control-2-Q24': { fig: 'lyap', sys: 'sp', eg: 'x<sub>1</sub>′ ＝ −x<sub>1</sub>＋x<sub>2</sub>、x<sub>2</sub>′ ＝ −x<sub>1</sub>−x<sub>2</sub> は図のための例' },
+  'control-2-Q51': { fig: 'lyap', sys: 'sp', eg: '最初の状態は図のための例' },
+  'control-2-Q99': { fig: 'lyap', sys: 'pen', eg: 'g／L ＝ 1 と、最初の角度は図のための例' },
+  'control-2-Q100': { fig: 'lyap', sys: 'cub', eg: '最初の状態は図のための例' },
+  'control-2-Q60': { fig: 'dp' },
+  'control-2-Q33': { fig: 'dp', eg: '道と費用は図のための例' },
 };

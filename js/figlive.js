@@ -45,6 +45,7 @@ const MORE = {
   chop: () => import('./figchop.js').then((M) => M.chopFig), inv: () => import('./figchop.js').then((M) => M.invFig),
   wire3: () => import('./figline.js').then((M) => M.wire3Fig), pf: () => import('./figline.js').then((M) => M.pfixFig), feeder: () => import('./figline.js').then((M) => M.feederFig), fer: () => import('./figline.js').then((M) => M.ferrantiFig),
   ...Object.fromEntries(Object.entries({ samp: 'sampFig', four: 'fourFig', lines: 'linesFig', rot: 'rotFig', conv: 'convFig', zp: 'zpFig', quant: 'quantFig', win: 'winFig', interp: 'interpFig', sine: 'sineFig' }).map(([k, f]) => [k, () => import('./figsig.js').then((M) => M[f])])),
+  ...Object.fromEntries(Object.entries({ fb: 'fbFig', obs: 'obsFig', lyap: 'lyapFig', dp: 'dpFig', nyq: 'nyqFig' }).map(([k, f]) => [k, () => import('./figctl.js').then((M) => M[f])])),
   cs: () => import('./figmos.js').then((M) => M.csFig), reg: () => import('./figmos.js').then((M) => M.regFig), r2r: () => import('./figmos.js').then((M) => M.r2rFig),
 };
 export async function mount(el, questionId) {

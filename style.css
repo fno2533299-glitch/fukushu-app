@@ -2928,3 +2928,4 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .fl-area2 { fill: var(--primary); opacity: .3; }
 .fl-fml sup { font-size: .7em; }
 .fl-head { min-height: 40px; }
+.fl-ring { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .45; }
