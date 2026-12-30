@@ -311,7 +311,7 @@ function netReserve(g) {
   return { margin: m.margin, main: m.main, many: ns.length > 1 };
 }
 // 網ごとの一覧（需給のパネル・いま起きていること）
-export function netsHtml(g, { inNow = false, noTitle = false } = {}) {
+export function netsHtml(g, { inNow = false, noTitle = false, foot = null } = {}) {
   const ns = g.last?.nets || [];
   if (!ns.length) return '';
   const name = (n) => A.esc(Gm.nodeOf(g, n.main)?.name || '');
@@ -347,7 +347,7 @@ export function netsHtml(g, { inNow = false, noTitle = false } = {}) {
       const vTxt = g.acRules && !n.dc && ((n.vWarn || 0) > 0 || (n.vRed || 0) > 0)
         ? ` ・ ${inNow ? vInner : `<button class="link gnetlink" type="button" data-nowsheet>${vInner}</button>`}`
         : '';
-      return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${vTxt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}</div>`;
+      return `<div class="gnetrow"><b>${n.dc ? '直流' : `交流 ${n.hz} Hz`}の網</b>：${name(n)}${n.towns > 1 ? ` ほか${n.towns - 1}か所` : ''}<small>需要 ${kw(n.load)} ・ 届 ${short ? `<b class="gneg">${kw(n.got)}</b>` : kw(n.got)} ・ 使える発電機 ${kw(n.cap)} ・ ${mt}${vTxt}${fcParts.length ? `<br>${fcParts.join(' ・ ')}` : ''}</small>${short ? netWhyHtml(n) : ''}${foot?.(n) || ''}</div>`;
     })
     .join('');
   const t = g.t;

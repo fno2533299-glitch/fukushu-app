@@ -4,10 +4,10 @@
 import * as Gm from './grid.js';
 import * as Mn from './gridmenu.js';
 import * as Eu from './grideconui.js';
-import { A, detailOpen, drawPanel, kw, learningNow, pct, pic, save, yen } from './gridui.js';
+import { A, detailOpen, drawPanel, kw, learningNow, pct, pic, save, yen, yenShort } from './gridui.js';
 import { act, bindChips, chipsHtml, focusOn } from './gridfx.js';
 import { goUnit, haulShort, openSel, plantState, plantWhy, unitButtons } from './gridsel.js';
-import { removeDialog } from './griddetail.js';
+import { bindHzNet, hzNetBtn, removeDialog } from './griddetail.js';
 import { kwh, tariffLineHtml } from './gridpanels.js';
 import { unitsToggle } from './gridsupply.js';
 import { info } from './help.js';
@@ -93,18 +93,28 @@ function fuelChartSvg(spotHist, contractVal) {
   </svg>`;
 }
 
+// 1.81.0 使用制限の見込み（選ぶ前に、減る量を数字で出す）
+const signed = (v, f) => (Math.abs(v) < 0.5 ? '±0' : `${v > 0 ? '＋' : '−'}${f(Math.abs(v))}`);
+function restrictEstLine(E, r) {
+  const o = E.opts[r], b = E.base;
+  const dp = b.peak > 0 ? Math.round((o.peak / b.peak - 1) * 100) : 0;
+  return `<small class="grest">山 <b>${kw(o.peak)}</b>（${dp === 0 ? '±0' : `${dp > 0 ? '＋' : '−'}${Math.abs(dp)}`}%・${o.hour}時）<br>1日で 使用量 ${signed(o.kwh, kwh)} ・ 売電 ${signed(o.yen, yenShort)}</small>`;
+}
 function restrictHtml(g) {
   if (g.era < Gm.RESTRICT_ERA) {
     return '<p class="small">供給が足りないとき、工場・町の動力・電鉄に制限をかける（戦後復興から使える）。</p>';
   }
   const r = g.restrict && Gm.RESTRICT[g.restrict] ? g.restrict : '';
   const dr = Gm.evOn(g, 'drought');
-  const opt = (v, name, text) => `<label class="row"><input type="radio" name="restrict" value="${v}" ${r === v ? 'checked' : ''}><span>${name}<small>${text}</small></span></label>`;
+  const E = Gm.restrictEstimate(g);
+  const est = E.base.lim > 0 || Object.values(E.opts).some((o) => Math.abs(o.kwh) > 1e-6);
+  const opt = (v, name, text) => `<label class="row"><input type="radio" name="restrict" value="${v}" ${r === v ? 'checked' : ''}><span>${name}<small>${text}</small>${v && est ? restrictEstLine(E, v) : ''}</span></label>`;
   return `${dr ? `<p class="small gconv"><b>渇水の最中（あと${Mn.hoursText(dr.until - g.t)}）。${A.esc(Gm.RESTRICT_HINT)}</b></p>${unitButtons(Gm.RESTRICT_UNITS)}` : ''}
-    ${opt('', 'なし（今のまま）', '制限をかけない')}
+    ${E.base.peak > 0 ? `<p class="small">制限なしの、これから 1 日の需要：山 <b>${kw(E.base.peak)}</b>（${E.base.hour}時）・使用量 ${kwh(E.base.kwh)}。${est ? `山のうち、制限がかかる需要は ${kw(E.base.lim)}` : '工場・町の動力・電鉄の需要がないので、制限をかけても変わらない'}</p>` : ''}
+    ${opt('', 'なし', '制限をかけない')}
     ${Object.entries(Gm.RESTRICT).map(([k, R]) => opt(k, R.short, R.text)).join('')}
     ${g.yr.cut || g.yr.moved ? `<p class="small">今年、使用制限で減らした量 ${kwh(Math.max(0, g.yr.cut || 0))}${g.yr.moved ? ` ・ 夜へ移した量 ${kwh(g.yr.moved)}` : ''}</p>` : ''}
-    ${expl('run-exp-restrict', '供給が足りないとき、工場・町の動力・電鉄の需要に制限をかけます（電灯・住宅は変えません）。電鉄は朝夕の山を外せないため、A の時間指定は効きが小さい。制限で減らした・移した需要は停電に数えません（町の信用・申し込みは下がらない）。それでも足りなければ、今までどおり負荷遮断になります。')}
+    ${expl('run-exp-restrict', '供給が足りないとき、工場・町の動力・電鉄の需要に制限をかけます（電灯・住宅は変えません）。電鉄は朝夕の山を外せないため、A の時間指定は効きが小さい。制限で減らした・移した需要は停電に数えません（町の信用・申し込みは下がらない）。それでも足りなければ、今までどおり負荷遮断になります。<br>各行の「山・使用量・売電」は、これから 24 時間の見込みです。制限なしのときとくらべた値で、電気が足りている場合の計算です。')}
     ${unitsToggle('run-q-restrict', Gm.RESTRICT_UNITS)}`;
 }
 
@@ -308,6 +318,11 @@ export function runPanel(g, lc) {
   const restCls = g.era >= Gm.RESTRICT_ERA && dr && !r ? 'ng' : '';
   const restBody = restrictHtml(g);
 
+  // 7. 網の周波数（1.81.0。周波数をそろえる工事ができる時代から）
+  const hzRows = Gm.hzNets(g).map((x) => ({ x, btn: hzNetBtn(g, lc, x) })).filter((y) => y.btn);
+  const hzSum = [...new Set(hzRows.map(({ x }) => x.hz))].sort().map((h) => `${h} Hz`).join('・');
+  const hzBody = hzRows.map(({ x, btn }) => `<div class="gnetrow"><b>${x.hz} Hz の網</b>：${A.esc(Gm.nodeOf(g, x.id)?.name || '')}<small>交流の発電機 ${x.plants.length}台${x.nodes.size > 1 ? ` ・ 地点 ${x.nodes.size}` : ''}</small>${btn}</div>`).join('');
+
   return {
     title: '運転',
     html: `<div class="grun">
@@ -319,6 +334,7 @@ export function runPanel(g, lc) {
       ${sec('run-fuel', `燃料の買い方（${fuelNames}）`, g.fuelPlan === 'spot' ? 'スポット' : '長期契約', fuelBody)}
       ${sec('run-ctrl', '給電指令所', ctrlSum, ctrlBody)}
       ${sec('run-restrict', `使用制限${info('restrict')}`, restSum, restBody, restCls)}
+      ${hzRows.length ? sec('run-hz', '網の周波数', hzSum, hzBody) : ''}
     </div>`,
     bind: (ctx) => {
       const { $, onAll, g: gg } = ctx;
@@ -330,6 +346,7 @@ export function runPanel(g, lc) {
         }),
       );
       Eu.bindRunDispatch(ctx);
+      bindHzNet(onAll);
       const move = async (id, d) => {
         const i = gg.priority.indexOf(id);
         if (i < 0 || i + d < 0 || i + d >= gg.priority.length) return;

@@ -906,6 +906,9 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gpw { display: block; color: var(--muted); line-height: 1.45; }
 .gnetrow { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
 .gnetrow small { display: block; color: var(--muted); }
+.gnetrow .ghznet { margin-top: 6px; }
+.gnetrow .btn.gwide { margin-top: 6px; }
+.row small.grest { display: block; margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
 .gnetrow small.gnetwhy { color: var(--ng); line-height: 1.45; margin-top: 2px; }
 .gnetlink { margin-left: 0; padding: 0; min-height: 0; font-size: inherit; color: inherit; text-decoration: underline; font-weight: 700; text-align: left; }
 .gtramhint { color: var(--primary); margin: 4px 0 6px; line-height: 1.45; }

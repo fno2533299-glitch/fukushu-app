@@ -8,13 +8,13 @@ import {
   cableCutRate, DAM_HOURS, dailyMaint, FCS, FUELS, govFuelK, LOADS, nodeOf, plantFuel, plantMin, POND_HOURS, repairCost, YEAR_DAYS,
 } from './griddata.js';
 import {
-  capNow, commitNet, netIronKw, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, networks,
-  P, plantEff, plantReady,
+  capNow, commitNet, netIronKw, roughPickIds, hydroRegions, flowDayK, flowDroughtK, contractPrice, convAvgEff, dispatch, evOn, flowFactor, fuelObj, fuelPrice, lineCircuits, lineHazard, loadKw, loadKwC, loadKwCtx, networks,
+  P, plantEff, plantReady, RESTRICT, RESTRICT_TYPES,
 } from './gridnet.js';
 import {
   addReport, arcBackRate, convFailBase, fcFailBase, hvdcFailRate, HZCONV, plantFailRate, subFailRate,
 } from './gridevents.js';
-import { econSummary, perfNow } from './gridbuild.js';
+import { bustleAll, bustleRateK, econSummary, perfNow } from './gridbuild.js';
 import { busFailRate, busSites } from './gridbus.js';
 import { bessAt, bessFirm, bessPlan, isInv } from './gridbess.js';
 import { isKeep, isVre, vreNetKw } from './gridvre.js';
@@ -1017,6 +1017,42 @@ function fmtKwhShort(v) {
   return `${Math.round(av).toLocaleString('ja-JP')} kWh`;
 }
 
+// 1.81.0 使用制限の見込み：これから 24 時間の需要を、かけないときと A・B・C で比べる（選ぶ前に出す。いまかけている制限には左右されない）。
+// 数えるのは、発電所のある網の町だけ。電気が足りているときの値（損失・負荷遮断・周波数の低下による収益の減りは入れない）。
+// 返す値：base { peak, hour, kwh, lim }（lim＝山の時間に、制限のかかる種類が使っている kW）、opts[A|B|C] { peak, hour, kwh, yen }（kwh・yen は 1 日の変化。減れば負）
+export function restrictEstimate(G, t = G.t) {
+  const live = new Set();
+  for (const dc of [false, true]) for (const net of networks(G, t, dc)) if (net.plants.length) for (const n of net.nodes) live.add(n);
+  const loads = (G.loads || []).filter((ld) => live.has(ld.town));
+  const bustle = bustleAll(G);
+  const keys = Object.keys(RESTRICT);
+  const base = { peak: 0, hour: t % 24, kwh: 0, lim: 0 };
+  const opts = Object.fromEntries(keys.map((r) => [r, { peak: 0, hour: t % 24, kwh: 0, yen: 0 }]));
+  for (let k = 0; k < 24; k++) {
+    const tt = t + k;
+    const c = loadKwCtx(G, tt, true);
+    const war = evOn(G, 'priceWar', tt) ? 0.8 : 1;
+    let sum = 0, lim = 0;
+    const d = Object.fromEntries(keys.map((r) => [r, 0]));
+    for (const ld of loads) {
+      const raw = loadKwC(G, ld, tt, c);
+      sum += raw;
+      if (!RESTRICT_TYPES.includes(ld.type)) continue;
+      lim += raw;
+      const rate = LOADS[ld.type].rate * war * bustleRateK(bustle.get(ld.town));
+      for (const r of keys) {
+        const x = loadKwC(G, ld, tt, { ...c, r }) - raw;
+        d[r] += x;
+        opts[r].kwh += x;
+        opts[r].yen += x * rate;
+      }
+    }
+    base.kwh += sum;
+    if (sum > base.peak) Object.assign(base, { peak: sum, hour: tt % 24, lim });
+    for (const r of keys) if (sum + d[r] > opts[r].peak) Object.assign(opts[r], { peak: sum + d[r], hour: tt % 24 });
+  }
+  return { base, opts };
+}
 export function reserveSummary(G, lc, t = G.t) {
   const rawNets = [...networks(G, t, false), ...networks(G, t, true)];
   const withPlants = rawNets.filter((net) => net.plants.length > 0);

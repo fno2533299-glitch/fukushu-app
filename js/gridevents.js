@@ -1516,6 +1516,23 @@ export function hzConvTarget(G, id) {
   const subs = G.subs.filter((x) => nodes.has(x.town));
   return { nodes, from, to: otherHz(from), plants, subs };
 }
+// 1.81.0 周波数の決まった発電機のある交流の網の一覧（需給・運転のパネルから工事を開くとき）。id＝その網を指す地点（需要のいちばん大きい町、なければ発電所の地点）
+export function hzNets(G) {
+  const out = [], seen = new Set();
+  const kwAt = new Map();
+  for (const l of G.loads || []) kwAt.set(l.town, (kwAt.get(l.town) || 0) + l.kw);
+  for (const p of G.plants) {
+    if (!PLANTS[p.type].ac || !p.hz || seen.has(p.id)) continue;
+    const T = hzConvTarget(G, p.site);
+    if (!T.plants.includes(p)) continue; // 両サイクル・分割地点の反対側など、この地点からは指せない発電機
+    for (const x of T.plants) seen.add(x.id);
+    const big = [...T.nodes].filter((n) => kwAt.has(n)).sort((a, b) => kwAt.get(b) - kwAt.get(a))
+      .find((n) => { const X = hzConvTarget(G, n); return X.from === T.from && X.plants.length === T.plants.length; });
+    const kw = [...T.nodes].reduce((a, n) => a + (kwAt.get(n) || 0), 0);
+    out.push({ id: big || p.site, hz: T.from, to: T.to, nodes: T.nodes, plants: T.plants, kw, work: T.plants.map((x) => hzWorkOf(G, x.id)).find(Boolean) || null });
+  }
+  return out.sort((a, b) => b.kw - a.kw);
+}
 export function quoteHzConv(G, lc, id) {
   const st = eraStatus(G, HZCONV.era, 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の工事（戦後復興から。昭和前期は試作）', era: true };

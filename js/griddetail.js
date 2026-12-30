@@ -840,6 +840,15 @@ function hzConvHtml(g, lc, id) {
   if (q.era) return head;
   return `${head}<button class="btn gwide" data-hzconv>周波数をそろえる工事（${T.from} Hz → ${T.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''} ・ ${q.days}日${Mn.realText(q.days * 24)}${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
 }
+// 1.81.0 需給・運転のパネルからも同じ確認の画面を開く。short＝需給の「網ごと」の行に付ける小さなボタン
+export function hzNetBtn(g, lc, x, short = false) {
+  if (x.work) return `<small class="gconv">周波数をそろえる工事中：${x.work.from} Hz → ${x.work.to} Hz ・ あと${Mn.hoursText(x.work.until - g.t)}</small>`;
+  const q = Gm.quoteHzConv(g, lc, x.id);
+  if (q.era) return '';
+  if (short) return `<button class="btn small ghznet" type="button" data-hznet="${x.id}">${x.hz} Hz → ${x.to} Hz に変える工事</button>`;
+  return `<button class="btn gwide" type="button" data-hznet="${x.id}">周波数をそろえる工事（${x.hz} Hz → ${x.to} Hz）<small>${q.ok ? `${A.num(q.cost)} コイン${q.yen > 0 ? `＋${yenShort(q.yen)}` : ''} ・ ${q.days}日${Mn.realText(q.days * 24)}${q.proto ? ' ・ 試作' : ''}` : A.esc(q.why)}</small></button>`;
+}
+export const bindHzNet = (onAll) => onAll('[data-hznet]', 'click', (e) => hzConvDialog(e.currentTarget.dataset.hznet));
 function hzConvDialog(id) {
   const g = G(), lc = learningNow();
   const q = Gm.quoteHzConv(g, lc, id);

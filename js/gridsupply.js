@@ -8,6 +8,7 @@ import {
   A, detailOpen, DEV, devMode, drawPanel, G, gridState, kw, pct, pic, save, timeLabel, yen, yenShort,
 } from './gridui.js';
 import { focusOn, netsHtml, nowSheet } from './gridfx.js';
+import { bindHzNet, hzNetBtn } from './griddetail.js';
 import { goUnit, plantState, unitButtons } from './gridsel.js';
 import { kwh, perfUnitsOf, plantFuelText, tariffLineHtml } from './gridpanels.js';
 import { buildWhatIfRec, fqLogTitle, openFreqOverlay } from './gridfreqfx.js';
@@ -99,7 +100,12 @@ export function supplyPanel(g, lc) {
     ? `・電圧外れ ${[totVRed > 0 ? `赤${totVRed}` : '', totVWarn > 0 ? `黄${totVWarn}` : ''].filter(Boolean).join(' ')}`
     : '';
   const netsSum = !nets.length ? '記録なし' : shortNets.length ? `${shortNets.length}つの網で届いていない${vNetTxt}` : `${nets.length}つの網・届いている${vNetTxt}`;
-  const netsBody = netsHtml(g, { noTitle: true }) || '<p class="note">まだ記録がありません</p>';
+  const hzList = Gm.hzNets(g); // 1.81.0 網の行から、周波数をそろえる工事を開く
+  const netFoot = (n) => {
+    const x = !n.dc && hzList.find((y) => y.hz === n.hz && y.nodes.has(n.main));
+    return x ? hzNetBtn(g, lc, x, true) : '';
+  };
+  const netsBody = netsHtml(g, { noTitle: true, foot: netFoot }) || '<p class="note">まだ記録がありません</p>';
 
   // 3. 周波数
   const badLogs = (g.fqLog || []).filter((e) => g.t - e.t < 168 && (e.shed > 0 || e.black));
@@ -197,6 +203,7 @@ export function supplyPanel(g, lc) {
       );
       nightBind({ onAll, g, toast: A.toast, done: async () => { await save(); drawPanel(true); } });
       onAll('[data-nowsheet]', 'click', nowSheet);
+      bindHzNet(onAll);
       onAll('[data-focus]', 'click', (e) => {
         const [kind, id] = e.currentTarget.dataset.focus.split(':');
         focusOn(kind, id);
