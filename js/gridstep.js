@@ -25,6 +25,7 @@ import { hotKw, hotRate } from './gridhot.js';
 import { growNight, nightKw, nightYen } from './gridnight.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
+import { vsGenK } from './gridvs.js'; // 1.83.0
 import { bessWorkHour, finishPlantMods, finishTurbSwaps, geoHour } from './gridmod.js';
 import { freqBad, netCutHours, VF, voltIncidents } from './gridincv.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
@@ -773,7 +774,7 @@ export function step(G, lc) {
         const pumpIn = r.pump?.get(p.id) || 0;
         const eff = pumpedEff(p, lc, G);
         if (o > 0) {
-          p.store = Math.max(0, (p.store || 0) - o / eff);
+          p.store = Math.max(0, (p.store || 0) - o / (eff * vsGenK(G, p, o))); // 1.83.0 可変速は、水車の効率がよい
           last.pumpedGen += o;
           ec.pumpedGen = (ec.pumpedGen || 0) + o;
         }
@@ -781,6 +782,8 @@ export function step(G, lc) {
           p.store = Math.min(p.kw * PUMPED_HOURS, (p.store || 0) + pumpIn);
           last.pump += pumpIn;
           last.pumpBy[p.id] = pumpIn;
+          const vd = r.vs?.by.get(p.id);
+          if (vd) (last.vsBy ||= {})[p.id] = { ...vd, x0: r.vs.x0, x: r.vs.x }; // 1.83.0
           ec.pump = (ec.pump || 0) + pumpIn;
         }
       }
@@ -891,6 +894,7 @@ export function step(G, lc) {
         ...(r.vreLost > 0 ? { vreLost: Math.round(r.vreLost), vreTrip: Math.round(r.vreTrip) } : {}),
         afc: !!(r.afc && r.afc.kw > 0.5),
         afcKw: Math.round((r.afc?.kw || 0) * 100) / 100,
+        ...(r.vs ? { vsKw: Math.round(-r.vs.kw * 100) / 100 } : {}), // 1.83.0 可変速揚水がくみ上げを減らした分
       });
     }
     const freqNumReason = () => {

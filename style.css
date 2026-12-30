@@ -2762,6 +2762,18 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gowcost i { display: block; height: 100%; }
 .gownw { white-space: nowrap; }
 .gowk { display: inline-block; margin-right: 6px; white-space: nowrap; }
+.gplant .gp-lead { font-size: 0.86rem; line-height: 1.6; margin: 6px 0; }
+.gvs-fig { max-width: 420px; margin: 6px auto 0; }
+.gplant .gvs-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+.gvs-key i { display: inline-block; width: 12px; height: 5px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+.gvs-sl { display: block; font-size: 0.8rem; }
+.gvs-sl input { width: 100%; min-height: 44px; margin: 0; }
+.gvs-bt { display: flex; flex-wrap: wrap; gap: 6px; }
+.gvs-bt .btn { min-height: 44px; }
+.gvs-sum { display: flex; align-items: flex-end; justify-content: center; gap: 8px; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+.gvs-sum span { font-size: 0.7rem; color: var(--muted); text-align: center; line-height: 1.3; }
+.gvs-sum b { display: block; font-size: 1.15rem; color: var(--text); min-width: 3em; }
+.gvs-sum i { font-style: normal; font-size: 1.1rem; padding-bottom: 1px; }
 .gow-bar { display: grid; grid-template-columns: 8.4em 1fr auto; gap: 6px; align-items: center; font-size: 0.8rem; margin: 4px 0; }
 .gow-bar span:nth-child(2) { height: 10px; background: color-mix(in srgb, var(--muted) 18%, var(--card)); border-radius: 5px; overflow: hidden; }
 .gow-bar i { display: block; height: 100%; background: var(--gwind); }

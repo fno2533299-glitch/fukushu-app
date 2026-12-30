@@ -80,11 +80,11 @@ export function ctrlPanel(g, lc) {
   // AFC
   let afcBody = '';
   if (stage >= 3 || q.stage === 3) {
-    const afcPs = g.plants.filter((p) => Gm.AFC_TYPES.includes(p.type));
+    const afcPs = g.plants.filter((p) => Gm.AFC_TYPES.includes(p.type) || Gm.isVs(p));
     const room = (g.last?.nets || []).reduce((a, n) => a + (n.afc?.room || 0), 0);
     const now = (g.last?.nets || []).reduce((a, n) => a + (n.afc?.kw || 0), 0);
-    afcBody = `<p class="small">AFC を受け持つのは、指令所とつながった調整池式・ダム（揚水・流れ込みは受け持たない）。受け持てる量は、周波数の単元の定着で増える（余裕 ×（0.5 ＋ 0.5 × 定着））。負荷遮断・全域停電は、瞬時の落ち込みなのでガバナの領分（AFC は遅い制御）。</p>
-      ${afcPs.length ? afcPs.map((p) => `<p class="spread grow"><span>${plantName(g, p)}</span><small>${Gm.ctrlLinked(g, 'plant', p, reach) && stage >= 3 ? 'AFC を受け持つ' : Gm.ctrlLinked(g, 'plant', p, reach) ? '段 3 から受け持つ' : '<span class="gneg">受け持てない（回線がない）</span>'}</small></p>`).join('') : '<p class="small">調整池式・ダムがまだない</p>'}
+    afcBody = `<p class="small">AFC を受け持つのは、指令所とつながった調整池式・ダムと、くみ上げている間の可変速揚水（ふつうの揚水・流れ込みは受け持たない）。受け持てる量は、周波数の単元の定着で増える（余裕 ×（0.5 ＋ 0.5 × 定着））。負荷遮断・全域停電は、瞬時の落ち込みなのでガバナの領分（AFC は遅い制御）。</p>
+      ${afcPs.length ? afcPs.map((p) => `<p class="spread grow"><span>${plantName(g, p)}</span><small>${Gm.ctrlLinked(g, 'plant', p, reach) && stage >= 3 ? 'AFC を受け持つ' : Gm.ctrlLinked(g, 'plant', p, reach) ? '段 3 から受け持つ' : '<span class="gneg">受け持てない（回線がない）</span>'}</small></p>`).join('') : '<p class="small">受け持てる発電所がまだない</p>'}
       ${stage >= 3 ? `<p class="small">いま：余裕 ${kw(room)}${now > 0.5 ? ` ・ 周波数を戻した量 ${kw(now)}` : ''}</p>` : ''}
       <p class="small">${A.esc(Gm.AFC_WHY)}。</p>${unitButtons(Gm.AFC_UNITS)}`;
   }
@@ -185,7 +185,7 @@ export function plantCtrlLine(g, p) {
   const via = Gm.linkVia(g, p.site);
   let s = stage < 1 ? '指令所：まだ効いていない（段 1「給電所」から）' : via ? `指令所：つながっている（${via}${stage >= 5 && !Gm.ctrlLinked5(g, 'plant', p) ? '・段 5 は届かない' : ''}）` : '指令所：つながっていない（回線がない）';
   const role = Gm.afcRole(g, p);
-  if (role === 'on') s += ' ・ AFC を受け持つ（指令所とつながっている）';
+  if (role === 'on') s += ` ・ AFC を受け持つ（${p.type === 'pumped' ? 'くみ上げている間だけ' : '指令所とつながっている'}）`;
   else if (role === 'off') s += ' ・ AFC は受け持てない（回線がない）';
   return `<p class="small gctrlline">${s}${stage >= 1 && !via ? ' <button class="link" data-goctrl>指令所を見る</button>' : ''}</p>`;
 }

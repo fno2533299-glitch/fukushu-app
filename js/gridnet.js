@@ -21,6 +21,7 @@ import { nightKw } from './gridnight.js';
 import { acFlow } from './gridac.js';
 import { BESS_DROOP, bessAt, bessPlan, bessRun, bessShadow, bessUsable, isInv, storeMax } from './gridbess.js';
 import { inertiaBase, inertiaShort, plantH, spinKw, ROCOF_MAX, rocofN1, rocofOf, sumM } from './gridinertia.js';
+import { isVs, vsNightKw, vsRegulate } from './gridvs.js'; // 1.83.0
 import { isKeep as isKeepVre, isVre, owNow, roofList, vreKw, vreNetKw, vrePlan } from './gridvre.js';
 
 // ---- 設備の状態 ----
@@ -1456,6 +1457,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
     }
   }
   if (vre || bs) R = sumOut + dP;
+  const govPre = net.dc || !net.plants.some(isVs) ? null : new Map(out); // 1.83.0 ガバナが動く前の出力
   let ratio = 1;
   if (!alive.length) {
     if (!net.dc) {
@@ -1579,10 +1581,11 @@ function runNet(G, lc, t, net, dem, fc, o) {
       const h = ((t % 24) + 24) % 24;
       const isNight = h >= 22 || h <= 6;
       const suppliers = alive.filter((u) => u.p.type !== 'pumped');
-      let nightAvail = 0;
+      let nightAvail = 0, rsvLeft = 0; // rsvLeft：予備力に取っておく分（1.83.0 可変速揚水が下げられる分だけ、くみ上げに回せる）
       if (isNight && res.shed === 0) {
         const headSum = suppliers.reduce((a, u) => a + Math.max(0, u.cap - (out.get(u.p.id) || 0)), 0);
         nightAvail = Math.max(0, headSum - A * reserve);
+        rsvLeft = headSum - nightAvail;
       }
       let nightRoom = bats.length && net.bp ? Math.max(0, net.bp.C - net.bp.S - net.bp.sur) : 0;
       for (const x of bats) {
@@ -1609,7 +1612,8 @@ function runNet(G, lc, t, net, dem, fc, o) {
           got += wTake;
         }
         if (isNight && nightAvail > 1e-6 && room > 1e-6) {
-          let want = Math.min(room, nightAvail);
+          let want = isVs(p) ? vsNightKw(G, p, got, room, nightAvail, rsvLeft) : Math.min(room, nightAvail);
+          if (want > nightAvail) (rsvLeft -= want - nightAvail), (nightAvail = want);
           for (const u of suppliers) {
             if (want <= 1e-6) break;
             const head = Math.max(0, u.cap - (out.get(u.p.id) || 0));
@@ -1629,6 +1633,7 @@ function runNet(G, lc, t, net, dem, fc, o) {
       }
     }
   }
+  if (govPre && res.pumpTotal > 1e-6 && net.plants.some(isVs)) vsRegulate(G, lc, t, net, res, out, govPre, o.ctrlReach); // 1.83.0 くみ上げ中の可変速揚水が周波数のずれを受ける
   // 1.56.0 蓄電池の差し引き（同じ時間に充電と放電の両方はしない）。充電は揚水のくみ上げと同じ所に入れて流す
   if (bs) {
     if (res.black || !alive.length) bs.off();
@@ -2522,7 +2527,7 @@ function explainStep0(G, sol, t) {
     const load = towns.reduce((s, n) => s + sol.dem.get(n).a, 0);
     const got = towns.reduce((s, n) => s + (r.net.dc ? sol.src.get(n)?.dc || 0 : sol.src.get(n)?.ac || 0), 0);
     const main = towns.sort((a, b) => sol.dem.get(b).a - sol.dem.get(a).a)[0] || r.net.plants[0]?.site;
-    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(!r.net.dc ? { K: r.K || 0, govFree: r.govFree || 0, govLimit: r.govLimit || 0 } : {}), ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(!r.net.dc && r.xWaste > 1e-6 ? { waste: r.waste || 0, xWaste: r.xWaste } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
+    nets.push({ dc: !!r.net.dc, hz: r.hz || 0, main, towns: towns.length, load, got, cap: r.readyCap, plants: r.net.plants.length, ...(!r.net.dc ? { K: r.K || 0, govFree: r.govFree || 0, govLimit: r.govLimit || 0 } : {}), ...missInfo(towns), ...(r.fcFlows ? { fcFlows: r.fcFlows } : {}), ...(r.reserveCut > 1e-3 ? { reserveCut: r.reserveCut } : {}), ...(!r.net.dc && r.xWaste > 1e-6 ? { waste: r.waste || 0, xWaste: r.xWaste } : {}), ...(r.afc ? { afc: { kw: r.afc.kw, room: r.afc.room, n: r.afc.plants.length, x0: r.afc.x0, x: r.afc.x ?? r.x } } : {}), ...(r.vs ? { vs: { kw: r.vs.kw, x0: r.vs.x0, x: r.vs.x } } : {}), ...(r.ed ? { lambda: r.lambda, ed: { kw: r.ed.kw, n: r.ed.n, hydroCo: !!r.ed.hydroCo, hydroKw: r.ed.hydroKw || 0, hydroN: r.ed.hydroN || 0 } } : {}) });
   }
   const loose = [...sol.dem.keys()].filter((n) => (sol.dem.get(n).a > 1e-6) && !(byNode.get(n) || []).length);
   if (loose.length) nets.push({ none: true, main: loose[0], towns: loose.length, load: loose.reduce((s, n) => s + sol.dem.get(n).a, 0), got: 0, cap: 0, plants: 0, ...missInfo(loose) });

@@ -322,6 +322,7 @@ export const TECHS = [
   // 1.63.0 遮断器
   { id: 'gcb', era: 6, year: null, yearText: '1970 年ごろから', conf: false, opt: true, name: 'ガス遮断器', gates: ['prot'], k: 22, days: 10, opens: [{ cb: 'gas' }], opensText: '切れる電流が 50 kA の遮断器（66 kV 以上の線）', src: '日立評論 1980 年 3 月の図 1（300 kV・50 kA は 1974 年。図からの読み取り）' },
   { id: 'gcb63', era: 6, year: null, yearText: '1970 年代の終わりから', conf: false, opt: true, after: 'gcb', name: '大容量のガス遮断器', gates: ['prot'], k: 28, days: 12, opens: [{ cb: 'gas63' }], opensText: '切れる電流が 63 kA の遮断器（66 kV 以上の線）', src: '日立評論 1980 年 3 月の図 1（550 kV・63 kA は 1977〜78 年。図からの読み取り）' },
+  { id: 'varSpeed', era: 6, year: 1990, conf: true, opt: true, after: 'pumped', name: '可変速揚水（二重給電誘導機）', gates: ['pumped'], k: 28, days: 14, opens: [{ mod: 'vs' }], opensText: '揚水発電所の改造「可変速」', src: '矢木沢 2 号機（1965 年から使っていた機械の取り替えで、1990 年に世界で初めて導入。産業技術史資料データベース・JICA の調査 2012）' }, // 1.83.0
   { id: 'nightP', era: 6, year: 1964, conf: true, opt: true, name: '深夜電力', gates: ['econ'], k: 18, days: 9, opens: [{ night: true }], opensText: '夜の安い料金（住宅に電気温水器が広まる）', src: '日本電機工業会「電力の負荷平準化推進のための調査・研究報告書」（2000-03）' },
   // 1.48.0 水車の研究（opt：任意。次の時代へ進む条件に入れない。過ぎた時代のものも研究するまで済みにしない）
   { id: 'turbFrancis', era: 2, year: 1907, conf: true, opt: true, name: 'フランシス水車', gates: ['turbine'], k: 18, days: 9, opens: [{ turb: 'francis' }], opensText: '建てるとき・取り替えのときに選べる水車「フランシス水車」', src: '駒橋発電所 1907（スイス Escher Wyss 製・国立科学博物館。確かめられた早い例）' },

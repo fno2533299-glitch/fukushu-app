@@ -3,6 +3,7 @@
 import * as Gm from './grid.js';
 import { turbBandSvg, turbCutawayHtml, turbIconSvg } from './gridturbart.js';
 import { info } from './help.js';
+import { mountVs, vsHead, vsModHtml, vsPanelHtml } from './gridvsview.js'; // 1.83.0 可変速揚水
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -458,12 +459,12 @@ export function hydroPartInfo(vs, k) {
     casing: { t: '渦巻ケーシング', d: '水車のまわりにカタツムリ状に巻いた管。案内羽根（ガイドベーン）を通して羽根車の全周から均等に水を流し込む。', u: [UN.g3] },
     draft: { t: '吸出し管（ドラフトチューブ）', d: '反動水車の出口から放水路へつながる広がった管。水車から放水面までの落差も有効に使い、出口の運動エネルギーを圧力に戻す。', u: [UN.g3] },
     gen: {
-      t: type === 'pumped' ? '発電電動機（突極形）' : '水車発電機（突極形）',
-      d: `水車は蒸気タービンより回転が遅いため、極数の多い突極形の同期発電機を使う（N = 120f/p）。この発電所は ${vs.hz} Hz・${spec.poles} 極で ${Math.round(spec.rpm)} rpm。${condActive ? 'いまは水を抜いて空転させる調相運転中で、無効電力だけを調整している。' : ''}`,
+      t: type === 'pumped' ? (Gm.isVs(vs.p) ? '発電電動機（二重給電誘導機）' : '発電電動機（突極形）') : '水車発電機（突極形）',
+      d: Gm.isVs(vs.p) ? `回転子も円筒形で、三相の巻線がある。巻線に低い周波数の交流を流し、同期速度（${Math.round(spec.rpm)} rpm）の前後 ${Math.round(Gm.VS.span * 100)}% で速さを変える。くわしくは、下の「可変速」の欄。` : `水車は蒸気タービンより回転が遅いため、極数の多い突極形の同期発電機を使う（N = 120f/p）。この発電所は ${vs.hz} Hz・${spec.poles} 極で ${Math.round(spec.rpm)} rpm。${condActive ? 'いまは水を抜いて空転させる調相運転中で、無効電力だけを調整している。' : ''}`,
       v: [['発電機効率', pct(spec.etaG)], ['極数・回転数', `${spec.poles} 極・${Math.round(spec.rpm)} rpm`], ['いまの出力', pumping ? `くみ上げ ${Gm.fmtKw(pumpKw)}` : Gm.fmtKw(out)]],
       u: [UN.g1, UN.g3, UN.k3, UN.k2],
     },
-    exc: { t: '励磁機', d: '回転子の界磁巻線に直流を流して磁極をつくる。励磁電流を変えると電圧と無効電力を調整できる。', u: [UN.g1, UN.k3, UN.k2] },
+    exc: Gm.isVs(vs.p) ? { t: '交流の励磁装置（変換器）', d: '系統の交流を 0〜数 Hz の三相交流に変え、スリップリングを通して回転子の巻線に流す。同期速度では直流になり、超えると磁界を逆向きに回す。1990 年代はサイクロコンバータ、のちにインバータが使われた。', u: [UN.g4, UN.k3, UN.k2] } : { t: '励磁機', d: '回転子の界磁巻線に直流を流して磁極をつくる。励磁電流を変えると電圧と無効電力を調整できる。', u: [UN.g1, UN.k3, UN.k2] },
     gov: {
       t: '調速機（ガバナ）',
       d: '案内羽根やニードル弁の開度を変えて回転数（周波数）を保つ。水は重いので急に閉じると水撃作用（ウォーターハンマー）が起きるため、閉鎖速度には制限がある。',
@@ -509,7 +510,7 @@ function turbSwapResultHtml(p) {
     </tbody></table></div>`;
 }
 
-export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, onSwitchPlant = null, paySwapHtml = null, onPayTurbSwap = null } = {}) {
+export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '', onGoUnit = null, onGov = null, onClose = null, onSwitchPlant = null, paySwapHtml = null, onPayTurbSwap = null, payHtml = null, onPayMod = null } = {}) {
   closeHydroView();
   const g0 = getGrid();
   const p0 = (g0.plants || []).find((x) => x.id === plantId);
@@ -531,6 +532,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
       <div class="gp-scene" data-gp="scene"><svg class="gp-sc" data-gp="svg" viewBox="0 0 1100 300" role="img" aria-label="水力発電所の景色"></svg></div>
       <p class="gp-hint" data-gp="hint"></p>
       <details class="gp-sec" data-gp="swapsec" hidden><summary>水車の取り替え <small data-gp="swapsum"></small></summary><div data-gp="swap"></div></details>
+      <details class="gp-sec" data-gp="vssec" hidden><summary><span>${vsHead()}</span> <small data-gp="vssum"></small></summary><div data-gp="vs"></div></details>
       <details class="gp-sec" data-gp="runsec"><summary>数字で見る運転 <small>起動・燃料費・水撃作用・調相運転</small></summary><div data-gp="run"></div></details>
       <div class="gm-units" data-gp="units"></div>
     </div>
@@ -667,6 +669,28 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     html += '<p class="gp-note">史実の例：京都の蹴上発電所は、明治のペルトン水車から、のちの増設・更新でフランシス水車へ切り替わった。田子倉発電所でも老朽化に合わせた水車ランナの更新が行われている。</p>';
     $('swap').innerHTML = html;
   }
+  // 1.83.0 可変速：欄を開いたときに図を作る（tick では作り直さない）。改造の欄だけ、状態が変わったら書き直す
+  let vsFig = null;
+  function renderVs() {
+    const sec = $('vssec');
+    sec.hidden = vs.type !== 'pumped';
+    if (sec.hidden) return stopVs();
+    const g = getGrid(), lc = getLc(), p = vs.p, st = Gm.plantModState(g, lc, p, 'vs').st;
+    $('vssum').textContent = p.modAt > g.t ? '改造中' : st === 'done' ? '改造した' : st === 'can' ? '改造できる' : '';
+    if (!sec.open) return;
+    if (!vsFig) {
+      $('vs').innerHTML = vsPanelHtml(unitButtons);
+      vsFig = mountVs($('vs'), () => ({ hz: vs.hz, poles: vs.spec.poles, rpm: vs.spec.rpm, kw: vs.spec.pUnit }));
+    }
+    const h = vsModHtml(g, lc, p, payHtml || undefined), box = $('vs').querySelector('[data-vs="mod"]');
+    if (box && box._h !== h) (box._h = h), (box.innerHTML = h);
+  }
+  function stopVs() {
+    vsFig?.stop();
+    vsFig = null;
+    $('vs').innerHTML = '';
+  }
+  $('vssec').addEventListener('toggle', () => ($('vssec').open ? vs && renderVs() : stopVs()));
   const sceneKey = () => `${S.id}|${vs.night}|${vs.pumping}|${vs.condActive}|${vs.spec.turb}|${Math.round(vs.storeRatio * 20)}|${!!(vs.p.turbWork && vs.p.turbWork.until > vs.t)}`;
   function renderScene() {
     const { svg, W } = hydroSceneSvg(vs, S.sel);
@@ -709,6 +733,8 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     renderHead();
     renderBand();
     renderSwap(true);
+    vsFig?.refresh();
+    renderVs();
     renderRun();
     renderScene();
     markSel();
@@ -720,6 +746,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     renderHead();
     if (S.tab !== 'ns') renderBand();
     renderSwap(false);
+    renderVs();
     renderRun();
     if (sceneKey() !== S.key) {
       renderScene();
@@ -798,6 +825,12 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
         if (active?.ov === ov && ov.isConnected) renderAll(false);
       });
     }
+    const mgo = t.closest('[data-vs="mod"] [data-bgo]');
+    if (mgo && onPayMod) {
+      return Promise.resolve(onPayMod(S.id, 'vs', mgo.dataset.bgo)).then(() => {
+        if (active?.ov === ov && ov.isConnected) renderAll(false);
+      });
+    }
     const vb = t.closest('[data-v]');
     if (vb) {
       S.view = vb.dataset.v;
@@ -825,7 +858,7 @@ export function openHydroView({ getGrid, getLc, plantId, unitButtons = () => '',
     io = new IntersectionObserver((es) => es.forEach((en) => $('svg')?.classList.toggle('gp-paused', !en.isIntersecting)));
     io.observe($('scene'));
   }
-  const cleanupIo = { disconnect: () => { io?.disconnect(); cutIo?.disconnect(); } };
+  const cleanupIo = { disconnect: () => { io?.disconnect(); cutIo?.disconnect(); vsFig?.stop(); } };
   active = { ov, onClose, onKey, io: cleanupIo, timer: setInterval(tick, 3000) };
   renderAll(true);
   return true;

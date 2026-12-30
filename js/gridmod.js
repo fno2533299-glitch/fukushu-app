@@ -10,6 +10,7 @@ import { BESS_KINDS, bessCapK, bessHeat, bessKind, bessPartK, storeMax } from '.
 import { addReport, fmtKw, note } from './gridevents.js';
 import { buildHours, eraStatus } from './gridbuild.js';
 import { fuelPrice, plantEff } from './gridnet.js';
+import { isVs, VS } from './gridvs.js'; // 1.83.0
 import { techDone, techOf } from './gridtech.js';
 
 // 対象（types）・前の方式（from）→ 方式（to）・燃料（fuelFrom → fuelTo）・開く時代と研究・費用の割合・工期の倍率（建設の時間 ×）
@@ -21,6 +22,7 @@ export const PLANT_MODS = {
   toOil: { name: '燃料の転換（石炭 → 重油）', short: '重油', types: ['acCoal', 'bigCoal'], fuelFrom: 'coal', fuelTo: 'oil', coast: true, era: 5, tech: 'oilConv', costK: 0.15, buildK: 0.3 },
   toCoal: { name: '燃料の転換（重油 → 石炭）', short: '石炭', types: ['acCoal', 'bigCoal', 'oilFire'], fuelFrom: 'oil', fuelTo: 'coal', era: 6, tech: 'coalConv', costK: 0.3, buildK: 0.5 },
   low: { name: '低負荷運転（変圧運転）', short: '低負荷', types: ['bigCoal', 'oilFire', 'lngFire'], era: 6, tech: 'lowLoad', costK: 0.12, buildK: 0.3 }, // 1.58.0 最低出力を下げる（griddata.js の LOW_MIN）
+  vs: { name: '可変速（二重給電誘導機）', short: '可変速', types: ['pumped'], era: 6, tech: 'varSpeed', costK: 0.2, buildK: 0.3 }, // 1.83.0 回転子を三相の巻線に替え、励磁装置と水車も替える（gridvs.js）
 };
 export const PLANT_MOD_KEYS = Object.keys(PLANT_MODS);
 export const CYC_SHORT = { small: '低圧', small_regen: '再生', regen: '再生', reheat: '再熱', sc: '超臨界' };
@@ -35,6 +37,7 @@ const isCoast = (G, p) => (nodeOf(G, p.site)?.tags || []).includes('coast');
 
 // 発電所の詳細・運転パネルに出す方式の短い名前（改造したときだけ。例「再熱・水素冷却」「重油に転換」）
 export function plantModTag(p) {
+  if (isVs(p)) return '可変速';
   if (!p || !PLANT_VIEW[p.type]?.cyc) return '';
   const out = [];
   const cyc = plantCyc(p);
@@ -49,7 +52,7 @@ export function plantModTag(p) {
 // 改造の状態：{ st: 'done' | 'can' | 'lock' | 'no' | 'hide', why }（選ぶ前の判定。得かどうかは出さない）
 export function plantModState(G, lc, p, key) {
   const M = PLANT_MODS[key];
-  if (!M || !p || !PLANT_VIEW[p.type]?.cyc) return { st: 'hide' };
+  if (!M || !p || !(PLANT_VIEW[p.type]?.cyc || p.type === 'pumped')) return { st: 'hide' };
   const cyc = plantCyc(p);
   const fuel = plantFuel(p);
   const base = PLANTS[p.type].fuel;
@@ -61,6 +64,7 @@ export function plantModState(G, lc, p, key) {
   }
   if (key === 'h2' && p.h2) return { st: 'done' };
   if (key === 'low' && p.low) return { st: 'done' };
+  if (key === 'vs' && p.vs) return { st: 'done' };
   if (key === 'toOil' && fuel === 'oil') return base === 'oil' ? { st: 'hide' } : { st: 'done' };
   if (key === 'toCoal' && fuel === 'coal') return base === 'oil' ? { st: 'done' } : { st: 'hide' };
   // できない・まだ
@@ -100,6 +104,7 @@ export function quotePlantMod(G, lc, plantId, key) {
 
 // 前後の表の材料（いまの出力で比べる。止まっていれば定格）
 export function plantModSnap(G, lc, p, refKw = null) {
+  if (p.type === 'pumped') return { lo: isVs(p) ? VS.lo : 1 }; // 1.83.0 くみ上げの入力を下げられる所
   const eff = plantEff(p, lc, G);
   const fuel = plantFuel(p);
   const c = plantChain(p);
@@ -138,6 +143,10 @@ export function finishPlantMods(G, lc, t) {
     if (M.to) p.cyc = M.to;
     if (key === 'h2') p.h2 = true;
     if (key === 'low') p.low = true;
+    if (key === 'vs') {
+      finishVs(G, p, from, t);
+      continue;
+    }
     if (M.fuelTo) p.fuel = M.fuelTo === PLANTS[p.type].fuel ? undefined : M.fuelTo;
     if (p.fuel === undefined) delete p.fuel;
     const before = from.before || null;
@@ -156,6 +165,21 @@ export function finishPlantMods(G, lc, t) {
       ok: true,
     });
   }
+}
+
+// 1.83.0 可変速への改造が終わった
+function finishVs(G, p, from, t) {
+  p.vs = true;
+  p.modLast = { key: 'vs', t, days: Math.max(1, Math.round((from.hours || 24) / 24)), yen: from.yen || 0, before: from.before || { lo: 1 }, after: { lo: VS.lo } };
+  (p.mods ||= []).push('vs');
+  const where = `${nodeOf(G, p.site).name}の${PLANTS[p.type].short}`;
+  note(G, `${where}で${PLANT_MODS.vs.name}の工事が終わった`);
+  addReport(G, {
+    title: `揚水の改造：${PLANT_MODS.vs.name}`,
+    what: `${where}（${fmtKw(p.kw)}）で、回転子を三相の巻線に替える工事が終わった。くみ上げ中の電力は、1 台ずつ ${Math.round(VS.lo * 100)}〜100% の間で変えられる。周波数がずれると、くみ上げの電力を増減して受け止める。くわしくは「発電所を見る」の可変速の欄。`,
+    units: ['generation-U04', 'machinery-2-U04'],
+    ok: true,
+  });
 }
 
 // 地点の発電所のうち、いま改造できる数（発電所を見るの見出し「改造できる ◯」）

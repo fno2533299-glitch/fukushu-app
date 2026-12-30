@@ -337,9 +337,9 @@ export function openFreqOverlay(g, lc, opts = {}) {
       const settleAt = Math.max(2.5, (s.s2At ?? s.s1At ?? 0) + 1.5);
       if (r.afc) {
         list.push([settleAt, `ガバナだけでは ${s.f0} Hz に戻りきらない`, `調速機（ガバナ）と負荷の自己制御で ${(s.f0 - s.settleY).toFixed(2)} Hz あたりでいったん釣り合う（定常偏差）。`]);
-        list.push([s.afcStart, `AFC で ${s.f0} Hz へ戻す`, `AFC（自動周波数制御。指令所の段 3）が、つながった調整池式・ダムの出力を ${kw(r.afcKw || 0)} 上げて周波数を戻す。`]);
+        list.push([s.afcStart, `AFC で ${s.f0} Hz へ戻す`, `AFC（自動周波数制御。指令所の段 3）が、${r.vsKw > 0.5 ? `つながった水力の出力と、可変速揚水のくみ上げで ${kw(r.afcKw || 0)} 分を受けて、周波数を戻す（くみ上げを ${kw(r.vsKw)} 減らした）` : `つながった調整池式・ダムの出力を ${kw(r.afcKw || 0)} 上げて周波数を戻す`}。`]);
       } else {
-        list.push([settleAt, 'ガバナと負荷の自己制御で落ち着いた', `AFC（指令所の段 3）がないので、運転員が手で出力を上げるまで（数分〜）このずれ（${(s.f0 - s.settleY).toFixed(2)} Hz）が続く。`]);
+        list.push([settleAt, 'ガバナと負荷の自己制御で落ち着いた', `${r.vsKw > 0.5 ? `可変速揚水も、くみ上げを ${kw(r.vsKw)} 減らして支えた。` : ''}AFC（指令所の段 3）がないので、運転員が手で出力を上げるまで（数分〜）このずれ（${(s.f0 - s.settleY).toFixed(2)} Hz）が続く。`]);
       }
     }
     return list;

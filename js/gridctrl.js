@@ -25,7 +25,7 @@ export const VQC_HIST = '1967 年、三菱電機の AQC（系統電圧・無効�
 export const CTRL_DUR_K = 0.8; // 段 1：つながった設備の故障の停止時間
 export const CTRL_HYDRO_MAINT_K = 0.7; // 段 2：つながった水力の保守費
 export const HYDRO_TYPES = ['ror', 'pond', 'dam', 'pumped'];
-export const AFC_TYPES = ['pond', 'dam']; // AFC を受け持つ（揚水・流れ込みは受け持たない。史実の松尾川・平岡はどちらも水力）
+export const AFC_TYPES = ['pond', 'dam']; // AFC を受け持つ（史実の松尾川・平岡はどちらも水力）。1.83.0 可変速に改造した揚水は、くみ上げている間だけ受け持つ（gridvs.js）
 export const AFC_WHY = 'ガバナは周波数のずれを小さくするだけで、ずれは残る（定常偏差）。AFC が指令所から出力を上げ下げして 0 に戻す';
 export const AFC_UNITS = ['power-system-U02', 'control-1-U07'];
 export const CTRL_UNITS = ['power-system-U01', 'power-system-U02'];
@@ -341,7 +341,7 @@ export function applyAfc(G, lc, t, net, res, alive, out, { ups = null, cut = nul
 export const afcText = (a, hz) => (a?.kw > 1e-3 ? `AFC ${fmtKw(a.kw)}（周波数を戻した${Math.abs(a.x || 0) < 0.005 ? `・${(hz || 50).toFixed(1)} Hz` : ''}）` : '');
 // AFC を受け持てるか（画面）：つながった調整池式・ダム
 export function afcRole(G, p) {
-  if (!AFC_TYPES.includes(p.type) || ctrlStage(G) < 3) return null;
+  if (!(AFC_TYPES.includes(p.type) || (p.type === 'pumped' && p.vs)) || ctrlStage(G) < 3) return null;
   return ctrlLinked(G, 'plant', p) ? 'on' : 'off';
 }
 export const isAfcPlant = (G, p) => afcRole(G, p) === 'on';
