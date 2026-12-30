@@ -70,6 +70,8 @@ export const PLANTS = {
   pond: { name: '調整池式の水力', short: '水力（調整池）', era: 3, ac: true, coal: false, start: 0, min: 0, bs: true, build: 240, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'pond', sizes: [[5000, 60000], [10000, 76000], [20000, 107000], [50000, 200000, { blueprint: 'pond50' }]] },
   dam: { name: '貯水池式の水力（ダム）', short: '水力（ダム）', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 720, gates: ['gen', 'hydro'], masteredGate: true, perf: 'hydro', at: 'dam', sizes: [[100000, 400000], [200000, 700000], [350000, 1050000, { blueprint: 'dam350' }]] },
   pumped: { name: '揚水発電所', short: '揚水', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 900, gates: ['gen', 'hydro', 'pumped'], masteredGate: true, perf: 'pumped', at: 'pumped', sizes: [[100000, 300000], [250000, 650000], [500000, 1150000], [1200000, 2400000, { blueprint: 'bigPump' }]] },
+  // 1.72.0 地熱：燃料なし・天気に左右されない。出せる上限は地点の蒸気で決まり、少しずつ減る（gridgeo.js）
+  geo: { name: '地熱発電所', short: '地熱', era: 6, ac: true, coal: false, start: 0, min: 0, bs: false, build: 1200, gates: ['gen', 'geo'], perf: 'geo', at: 'geo', sizes: [[10000, 90000], [20000, 165000], [30000, 235000], [50000, 370000]] },
   // 1.54.0 太陽光・風力（燃料も起動もいらない。出力は日射と風で決まる。計算は gridvre.js）
   pv: { name: '太陽光発電所', short: '太陽光', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 168, gates: ['pv'], perf: 'pv', at: 'town', sizes: [[10000, 25000], [30000, 75000], [100000, 250000], [300000, 750000], [1000000, 2500000]] },
   // 1.56.0 蓄電池（出力の 4 時間分・往復 85%。計算は gridbess.js）
@@ -268,7 +270,7 @@ export const NUC_VIEW = {
 };
 export const plantViewable = (p) => {
   const t = typeof p === 'string' ? p : p?.type;
-  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire';
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire' || t === 'geo';
 };
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
@@ -330,9 +332,11 @@ export const GOV_MODES = { free: 'ガバナフリー', limit: '負荷制限' };
 export const GOV_DEFAULT = { mode: 'free', droop: 0.05 };
 export const GOV_LIMIT_FUEL_K = 0.98; // ゲームの値：負荷制限の交流火力は出力が揺れないため燃料費 −2%
 export const GOV_NUC_WHY = '日本の原子力発電所は、出力を一定に保つ負荷制限運転で使う';
+export const GOV_GEO_WHY = '地熱は、井戸から出る蒸気をいつも全部使うので、出力を一定に保つ負荷制限運転で使う'; // 1.72.0
+export const govFixWhy = (type) => (type === 'nuclear' ? GOV_NUC_WHY : type === 'geo' ? GOV_GEO_WHY : ''); // 運転の設定を変えられない種類
 export function plantGov(p) {
   if (!p || !PLANTS[p.type]?.ac) return { mode: 'free', droop: 0.05, fixed: false, dc: true };
-  if (p.type === 'nuclear') return { mode: 'limit', droop: 0.05, fixed: true };
+  if (p.type === 'nuclear' || p.type === 'geo') return { mode: 'limit', droop: 0.05, fixed: true };
   if (p.type === 'bess') return { mode: 'free', droop: 0.02, fixed: true }; // 1.56.0
   const mode = p.gov?.mode === 'limit' ? 'limit' : 'free';
   const d = Number(p.gov?.droop);
@@ -757,6 +761,7 @@ export const GATES = {
   wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.54.0 風力
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'], // 1.56.0 蓄電池
   cc: ['generation-U07', 'denken3-denryoku-U02', 'denken2-denryoku-U02'], // 1.69.0 コンバインドサイクル
+  geo: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.72.0 地熱
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -785,8 +790,9 @@ export const PERF = {
   pv: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U05'], // 1.54.0 建設費の値引きと工期
   wind: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'],
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'],
+  geo: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.72.0 建設費の値引きと工期
 };
-export const GATE_NAMES = { cc: 'コンバインドサイクル発電', stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
+export const GATE_NAMES = { geo: '地熱発電', cc: 'コンバインドサイクル発電', stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

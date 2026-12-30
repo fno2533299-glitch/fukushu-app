@@ -311,6 +311,9 @@ export const TECHS = [
   { id: 'cc13', era: 7, year: 1996, conf: true, opt: true, after: 'ccgt', name: '1300 ℃級ガスタービン', gates: ['cc'], k: 25, days: 12, opens: [{ gt: 't13' }], opensText: 'コンバインドサイクル火力の「1300 ℃級」', src: '姫路第一 6 号機・川越火力 3 号系列（1996、再熱三重圧）。日立評論 79 巻 3 号（1997-03）' },
   { id: 'cc15', era: 7, year: 2007, conf: true, opt: true, after: 'cc13', name: '1500 ℃級ガスタービン', gates: ['cc'], k: 28, days: 13, opens: [{ gt: 't15' }], opensText: 'コンバインドサイクル火力の「1500 ℃級」', src: '川崎火力 1 号系列（東京電力 2007、59%・低位発熱量基準）' },
   { id: 'cc16', era: 7, year: null, yearText: '2010 年代', conf: false, opt: true, after: 'cc15', name: '1600 ℃級ガスタービン', gates: ['cc'], k: 32, days: 14, opens: [{ gt: 't16' }], opensText: 'コンバインドサイクル火力の「1600 ℃級」', src: '三菱重工の発表（2011-05-26。実証運転で 1,600 ℃。発電所での運転開始の年は未確認）' },
+  // 1.72.0 地熱発電
+  { id: 'geoGen', era: 6, year: 1966, conf: true, opt: true, name: '地熱発電', gates: ['geo'], k: 22, days: 10, opens: [{ plant: 'geo' }], opensText: '地熱発電所（地熱の地点だけ）', src: '松川（1966-10）。熱水の混じる井戸から蒸気を分ける形は大岳（1967-08）。環境省の資料（2011）' },
+  { id: 'dflash', era: 6, year: 1977, conf: true, opt: true, after: 'geoGen', name: 'ダブルフラッシュ', gates: ['geo'], k: 25, days: 12, opens: [{ flash: 'double' }], opensText: '地熱発電所の「ダブルフラッシュ」', src: '八丁原 1 号（九州電力 1977-06）。三菱重工のカタログ・環境省の資料（2011）' },
   // 1.60.0 送電線の電線
   { id: 'acsr', era: 3, year: 1920, conf: true, opt: true, name: '鋼心アルミより線（ACSR）', gates: ['line'], k: 15, days: 8, opens: [{ wire: 'al' }, { wire: 'alb' }], opensText: '66 kV 以上の送電線の電線「鋼心アルミより線」', src: '電線総合技術センター「電線の歴史」（1920 年、河川横断に日本で初めて採用）' },
   // 1.61.0 陸の地中ケーブル（66・110 kV は昭和前期、154・275 kV は高度成長、500 kV は現代。gridug.js の UG_ERA）
@@ -334,7 +337,7 @@ export const TECHS = [
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;
 // 研究で開くものの言い方（設備は「建てられる」、相談の選択肢・水車は「選べる」）
-export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb || o.gt) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug || o.cb) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
+export const techVerb = (t) => (t?.opens?.some((o) => o.drive || o.turb || o.gt || o.flash) ? '選べる' : t?.opens?.some((o) => o.mod || o.subOpt === 'oltc') ? 'できる' : t?.opens?.some((o) => o.sps || o.dss || o.gfm || o.night || o.wire || o.ug || o.cb) ? '使える' : '建てられる'); // 1.36.0 改造は「改造できる」・1.37.0 リレーは「使える」
 export const techsOfEraReq = (era) => TECHS.filter((t) => t.era === era && !t.opt); // 次の時代へ進む条件（任意の研究を除く）
 export const techsOfEra = (era) => TECHS.filter((t) => t.era === era);
 
@@ -347,6 +350,7 @@ function matchOpen(o, q) {
   if (q.ug && o.ug) return true; // 1.61.0
   if (q.cb !== undefined && o.cb === q.cb) return true; // 1.63.0
   if (q.gt !== undefined && o.gt === q.gt) return true; // 1.69.0
+  if (q.flash !== undefined && o.flash === q.flash) return true; // 1.72.0
   if (q.conv !== undefined && o.conv === q.conv) return true;
   if (q.fc !== undefined && o.fc === q.fc) return true;
   if (q.subSize !== undefined && o.subSize === q.subSize) return true;

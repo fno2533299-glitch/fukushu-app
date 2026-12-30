@@ -205,12 +205,13 @@ const fx = () => S.settings.theme === 'fx';
 
 // 効果音は Web Audio で作る（ファイルを同梱しない）。iPhone のマナーモードでは鳴らさない（ambient）
 let audioCtx = null;
-function primeAudio() {
-  if (!fx()) return null;
+const primeAudio = () => (fx() && S.settings.sound !== false ? openAudio() : null);
+// 1.71.0 音の準備だけ（鳴らすかどうかは呼ぶ側が決める。系統の音は、シンプルでも選べば鳴る）
+function openAudio() {
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (audioCtx.state !== 'running') audioCtx.resume()?.catch(() => {});
   } catch {
     audioCtx = null;
   }
@@ -230,8 +231,7 @@ function playChest(chest) {
   if (chest.kind === 'week') return playNotes([[659.3, 0], [880, 0.08], [1108.7, 0.16], [1318.5, 0.24]]);
   playNotes([[659.3, 0], [880, 0.08], [1318.5, 0.16]]);
 }
-function playNotes(notes) {
-  const ac = primeAudio();
+function playNotes(notes, ac = primeAudio()) {
   if (!ac) return;
   try {
     const t = ac.currentTime + 0.02;
@@ -773,6 +773,7 @@ function targetScreen() {
       <h2>テーマ</h2>
       <label class="row"><input type="radio" name="theme" value="simple" ${st.theme !== 'fx' ? 'checked' : ''}><span>シンプル<small>今のまま。出題中の演出なし</small></span></label>
       <label class="row"><input type="radio" name="theme" value="fx" ${st.theme === 'fx' ? 'checked' : ''}><span>演出あり<small>正解すると選択肢が光り、短い音が鳴る（マナーモードでは鳴らない）。結果画面の演出も少し強め</small></span></label>
+      <label class="row"><input type="checkbox" data-sound ${st.sound !== false ? 'checked' : ''}><span>音を鳴らす<small>外すと、アプリの音をすべて止める。動く系統の音は、経営の「そのほか」で細かく選べる</small></span></label>
     </section>`,
     () => {
       on('[data-back]', 'click', home);
@@ -784,6 +785,11 @@ function targetScreen() {
         st.theme = e.target.value;
         applyTheme();
         if (fx()) playCorrect(); // どんな音か試しに鳴らす
+        save();
+      });
+      on('[data-sound]', 'change', (e) => {
+        st.sound = e.target.checked;
+        if (fx()) playCorrect();
         save();
       });
       on('[data-level]', 'change', (e) => {
@@ -2857,7 +2863,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 GU.init({
-  S, db, show, on, esc, rich, toast, num, uid, fx, playNotes, primeAudio, figureHtml, bindFigureZoom, reportDialog,
+  S, db, show, on, esc, rich, toast, num, uid, fx, playNotes, openAudio, figureHtml, bindFigureZoom, reportDialog,
   subjectOf, unitName, unitSubjectId, shortName, startUnit, syncCollection, achOpts, queueGridAch,
   walletNow: () => walletNow(),
   home: () => home(),

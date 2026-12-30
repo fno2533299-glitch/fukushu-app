@@ -61,6 +61,7 @@ export function yearEra(year) {
 export function nodeOpenEra(start, n) {
   const e = areaEra(start, n.area, n.id);
   if (n.npp || n.pumped || n.fc) return Math.max(e, 6);
+  if (n.geo) return Math.max(e, n.year <= 1990 ? 6 : 7); // 1.72.0
   if (n.campus) return Math.max(e, yearEra(n.year));
   return n.town || n.coal ? e : Math.max(e, yearEra(n.year));
 }
@@ -123,6 +124,10 @@ export const NODE_FACTS = {
   shimotaki: [{ year: 1918, text: '1918年、下滝から尾久への鬼怒川線で、世界最初の電力線搬送電話の実験', src: 'S44' }],
   sendai: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
   aizu: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
+  // 1.72.0 地熱：近くにある、ほかの地熱発電所
+  'hatchobaru-geo': [{ year: 1967, text: '1967年8月、すぐ近くの大岳で、熱水の混じる井戸から蒸気を分けて使う日本初の地熱発電所が運転を始めた（1.25万 kW）', src: 'S63・S68' }],
+  'uenotai-geo': [{ year: 2019, text: '2019年5月、近くの山葵沢で約 4.6万 kW の地熱発電所（ダブルフラッシュ）が運転を始めた', src: 'S68' }],
+  'sumikawa-geo': [{ year: 1974, text: '1974年6月、近くの大沼で 9500 kW の地熱発電所が運転を始めた', src: 'S63' }],
 };
 export const nodeFacts = (id) => NODE_FACTS[id] || [];
 
@@ -190,6 +195,12 @@ export const SOURCES = [
   ['S60', '龍谷大学理工学紀要 67 号（蹴上の水車：ペルトン 2 台 → 20 台 → 横軸フランシス 5 台 → 国産縦軸フランシス 2 台）', 'https://www.rikou.ryukoku.ac.jp/images/journal67/RJ67-01.pdf'],
   ['S61', '国立科学博物館 産業技術史資料「岩室発電所の国産フランシス水車」（1915 年・日立製作所・1 万馬力）', 'https://sts.kahaku.go.jp/sts/detail.php?no=901390200045'],
   ['S62', 'NGK（旧 日本ガイシ）「がいしの歴史」第四章（第二電灯局：25 kW・210 V の直流 3 線式）（1.65.2）', 'https://www.ngk.co.jp/gaishi-h/chapter4/'],
+  ['S63', '環境省 地熱発電事業に係る検討会 資料（全国の地熱発電所の認可出力・方式・蒸気の量・井戸の数）（1.72.0）', 'https://www.env.go.jp/nature/geothermal_power/conf/h2303/ref02.pdf'],
+  ['S64', '科学技術振興機構 低炭素社会戦略センター「地熱発電（Vol.1）」（2015-03。蒸気と熱水の量・気水分離器の温度・建設費の内訳）', 'https://www.jst.go.jp/lcs/pdf/fy2014-pp-07.pdf'],
+  ['S65', 'ウィキペディア「松川地熱発電所」', 'https://ja.wikipedia.org/wiki/松川地熱発電所'],
+  ['S66', '三菱重工「地熱発電プラント」カタログ（八丁原 1・2 号）', 'https://power.mhi.com/jp/catalogue/pdf/geothermal.pdf'],
+  ['S67', 'ニュースイッチ「蒸気の減衰を食い止めろ」（2019-01。柳津西山）', 'https://newswitch.jp/p/16162'],
+  ['S68', 'ウィキペディア「地熱発電」「森地熱発電所」', 'https://ja.wikipedia.org/wiki/地熱発電'],
   ['G1', 'AI を使った調査（1 回目）。出典で確かめきれていない年・値には「参考」と付けています', ''],
   ['G2', 'AI を使った調査（2 回目）。同上', ''],
   ['G3', 'AI を使った調査（水力発電所の落差と水車）。同上', ''],

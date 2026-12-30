@@ -770,7 +770,7 @@ function plantGlow(g, n, x, y, plants) {
   const cap = ready.reduce((a, p) => a + p.kw, 0);
   if (!(out > 0.5) || !cap) return '';
   const k = Math.min(1, out / cap);
-  const dry = Gm.evOn(g, 'drought') && ready.some((p) => !Gm.PLANTS[p.type].coal && (g.last?.plants[p.id] || 0) > 0);
+  const dry = Gm.evOn(g, 'drought') && ready.some((p) => Gm.isHydroType(p.type) && (g.last?.plants[p.id] || 0) > 0);
   const r = Math.min(15, 6 + 2.2 * Math.log10(1 + out));
   const c = (rr) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}"/>`;
   return `<g class="gglowp${dry ? ' dry' : ''}" style="opacity:${(0.4 + 0.6 * k).toFixed(2)}">${c(r)}${c(r * 0.55)}</g>`;
@@ -798,7 +798,7 @@ function volRing(g, id, x, y, r) {
 function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null, hzNo = false }) {
   const t = g.t;
   const mode = !U.B ? (selId === n.id ? ' sel' : '') : c === 'sel' ? ' sel' : c ? ' gcan' : hzNo && full ? ' ghzno' : ' gdim'; // 1.6.4 周波数違い：絵は薄く、札は読めるように
-  const kind = n.town ? 'gtownn' : n.fc ? 'gsite gfcn' : n.coal ? 'gsite gcoaln' : n.game ? 'gsite ggame' : 'gsite';
+  const kind = n.town ? 'gtownn' : n.fc ? 'gsite gfcn' : n.coal ? 'gsite gcoaln' : n.geo ? 'gsite ggeon' : n.game ? 'gsite ggame' : 'gsite';
   const cls = `gnode ${kind}${mode}${open ? '' : ' gclosed'}${full ? '' : ' gdot'}`;
   const plants = g.plants.filter((p) => p.site === n.id);
   const subs = g.subs.filter((v) => v.town === n.id);

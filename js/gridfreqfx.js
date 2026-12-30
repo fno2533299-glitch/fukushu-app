@@ -2,6 +2,7 @@
 // Node のテストからシミュレーション関数を直接 import できるよう、grid.js のみを import する
 import * as Gm from './grid.js';
 import { hTop, vreBands, vreLegend } from './gridvreui.js';
+import { cue, humHz, setHum, stopHum } from './gridsnd.js';
 
 const H_INERTIA = 4; // 単位慣性定数 H（秒。全発電機一律のゲームの値）
 const VRE_TRIP_AT = 0.2; // 秒。下がる速さを測って、インバータが止まるまで（ゲームの値）
@@ -277,11 +278,27 @@ export function openFreqOverlay(g, lc, opts = {}) {
   const $ = (s) => ov.querySelector(s);
   const stopPlay = () => {
     playing = false;
+    stopHum(0.4, 'replay');
     lastTs = null;
     if (raf != null) {
       cancelAnimationFrame(raf);
       raf = null;
     }
+  };
+  // 1.71.0 再生中の音：うなりは周波数に合わせて上下し、発電機や需要が切れた瞬間に遮断器の音
+  const soundAt = (t0, t1) => {
+    const passed = (x) => x != null && x > t0 && x <= t1;
+    if ((passed(0) && sim.rec.cause === 'trip') || passed(sim.vreAt) || passed(sim.s1At) || passed(sim.s2At)) cue('breaker', {}, { gap: 120 });
+    if (sim.black && sim.blackAt != null && t1 >= sim.blackAt) {
+      if (passed(sim.blackAt)) {
+        stopHum(0.1);
+        cue('breaker', {}, { gap: 120 });
+        cue('spinDown', { f0: humHz(sim.f0, -Gm.FREQ.black) }, { gap: 0 });
+      }
+      return;
+    }
+    const p = sim.pts.reduce((a, x) => (x[0] <= t1 ? x : a), sim.pts[0]);
+    setHum('replay', humHz(sim.f0, p[1]), 0.18, 0.05);
   };
   const close = () => {
     stopPlay();
@@ -530,7 +547,11 @@ export function openFreqOverlay(g, lc, opts = {}) {
       lastTs = null;
       return;
     }
-    if (lastTs != null) playT = Math.min(T1, playT + ((ts - lastTs) / 1000) * speed);
+    if (lastTs != null) {
+      const from = playT;
+      playT = Math.min(T1, playT + ((ts - lastTs) / 1000) * speed);
+      soundAt(from, playT);
+    }
     lastTs = ts;
     updTrip();
     if (playT >= T1) {

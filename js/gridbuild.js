@@ -3,13 +3,14 @@
 
 import { stabTick } from './gridstab.js';
 import { CC_AXES, CC_CLASSES, ccUnits, unitKwOf } from './gridcc.js';
+import { GEO_MODES, geoCostK, geoFlow, geoSpec, geoUsed } from './gridgeo.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
 import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
 import { straitSea, seaDist, hopOf } from './gridsea.js';
 import {
   BLUEPRINTS, buildPrice, CABLE_C, cableCapFactor, cableLc, CAP_COST, closedWhy, coinOf, CONV_SIZES, convCost, CONVS, dailyMaint, DEBT_INTEREST, DEBT_RATE, defaultTurbine, distKm,
-  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, GOV_NUC_WHY, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
+  dmaxOf, FC_HISTORY_SITES, FC_MAX, FC_SIZES, fcCost, FCS, GATE_NAMES, GEN_VSETS, GOV_DROOPS, govFixWhy, gridDmax, gridTables, HVDC, HVDC_CABLE_K, HVDC_HISTORY, HVDC_MAX, HVDC_SIZES,
   hvdcConvCost, hvdcLoss, isHokuhon, isHydroType, isJapan, LINE_C, LINE_OPTS, lineKv, LINES, loadMix, LOADS, MAX_CIRCUITS, MAX_ERA, modeOf, newEconDay, newGrid, nodeOf, nodeOpen,
   OPT_K, optCostK, optOn, peakHour, PERF, plantEra, plantFuel, plantGov, PLANTS, REACTORS, removeBack, RETRO_K, roundYen, routeInfo, rxFits, seasonOf, SHUNT_MODES, SHUNT_SIZES, shuntMvar, startId, SUB_K, SUB_OPTS, SUB_SIZES, SUB_TAP_DOWN_H, SUB_TAPS, SUB_VAR_OPTS, subCost, subSizeEra,
   cabKm, REWIRE_K, UG_K, WIRE_KV, WIRES, wireAt, wireCost, wireLineOk, wireList, wireName,
@@ -84,6 +85,7 @@ export function siteAllows(G, type, siteId) {
   if (at === 'bigcoal') return !!n.coal || (!!n.town && n.tags.includes('coast'));
   if (at === 'coast') return !!n.town && n.tags.includes('coast');
   if (at === 'nuclear') return !!n.npp;
+  if (at === 'geo') return !!n.geo;
   if (at === 'pumped') return !!n.pumped || (!!n.hydro && (!!n.pond || !!n.dam));
   if (at === 'hydro') return !!n.hydro;
   if (at === 'dam') return !!n.hydro && !!n.dam;
@@ -207,14 +209,14 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
   const vre = isInv(type);
   const st = eraStatus(G, Math.max(D.era, size[2]?.era || 0), 0, lc);
   if (st === 'no') return { ok: false, why: 'まだ先の時代の設備' };
-  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'wind' ? '風が強い、海沿いの町だけ' : type === 'bess' ? '蓄電池は町に建てる' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
+  if (!siteAllows(G, type, site)) return { ok: false, why: vre ? (type === 'wind' ? '風が強い、海沿いの町だけ' : type === 'bess' ? '蓄電池は町に建てる' : '太陽光は町に建てる') : D.at === 'coast' ? 'タンカーで運ぶので、海沿いの町だけ' : D.at === 'dam' ? '貯水池式の水力（ダム）はダムの地点だけ' : D.at === 'nuclear' ? '原子力発電所は原子力の地点（海沿い）だけ' : D.at === 'geo' ? '地熱発電所は、地下に熱い蒸気がある地点だけ' : D.at === 'pumped' ? '揚水発電所は揚水・ダム・調整池の地点だけ' : 'この場所には建てられない' };
   if (!nodeOpen(G, site)) return { ok: false, why: closedWhy(G, nodeOf(G, site)), closed: true };
   const gc = gateCheck(lc, D.gates, !!D.masteredGate);
   if (gc) return gc;
@@ -236,6 +238,14 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
     const ct = cc.gt === 't11' ? null : techCheck(G, lc, { gt: cc.gt }, false);
     if (ct) return { ...ct, why: `「${ct.techName}」を経営のパネルで研究すると選べる` };
     if (cc.ax === 'multi' && ccUnits({ kw, gt: cc.gt }) < 2) return { ok: false, why: '多軸型は、ガスタービンが 2 台以上のときだけ' };
+  }
+  // 1.72.0 地熱：方式と気水分離器の温度（渡されなければ、シングルフラッシュ〔蒸気だけの地点はドライスチーム〕と史実に近い温度）
+  const geo = type === 'geo' ? geoSpec(site, gm, gT) : null;
+  if (geo) {
+    const M = GEO_MODES[geo.gm], ct = M.tech ? techCheck(G, lc, { flash: geo.gm }, false) : null;
+    if (ct) return { ...ct, why: `「${ct.techName}」を経営のパネルで研究すると選べる` };
+    const F = geoFlow(site, geo.gm, geo.gT), used = geoUsed(G.plants, site);
+    if (used + kw / F.kw > 1 + 1e-9) return { ok: false, why: `この地点の蒸気で出せるのは、この方式と温度で ${fmtKw(F.kw)} まで${used > 0 ? `（いま ${Math.round(used * 100)}% を使っている）` : ''}` };
   }
   const node = nodeOf(G, site);
   if (isHydroType(type) && turb != null && turb !== '') {
@@ -263,18 +273,19 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   let cost = size[1] * (proto ? 3 : 1);
   if (R) cost *= R.cost;
   if (cc) cost *= CC_CLASSES[cc.gt].cost;
+  if (geo) cost *= geoCostK(site, geo.gm, geo.gT); // 井戸の分は、同じ出力に要る井戸の数で変わる
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
-  if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
+  if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && spec.type !== 'geo' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };
   }
   if (q.newHz) addReport(G, { title: `周波数を ${q.freq} Hz に決めた`, what: `${nodeOf(G, spec.site).name}の交流の網は、これから ${q.freq} Hz で動く。周波数の違う網と交流の線でつなぐと、脱調して切れる（網が分かれたり、つながったりしても、発電機の周波数は変わらない）。`, units: [] });
@@ -292,7 +303,7 @@ export function setPlantGov(G, lc, plantId, gov) {
   const p = G.plants.find((x) => x.id === plantId);
   if (!p) return { ok: false, why: '発電所がない' };
   if (!PLANTS[p.type]?.ac) return { ok: false, why: '直流の発電所には調速機の設定がない' };
-  if (p.type === 'nuclear') return { ok: false, why: GOV_NUC_WHY };
+  if (govFixWhy(p.type)) return { ok: false, why: govFixWhy(p.type) };
   if (isVre(p.type)) return { ok: false, why: '太陽光・風力には調速機がない' };
   if (p.type === 'bess') return { ok: false, why: '蓄電池は、いつも調定率 2% で周波数を支える' };
   const gc = gateCheck(lc, ['freq'], false);

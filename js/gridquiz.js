@@ -10,6 +10,7 @@ import { A, bindDevBand, demoNoQuestion, detailOpen, DEV, devBand, drawPanel, en
 import { act, announceDone, band } from './gridfx.js';
 import { costRowHtml, goUnit, openSel, pay, sheet, unitButtons, yenPayHtml } from './gridsel.js';
 import { closeTownView } from './gridmap.js';
+import { chime } from './gridsnd.js';
 
 export async function openMotorFromGrid(townId, startMode = 'now') {
   const M = await import('./gridmach.js');
@@ -51,6 +52,14 @@ export async function openPlantFromGrid(plantId) {
       if (!q.ok) return A.toast(q.why);
       const what = `${Gm.nodeOf(g, q.plant.site).name}の${Gm.PLANTS[q.plant.type].short}の改造（${q.mod.name}）`;
       return pay(q, what, () => Gm.startPlantMod(G(), learningNow(), id, key), null, 'plantMod', mode);
+    },
+    // 1.72.0 地熱の補充井
+    payWellHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '補充井を掘る')}`,
+    onPayWell: (id, mode) => {
+      const g = G(), lc = learningNow();
+      const q = Gm.quoteGeoWell(g, lc, id);
+      if (!q.ok) return A.toast(q.why);
+      return pay(q, `${Gm.nodeOf(g, q.plant.site).name}の補充井`, () => Gm.startGeoWell(G(), learningNow(), id), null, 'geoWell', mode);
     },
     // 1.48.0 水車の取り替え：費用の行と払うボタン
     paySwapHtml: (q) => `${costRowHtml(q, G(), learningNow())}${yenPayHtml(q, G(), learningNow(), '取り替え工事を始める')}`,
@@ -354,7 +363,6 @@ export function incidentScreen(id) {
       bindDevBand();
       A.on('[data-back]', 'click', () => screen('list'));
       A.on('[data-choice]', 'click', (e) => {
-        A.primeAudio();
         answerIncident(inc, q, order, e.currentTarget.dataset.choice);
       });
     },
@@ -391,7 +399,7 @@ async function answerIncident(inc, q, order, choiceId) {
   const text = Gm.resolveIncident(g, inc.id, correct);
   const repairDiff = (inc.cost || 0) + (g.acc.repair - repair0);
   const fxLine = incidentEffectLine(repairDiff, Gm.incidentDownHours(g, inc));
-  if (correct && A.fx()) A.playNotes([[880, 0], [1318.5, 0.08]]);
+  if (correct) chime([[880, 0], [1318.5, 0.08]]);
   const canConsult = (inc.key === 'motor' || inc.key === 'factoryPf') && inc.town && (g.era || 1) >= Gm.MACH_MIN_ERA && g.loads.some((l) => l.town === inc.town && l.type === 'factory');
   const motorBtn = inc.key === 'motor' && inc.town ? '<button class="btn small primary" data-gomotor>拡大図で見る</button>' : '';
   const consultBtn = canConsult ? `<button class="btn small${inc.key === 'factoryPf' ? ' primary' : ''}" data-goconsult>この工場の相談に行く</button>` : '';

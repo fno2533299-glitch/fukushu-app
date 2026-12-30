@@ -4,6 +4,7 @@
 // 1.14.5：中身はまとまりごとのファイルに分けた。ここは入口（ほかのファイル・テストは grid.js から読む）。1.15.0 で gridctrl.js、1.15.2 で gridecon.js を足した
 export * from './griddata.js';
 export * from './gridcc.js'; // 1.69.0 コンバインドサイクル発電
+export * from './gridgeo.js'; // 1.72.0 地熱発電
 export * from './gridnet.js';
 export * from './gridevents.js';
 export * from './gridstep.js';

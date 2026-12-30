@@ -3,8 +3,9 @@
 // 画面は gridplant.js の「改造」の欄。払い方（コイン・円・社債・肩代わり）は建設と同じ（gridsel.js の pay）
 
 import {
-  buildPrice, defaultTurbine, ERAS, HYDRO_VIEW, hydroCavK, hydroHeadOf, hydroTurbEtaOf, hydroUnits, nodeOf, PLANT_VIEW, plantChain, plantCyc, plantEra, plantFuel, plantMin, PLANTS, TURBINES, turbineAllowed, turbOff,
+  YEAR_DAYS, buildPrice, defaultTurbine, ERAS, HYDRO_VIEW, hydroCavK, hydroHeadOf, hydroTurbEtaOf, hydroUnits, nodeOf, PLANT_VIEW, plantChain, plantCyc, plantEra, plantFuel, plantMin, PLANTS, TURBINES, turbineAllowed, turbOff,
 } from './griddata.js';
+import { geoDecay, geoSteam, geoUsed, geoWellRatio, geoWells, GEO_WELL_K, isGeo } from './gridgeo.js';
 import { addReport, fmtKw, note } from './gridevents.js';
 import { buildHours, eraStatus } from './gridbuild.js';
 import { fuelPrice, plantEff } from './gridnet.js';
@@ -306,3 +307,53 @@ export function finishTurbSwaps(G, lc, t) {
 }
 
 export const turbSwapCan = (G, lc, p) => TURB_ORDER.filter((k) => turbSwapState(G, lc, p, k).st === 'can').length;
+
+// ---- 1.72.0 地熱の補充井：1 本掘ると、蒸気が井戸 1 本分（1 ÷ 生産井の数）戻る。ほかの井戸は使い続けるので、発電は止まらない ----
+export const GEO_DRILL_H = 240; // 1 本を掘る時間（ゲームの値。史実の資料では 1 本に約 4〜6 か月）
+export const geoGain = (p) => Math.min(1 - geoSteam(p), 1 / geoWells(p));
+export const geoDrilling = (p, t) => p?.drillAt > t;
+export function quoteGeoWell(G, lc, plantId) {
+  const p = (G.plants || []).find((x) => x.id === plantId);
+  if (!isGeo(p)) return { ok: false, why: '地熱発電所がない' };
+  if (p.readyAt > G.t) return { ok: false, why: MOD_WHY.build };
+  if (geoDrilling(p, G.t)) return { ok: false, why: '補充井を掘っている途中', doing: true };
+  if (geoSteam(p) > 0.995) return { ok: false, why: '蒸気は、ほとんど減っていない', full: true };
+  const D = PLANTS.geo, n = geoWells(p), size = D.sizes.find((z) => z[0] === p.kw)?.[1] || p.cost;
+  const base = Math.max(50, Math.round((size * GEO_WELL_K * geoWellRatio(p.site, p.gm, p.gT)) / n));
+  return { ok: true, ...buildPrice(base, plantEra(p.type, p.kw), lc, D.perf), base, hours: buildHours(GEO_DRILL_H, lc, D.perf, G), plant: p, wells: n, gain: geoGain(p) };
+}
+export function startGeoWell(G, lc, plantId) {
+  const q = quoteGeoWell(G, lc, plantId);
+  if (!q.ok) return q;
+  q.plant.drillAt = G.t + q.hours;
+  note(G, `${nodeOf(G, q.plant.site).name}の地熱で、補充井を掘り始めた（発電は続ける）`);
+  return { ...q, readyAt: q.plant.drillAt };
+}
+// 毎時：蒸気の減り（休止中は減らない）・補充井の完成・井戸 1 本分減ったときのお知らせ（掘るまで 1 回だけ）
+export function geoHour(G, lc, t) {
+  for (const p of G.plants || []) {
+    if (!isGeo(p) || p.readyAt > t) continue;
+    const nm = nodeOf(G, p.site)?.name || p.site;
+    if (!p.idle) {
+      const used = geoUsed(G.plants.filter((x) => x.readyAt <= t && !x.idle), p.site);
+      p.stm = geoSteam({ stm: geoSteam(p) * (1 - geoDecay(p, used).all / (YEAR_DAYS * 24)) });
+    }
+    if (p.drillAt && p.drillAt <= t) {
+      const a = geoSteam(p);
+      delete p.drillAt;
+      delete p.stmTold;
+      p.stm = Math.min(1, a + geoGain(p));
+      p.wellsAdd = (p.wellsAdd || 0) + 1;
+      note(G, `${nm}の地熱：補充井ができた（出せる上限 ${fmtKw(p.kw * a)} → ${fmtKw(p.kw * p.stm)}）`);
+    }
+    if (!p.stmTold && !p.drillAt && 1 - geoSteam(p) >= 1 / geoWells(p) - 1e-9) {
+      p.stmTold = true;
+      const d = geoDecay(p, geoUsed(G.plants, p.site));
+      addReport(G, {
+        title: '地熱の蒸気が減ってきた',
+        what: `${nm}の地熱発電所（${fmtKw(p.kw)}）で、井戸 1 本分の蒸気が減り、出せる上限が ${fmtKw(p.kw * geoSteam(p))} になった。いまの減り方は 1 年に約 ${(d.all * 100).toFixed(1)}%${d.scale > 0.0005 ? `（うち ${(d.scale * 100).toFixed(1)}% は、冷えた熱水からシリカが析出して井戸が詰まる分）` : ''}。「発電所を見る」から補充井を掘れる。`,
+        units: ['generation-U10', 'denken3-denryoku-U04'],
+      });
+    }
+  }
+}

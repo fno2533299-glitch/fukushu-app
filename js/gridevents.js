@@ -404,7 +404,7 @@ export const OILSHOCK_HINT = '重油に頼る割合を下げると、燃料の�
 export const OILSHOCK_UNITS = ['power-system-U05', 'power-system-U15'];
 function oilShareOf(y) {
   const g0 = y?.gen || {};
-  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0) + (g0.roof || 0);
+  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0) + (g0.roof || 0) + (g0.geo || 0);
   return tot > 1e-6 ? ((g0.oil || 0) / tot) * 100 : 0;
 }
 export function startEvent(G, lc, key, o = {}) {
@@ -831,8 +831,8 @@ export function buildYearSummary(G, y, prevY = null) {
   const yg = y.gen || {};
   const yCoal = yg.coal || 0, yOil = yg.oil || 0, yLng = yg.lng || 0, yNuc = yg.nuclear || 0, yHydro = yg.hydro || 0, yPump = yg.pumped || 0;
   const yThermal = yCoal + yOil + yLng;
-  const yPv = yg.pv || 0, yWind = yg.wind || 0, yRoof = yg.roof || 0; // 1.54.0・1.54.1
-  const yGenTot = yThermal + yNuc + yHydro + yPv + yWind + yRoof;
+  const yPv = yg.pv || 0, yWind = yg.wind || 0, yRoof = yg.roof || 0, yGeo = yg.geo || 0; // 1.54.0・1.54.1・1.72.0
+  const yGenTot = yThermal + yNuc + yHydro + yPv + yWind + yRoof + yGeo;
   const pctOf = (v) => (yGenTot > 1e-6 ? Math.round((v / yGenTot) * 100) : 0);
   const genMix = yGenTot > 1e-6
     ? {
@@ -850,6 +850,7 @@ export function buildYearSummary(G, y, prevY = null) {
         hydro: Math.round(yHydro),
         pumped: Math.round(yPump),
         ...(yPv + yWind > 0 ? { pv: Math.round(yPv), wind: Math.round(yWind), pvPct: pctOf(yPv), windPct: pctOf(yWind) } : {}),
+        ...(yGeo > 0 ? { geo: Math.round(yGeo), geoPct: pctOf(yGeo) } : {}),
         ...(yRoof > 0 ? { roof: Math.round(yRoof), roofPct: pctOf(yRoof) } : {}),
       }
     : null;
@@ -1727,7 +1728,7 @@ export function deliverBest(G, cond, { live = false, day = null } = {}) {
     if (ra === rb) loop = true;
     else par.set(ra, rb);
   }
-  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && !isInv(p.type) && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || !PLANTS[p.type].coal));
+  const srcOk = (p) => (dc ? !PLANTS[p.type].ac : PLANTS[p.type].ac && !isInv(p.type) && (cond.src === 'dam' ? p.type === 'dam' : cond.src !== 'hydro' || isHydroType(p.type)));
   const best = { km: 0, ok: false, plant: null, town: null };
   const lineOk = (l) => dc || (lineKv(l) >= cond.kv && (!cond.upgraded || !!l.upgraded500));
   const visit = (p, w, q) => {
@@ -1839,13 +1840,13 @@ export function missionCheck(G, m, day) {
       const hit = (G.years || []).find((y) => {
         const g0 = y.gen || {};
         const hydro = g0.hydro || 0;
-        const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
+        const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && k !== 'geo' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
         return thermal > 1e-6 && thermal > hydro;
       });
       if (!hit) return null;
       const g0 = hit.gen || {};
       const hydro = g0.hydro || 0;
-      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
+      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && k !== 'geo' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
       return { info: { yearNo: hit.idx + 1, thermalPct: Math.round((thermal / (thermal + hydro)) * 100) } };
     }
     case 'summerPeak': {
@@ -2006,7 +2007,7 @@ export function missionProgress(G, m) {
     case 'thermalLead': {
       const g0 = G.yr?.gen || {};
       const hydro = g0.hydro || 0;
-      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
+      const thermal = Object.entries(g0).filter(([k]) => k !== 'hydro' && k !== 'geo' && !isVre(k)).reduce((a, [, v]) => a + (v || 0), 0);
       const tot = hydro + thermal;
       return tot > 1e-6 ? `今年のこれまで：火力 ${Math.round((thermal / tot) * 100)}%・水力 ${Math.round((hydro / tot) * 100)}%（年の変わり目の決算で判定）` : '年の変わり目の決算で判定';
     }

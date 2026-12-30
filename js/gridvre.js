@@ -116,7 +116,7 @@ export function roofInfo(G, town) {
 }
 
 // ---- 余ったときの順番（runNet から）：火力・調整池・貯水池を最低まで → 揚水でくみ上げる →（電解槽）→ 太陽光・風力を抑える → 流れ込み式・原子力を下げる ----
-export const isKeep = (type) => type === 'ror' || type === 'nuclear'; // 太陽光・風力より後に下げる
+export const isKeep = (type) => type === 'ror' || type === 'geo' || type === 'nuclear'; // 太陽光・風力より後に下げる
 export function vrePlan(G, net, t, units, ready, capOf) {
   const list = net.vre.filter((p) => plantReady(p, t) && !(p.hold > t)).map((p) => ({ p, cap: capOf(p) }));
   const V = list.reduce((a, x) => a + x.cap, 0);
@@ -176,7 +176,7 @@ export function vrePlan(G, net, t, units, ready, capOf) {
     return Math.max(0, need + S.X - S.use);
   };
   // 余っているときの割り振りの順：原子力・流れ込み式を先に満たし、ほかは最低出力のまま
-  S.order = (us) => (S.over ? [...us.filter((u) => u.p.type === 'nuclear'), ...us.filter((u) => u.p.type === 'ror'), ...us.filter((u) => !isKeep(u.p.type))] : us);
+  S.order = (us) => (S.over ? [...us.filter((u) => u.p.type === 'nuclear'), ...us.filter((u) => u.p.type !== 'nuclear' && isKeep(u.p.type)), ...us.filter((u) => !isKeep(u.p.type))] : us);
   // 発電所ごとの出力（同じ割合で抑える。1.54.1 屋根は、大きな発電所を全部抑えたあと）
   const V2 = list.reduce((a, x) => a + (x.p.type === 'roof' ? x.cap : 0), 0), V1 = V - V2;
   S.out = (use = S.use) => {
