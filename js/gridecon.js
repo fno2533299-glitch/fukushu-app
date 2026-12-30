@@ -15,6 +15,7 @@ import {
   addReport, arcBackRate, convFailBase, fcFailBase, hvdcFailRate, HZCONV, plantFailRate, subFailRate,
 } from './gridevents.js';
 import { econSummary, perfNow } from './gridbuild.js';
+import { busFailRate, busSites } from './gridbus.js';
 import { bessAt, bessFirm, bessPlan, isInv } from './gridbess.js';
 import { isKeep, isVre, vreNetKw } from './gridvre.js';
 import { AFC_TYPES, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
@@ -1078,6 +1079,7 @@ export function systemFailRatePerDay(G, lc, t = G.t, prev = G.last, maintMode = 
     if (l.cableKm > 0) sum += cableCutRate(l, t);
     else sum += lineHazard(G, l, t, lc, maintMode).perDay + ugFailRate(G, l, t, lc, maintMode);
   }
+  if (G.bus) for (const [id, n] of busSites(G, t)) if (G.bus[id]) sum += busFailRate(G, id, n, lc, maintMode); // 1.77.0
   for (const s of G.subs || []) {
     if (s.readyAt > t || s.downUntil > t) continue;
     sum += subFailRate(G, s, t, lc, prev?.subs?.[s.town] || 0, maintMode);

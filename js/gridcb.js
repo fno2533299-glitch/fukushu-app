@@ -7,6 +7,7 @@ import { isInv } from './gridbess.js';
 import { lineVEnd, lineXohm, plantVNode, townVNode } from './gridnet.js';
 import { techCheck } from './gridtech.js';
 import { srcMhOf } from './gridstab.js';
+import { busNeighbor, busStop } from './gridbus.js';
 
 export const CB_TYPES = {
   oil: { name: '油遮断器', ka: 10, era: 2, costK: 0.6 },
@@ -211,12 +212,18 @@ export function cbMiss(G, l, t) {
   if (!cbLine(l) || !l.cb) return null;
   const s = cbState(G, l, { t }), bad = s.ends.filter((x) => x.ka > s.ka);
   if (!bad.length) return null;
-  const ends = ['a', 'b'].filter((e) => s.ends[e === 'a' ? 0 : 1].ka > s.ka).map((e) => lineVEnd(G, l, e));
-  const hit = G.lines.filter((x) => x !== l && !LINES[x.kind].dc && x.readyAt <= t && ends.some((v) => lineVEnd(G, x, 'a') === v || lineVEnd(G, x, 'b') === v));
-  for (const x of hit) (x.downUntil = Math.max(x.downUntil || 0, t + CB_BACKUP_H)), (x.downCause = 'cb');
+  const over = ['a', 'b'].filter((e) => s.ends[e === 'a' ? 0 : 1].ka > s.ka);
+  // 1.77.0 母線が分かれている地点は、同じ母線の回線だけ止まる
+  const parts = over.map((e) => busNeighbor(G, l[e], l, t)), ends = over.filter((e, i) => !parts[i]).map((e) => lineVEnd(G, l, e));
+  const all = G.lines.filter((x) => x !== l && !LINES[x.kind].dc && x.readyAt <= t && ends.some((v) => lineVEnd(G, x, 'a') === v || lineVEnd(G, x, 'b') === v));
+  for (const x of all) busStop(x, x.n, t + CB_BACKUP_H, 'cb');
+  const some = new Map();
+  for (const m of parts) if (m) for (const [x, c] of m) if (!all.includes(x)) some.set(x, Math.min(x.n, (some.get(x) || 0) + c));
+  for (const [x, c] of some) busStop(x, c, t + CB_BACKUP_H, 'cb');
+  const hit = [...all, ...some.keys()];
   l.downUntil = Math.max(l.downUntil || 0, t + CB_BROKEN_H);
   l.downCause = 'cb';
-  return { ka: s.ka, bad, hit, towns: bad.map((x) => nodeOf(G, x.town).name) };
+  return { ka: s.ka, bad, hit, part: parts.some(Boolean), towns: bad.map((x) => nodeOf(G, x.town).name) };
 }
 
 // ---- 建てる前：この設備ができたら、どこの短絡電流がどう変わるか ----

@@ -23,6 +23,7 @@ export * from './gridinertia.js'; // 1.57.0 慣性
 export * from './gridnight.js'; // 1.59.0 深夜電力
 export * from './gridug.js'; // 1.61.0 地中ケーブル
 export * from './gridcb.js'; // 1.63.0 短絡電流と遮断器
+export * from './gridbus.js'; // 1.77.0 変電所の母線方式
 export * from './gridstab.js'; // 1.64.0 過渡安定度
 export * from './gridvv.js'; // 1.68.0 V 結線で応急運転
 export * from './gridincv.js'; // 1.62.0 電圧と周波数の事故の問題

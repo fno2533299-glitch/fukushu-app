@@ -24,6 +24,7 @@ import { geoBuildHtml } from './gridgeoui.js'; // 1.72.0
 import { vreBuildHtml } from './gridvreui.js';
 import { ugBuildHtml } from './gridugui.js';
 import { cbPreviewHtml, cbSwapBody } from './gridcbui.js';
+import { busLineNote, busSwapBody } from './gridbusui.js';
 import { rewireBody, wireBuildHtml, wireChoices } from './gridwireui.js';
 import { chime } from './gridsnd.js';
 
@@ -222,7 +223,7 @@ export function circuitDialog(id) {
   sheet(
     `<h2>回線を増やす</h2>
     <p class="small">${A.esc(Gm.lineName(g, l))}（いま ${l.n}回線${adding}）に、同じルートでもう1回線。送れる量が増え、1回線が止まっても残りで送れる。</p>
-    ${qc.ok ? `${costRowHtml(qc, g, lc)}<p class="small">残高 ${coinText(balance())}${qc.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（工事の間も今の回線は動く）</p>${cbPreviewHtml(g, { line: { ...l, n: qc.nextN } })}${yenPayHtml(qc, g, lc, '増設する')}` : whyHtml(qc)}`,
+    ${qc.ok ? `${costRowHtml(qc, g, lc)}<p class="small">残高 ${coinText(balance())}${qc.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}（工事の間も今の回線は動く）</p>${cbPreviewHtml(g, { line: { ...l, n: qc.nextN } })}${Gm.cbLine(l) ? busLineNote(g, qc, l.a, l.b) : ''}${yenPayHtml(qc, g, lc, '増設する')}` : whyHtml(qc)}`,
     ({ onAll }) => {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-bgo]', 'click', (e) => pay(qc, `${Gm.LINES[l.kind].short}の回線の増設`, () => Gm.addCircuit(G(), learningNow(), id), null, 'circuit', e.currentTarget.dataset.bgo));
@@ -309,6 +310,24 @@ export function cbDialog(id, sel = null) {
       onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
       onAll('[data-cb]', 'click', (e) => cbDialog(id, e.currentTarget.dataset.cb));
       onAll('[data-bgo]', 'click', (e) => pay(q, `${Gm.lineName(g, l)}の遮断器の取り替え`, () => Gm.startCb(G(), learningNow(), id, k), null, 'cb', e.currentTarget.dataset.bgo));
+    },
+  );
+}
+// 1.77.0 母線の方式を変える
+export function busDialog(id, sel = null) {
+  const g = G(), lc = learningNow(), b = Gm.busOf(g, id);
+  if (!b) return;
+  const list = Gm.busChoices(g, lc), k = sel || b.k, q = k === b.k ? null : Gm.quoteBus(g, lc, id, k);
+  sheet(
+    `<h2>母線の方式</h2>
+    <p class="small">${A.esc(Gm.nodeOf(g, id).name)}の変電所。となりに新しい母線を作ってからつなぎ替えるので、工事の間も線は止まらない。</p>
+    <div class="gseg gwires">${list.map((x) => `<button class="btn small ${x === k ? 'on' : ''}" data-bus="${x}">${Gm.BUS_KINDS[x].short || Gm.BUS_KINDS[x].name}</button>`).join('')}</div>
+    ${busSwapBody(g, lc, id, k)}
+    ${!q ? '<p class="small">いまの方式</p>' : q.ok ? `${costRowHtml(q, g, lc)}<p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}</p>${yenPayHtml(q, g, lc, '工事を始める')}` : whyHtml(q)}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-bus]', 'click', (e) => busDialog(id, e.currentTarget.dataset.bus));
+      onAll('[data-bgo]', 'click', (e) => pay(q, `${Gm.nodeOf(g, id).name}の母線の工事`, () => Gm.startBus(G(), learningNow(), id, k), null, 'bus', e.currentTarget.dataset.bgo));
     },
   );
 }
@@ -1127,6 +1146,7 @@ export function renderBuildCardInto(sb) {
       const nl = { id: 'new', a: U.B.from, b: U.B.to, kind: U.B.lk, km: q.km, n: 1, opts: { ...U.B.opts }, readyAt: 0, cb: Gm.cbDefault(g, lc), ...(run275 ? { runKv: 275 } : {}), ...(q.ugKm > 0 ? { ugKm: q.ugKm } : q.cableKm > 0 ? { cableKm: q.cableKm } : {}), ...(q.sideA ? { sideA: q.sideA } : {}), ...(q.sideB ? { sideB: q.sideB } : {}) };
       Gm.clrSync(nl, 0);
       notes += cbPreviewHtml(g, { line: nl }); // 1.63.0
+      if (Gm.cbLine(nl)) notes += busLineNote(g, q, U.B.from, U.B.to); // 1.77.0
     }
     what = `${run275 ? '交流 500 kV（275 kV で使用）' : K.short}（${(q.km || 0).toFixed(1)} km）`;
     doBuild = () => Gm.buildLine(g, lc, { a: U.B.from, b: U.B.to, kind: U.B.lk, route: U.B.route, opts: { ...U.B.opts }, run275, wire: U.B.wire, ug: U.B.ug });
@@ -1331,6 +1351,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'up') act('up', r), mark(r.line.id, 'work');
   else if (kind === 'rewire') act('rewire', r), mark(r.line.id, 'work'); // 1.60.0
   else if (kind === 'cb') act('cb', r), mark(r.line.id, 'work'); // 1.63.0
+  else if (kind === 'bus') act('bus', r), mark(r.node, 'work'); // 1.77.0
   else if (kind === 'hzConv') act('hzConv', r), mark(r.node, 'work'); // 1.10.0
   else band(`${what}（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}）`);
   if (isSub && (r.yen || 0) > 0) band(`コインで肩代わりして建てた（＋${A.num(needCoin - r.cost)} コイン）`);

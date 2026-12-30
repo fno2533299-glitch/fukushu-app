@@ -14,7 +14,7 @@ import { act, band, collectAlerts, focusOn } from './gridfx.js';
 import { drawMap, hoursText, openTownView, optIcon, optKey } from './gridmap.js';
 import {
   circuitDialog, costRowHtml, drawDetail, drawMenu, enterBuild, goUnit, hazardText, hvdcOptDialog, lineFlowText, openSel, optDialog, pay,
-  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, cbDialog, whyHtml, yenPayHtml,
+  plantState, plantWhy, sheet, stateOf, subOptDialog, subVarDialog, typeStatus, unitButtons, up500Dialog, upDialog, rewireDialog, cbDialog, busDialog, whyHtml, yenPayHtml,
 } from './gridsel.js';
 import { goApp, kwh, perfUnitsOf } from './gridpanels.js';
 import { bindSpend, bustleLine, decorRowHtml, investRow } from './gridmanage.js';
@@ -27,6 +27,7 @@ import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
 import { ugFailText, ugLine } from './gridugui.js';
 import { cbSec } from './gridcbui.js';
+import { busSec } from './gridbusui.js';
 import { stabSec } from './gridstabui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
@@ -485,6 +486,8 @@ export function nodePanel(g, lc, id) {
   const labRows = labs.length ? `<h3>研究所</h3>${labs.map((l) => `<p class="small"><b>${Gm.labName(g.era)}</b>（${l.readyAt > t ? `工事中・あと ${Mn.hoursText(l.readyAt - t)}` : '稼働中・研究の枠 +1'}）</p>`).join('')}` : '';
   const facilSum = [plants.length ? `発電所 ${plants.length}` : '', subs.length ? `変電所 ${subs.length}` : '', convs.length ? `変換所 ${convs.length}` : '', fcs.length ? `FC ${fcs.length}` : '', hvdcs.length ? `直流 ${hvdcs.length}` : '', labs.length ? `研究所 ${labs.length}` : ''].filter(Boolean).join('・') || 'なし';
   h += dSec('facil', '設備', facilSum, `<h3>発電所</h3>${plantRows}${subRows}${fcRows}${hvdcRows}${labRows}${Cu.nodeCtrlRows(g, id)}${splitRows}${hzRows}`);
+  const busS = busSec(g, id); // 1.77.0
+  if (busS) h += dSec('bus', `母線${info('bus')}`, busS.sum, `${busS.body}${unitButtons(Gm.BUS_UNITS)}`);
 
   // 畳める見出し：需要・投資・記念の建物（町のみ）
   if (n.town) {
@@ -572,6 +575,7 @@ export function nodePanel(g, lc, id) {
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
       Cu.bindCtrlLinks(onAll); // 1.15.0 指令所・マイクロ波の詳細へ
       onAll('[data-hzconv]', 'click', () => hzConvDialog(id));
+      onAll('[data-busswap]', 'click', () => busDialog(id)); // 1.77.0
       onAll('[data-bwork]', 'click', (e) => bessWorkDialog(...e.currentTarget.dataset.bwork.split(':'))); // 1.76.0
       onAll('[data-dualhz]', 'click', (e) => dualHzDialog(e.currentTarget.dataset.dualhz));
       onAll('[data-swdual]', 'click', async (e) => {

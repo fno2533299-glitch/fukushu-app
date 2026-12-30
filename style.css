@@ -2873,6 +2873,13 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .gwiretbl tr.on td { font-weight: 600; background: var(--m1); }
 .gwires .btn { flex: 1 1 40%; }
 /* 1.63.0 短絡電流と遮断器 */
+/* 1.77.0 母線の結線の図 */
+.gbuspic { display: block; width: 100%; max-width: 420px; margin: 4px 0 2px; }
+.gbus-l { stroke: var(--muted); stroke-width: 1.4; } .gbus-b { stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
+.gbus-l.ng, .gbus-b.ng { stroke: var(--ng); } .gbus-l.ng { stroke-dasharray: 4 3; stroke-width: 1.8; }
+.gbus-cb { fill: var(--card); stroke: var(--text); stroke-width: 1.5; } .gbus-cb.ng { stroke: var(--ng); }
+.gbus-t { fill: var(--text); font-size: 12px; }
+.gbusleg { margin-top: 0; } .gbusleg i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; background: var(--ng); margin-right: 4px; vertical-align: middle; }
 .gcbend { margin: 6px 0; }
 .gcbend p { margin: 0 0 3px; }
 .gcbbar { display: block; position: relative; height: 10px; border-radius: 5px; background: var(--line); }

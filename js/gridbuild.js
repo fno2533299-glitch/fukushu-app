@@ -4,6 +4,7 @@
 import { stabTick } from './gridstab.js';
 import { CC_AXES, CC_CLASSES, ccUnits, unitKwOf } from './gridcc.js';
 import { GEO_MODES, geoCostK, geoFlow, geoSpec, geoUsed } from './gridgeo.js';
+import { busLineBase, busTick } from './gridbus.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
 import { ugAll, ugCheck, ugTowns, UG_BUSTLE } from './gridug.js';
 import * as J from './gridjapan.js';
@@ -452,7 +453,9 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   if (K.dc && G.buffs.dcDiscount) cost *= 0.8;
   if (w1) cost *= wireCost(w1);
   const needSub = K.hv ? [a, b].filter((id) => nodeOf(G, id).town && !G.subs.some((s) => s.town === id)) : [];
-  const base = Math.max(50, Math.round(cost));
+  const lineBase = Math.max(50, Math.round(cost));
+  const busBase = K.dc ? 0 : busLineBase(G, lc, { a, b, kind, ...(as275 ? { runKv: 275 } : {}) }); // 1.77.0 両端の母線につなぐ分
+  const base = lineBase + busBase;
   let cableInfo = {};
   if (strait?.cableKm > 0 || ugKm > 0) {
     const cKm = strait?.cableKm || ugKm;
@@ -467,13 +470,13 @@ export function quoteLine(G, lc, { a, b, kind, route = 'direct', opts = {}, run2
   }
   const perfK = strait?.cableKm > 0 ? 'cable' : K.perf;
   const pr = buildPrice(base, K.era, lc, perfK);
-  return { ok: true, ...pr, base, km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(w1 ? { wire: w1 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}), ...(link === 'loop' ? { loop: true } : {}) };
+  return { ok: true, ...pr, base, ...(busBase ? { busBase } : {}), km: r.km, hazards: r.hazards, hours: buildHours(12 + Math.min(228, r.km), lc, perfK, G), proto, needSub, ...(sA ? { sideA: sA } : {}), ...(sB ? { sideB: sB } : {}), ...(as275 ? { runKv: 275 } : {}), ...(w1 ? { wire: w1 } : {}), ...(strait?.seaKm != null ? { seaKm: strait.seaKm } : {}), ...(strait?.hop ? { hop: strait.hop } : {}), ...cableInfo, ...(hzw || {}), ...(link === 'loop' ? { loop: true } : {}) };
 }
 export function buildLine(G, lc, spec) {
   const q = quoteLine(G, lc, spec);
   if (!q.ok) return q;
   if (LINES[spec.kind].dc) G.buffs.dcDiscount = false;
-  const l = { id: `W${G.nextId++}`, a: spec.a, b: spec.b, kind: spec.kind, route: spec.route || 'direct', km: q.km, hazards: q.hazards, opts: { ...(spec.opts || {}) }, n: 1, cost: q.base, unit: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, c1Until: 0, cDown: [], graceUntil: 0, overH: 0, saltUntil: 0, done: false };
+  const l = { id: `W${G.nextId++}`, a: spec.a, b: spec.b, kind: spec.kind, route: spec.route || 'direct', km: q.km, hazards: q.hazards, opts: { ...(spec.opts || {}) }, n: 1, cost: q.base, unit: q.base - (q.busBase || 0), proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, downUntil: 0, c1Until: 0, cDown: [], graceUntil: 0, overH: 0, saltUntil: 0, done: false };
   if (q.sideA) l.sideA = q.sideA;
   if (q.sideB) l.sideB = q.sideB;
   if (q.runKv) (l.runKv = q.runKv), (l.builtAs275 = true); // 1.11.0 500 kV 設計・275 kV で使う
@@ -637,6 +640,7 @@ export const lineUnitKm = (l) => LINES[l.kind].cost * (l.proto ? 3 : 1); // 1 km
 export function finishUpgradeLines(G, t, lc = null) {
   cbTick(G, t, lc);
   stabTick(G, t);
+  busTick(G, t); // 1.77.0
   for (const l of G.lines) {
     if (l.up500At && l.up500At <= t) {
       delete l.up500At;
@@ -722,8 +726,9 @@ export function quoteCircuit(G, lc, id) {
   if (gc) return gc;
   const discKey = l.cableKm > 0 ? 'cable' : K.perf;
   const hours = Math.max(1, Math.round(buildHours(12 + Math.min(228, l.km), lc, discKey, G) / 2));
-  const pr = buildPrice(l.unit, K.era, lc, discKey);
-  return { ok: true, ...pr, base: l.unit, hours, line: l, nextN: l.n + pending + 1 };
+  const busBase = busLineBase(G, lc, l, lineUnitKm(l)), base = l.unit + busBase; // 1.77.0
+  const pr = buildPrice(base, K.era, lc, discKey);
+  return { ok: true, ...pr, base, ...(busBase ? { busBase } : {}), hours, line: l, nextN: l.n + pending + 1 };
 }
 export function addCircuit(G, lc, id) {
   const q = quoteCircuit(G, lc, id);

@@ -5,6 +5,7 @@ import { STAB_INCIDENT, STAB_NG_K, STAB_OK_K, STAB_UNITS, STAB_WHY, OOS_H, SHED_
 import { ccMulti, ccUnits, isCc, unitKwOf } from './gridcc.js';
 import { techDone } from './gridtech.js';
 import { cbMiss, CB_BACKUP_H, CB_BROKEN_H, CB_INCIDENT, CB_NG_K, CB_OK_K, CB_UNITS, CB_WHY } from './gridcb.js';
+import { busHour } from './gridbus.js';
 import { ugAll, UG_DAYS, ugFailRate, ugShare, UG_UNITS, UG_WHY } from './gridug.js';
 import * as L from './logic.js';
 import * as J from './gridjapan.js';
@@ -1033,7 +1034,7 @@ function cbMissReport(G, lc, l, t, name, what = '') {
   const cost = repairCost(l);
   recordRepair(G, cost);
   const top = m.bad.reduce((a, b) => (b.ka > a.ka ? b : a));
-  const text = `${what}${m.towns.join('と')}の短絡電流は ${top.ka.toFixed(1)} kA で、遮断器の切れる電流 ${m.ka} kA を超えていた。${m.hit.length ? `上流の遮断器が切り、つながる線 ${m.hit.length} 本が ${CB_BACKUP_H}時間止まる。` : ''}この線は遮断器の修理で ${CB_BROKEN_H / 24}日止まる。`;
+  const text = `${what}${m.towns.join('と')}の短絡電流は ${top.ka.toFixed(1)} kA で、遮断器の切れる電流 ${m.ka} kA を超えていた。${m.hit.length ? `上流の遮断器が切り、${m.part ? '同じ母線の' : 'つながる'}線 ${m.hit.length} 本が ${CB_BACKUP_H}時間止まる。` : ''}この線は遮断器の修理で ${CB_BROKEN_H / 24}日止まる。`;
   const inc = raise(G, lc, 'cbFail', { line: l.id, dur: l.downUntil - t, cost, what: text, cool: 6 });
   if (!inc) addReport(G, { title: `${name}の事故を遮断器で切れなかった`, what: text, why: CB_WHY, units: CB_UNITS });
   note(G, `${name}の事故を遮断器で切れなかった（線 ${m.hit.length + 1} 本が停止）`);
@@ -1207,6 +1208,7 @@ export function failures(G, lc, prev) {
       }
     }
   }
+  busHour(G, lc, t, { trip, prot, shielded }); // 1.77.0 母線の事故と点検
   for (const s of G.subs) {
     if (s.readyAt > t || s.downUntil > t) continue;
     const util = prev?.subs?.[s.town] || 0;
