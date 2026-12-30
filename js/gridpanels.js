@@ -19,6 +19,7 @@ import { cbOverHtml } from './gridcbui.js';
 import { stabOverHtml } from './gridstabui.js';
 import { openFreqOverlay } from './gridfreqfx.js';
 import { chime } from './gridsnd.js';
+import { howto } from './help.js';
 
 let listTab = 'list'; // 1.8.0 一覧のパネルのタブ：list（一覧）／mission（ミッション。史実モードだけ）
 // ---- 前回からの結果（開いたとき） ----
@@ -172,7 +173,7 @@ export function listPanel(g, lc) {
 
   // 1. 事故
   const incs = g.incidents.map((i) => `<div class="gitem"><p class="spread"><b>${A.esc(Gm.INCIDENTS[i.key].title)}</b><small>あと ${Math.max(0, i.deadline - t)}時間</small></p><p class="small">${A.esc(i.what || '')}</p><button class="btn primary" data-inc="${i.id}">対処を選ぶ</button></div>`).join('');
-  const incBody = `${incs || '<p class="note">いまはありません</p>'}<p class="small secnote" style="margin-top:6px">正しく対処すると被害が小さく、誤ると大きくなります。ゲームの1日（現実の1時間）答えなければ、標準の被害で片づきます。</p>`;
+  const incBody = `${incs || '<p class="note">いまはありません</p>'}<p class="small secnote" style="margin-top:6px">正しく対処すると被害が小さく、誤ると大きくなります。ゲームの1日（現実の1時間）答えなければ、標準の被害で片づきます。</p>${howto('inc')}`;
   const incSec = listSec('list-inc', '事故', `対処待ち ${g.incidents.length}／最大 ${Gm.MAX_INCIDENTS}件`, incBody, { vcls: g.incidents.length ? 'ng' : '' });
 
   // 2. 接続の申し込み
@@ -329,7 +330,7 @@ export function listPanel(g, lc) {
 
   return {
     title: '一覧',
-    html: `${tabs}${appChips}${incSec}<h3 class="glist-h">接続の申し込み</h3>${emptyAppNote}${appSections}${plantSec}${lineSec}${reportSec}`,
+    html: `${tabs}${appChips}${incSec}<h3 class="glist-h">接続の申し込み</h3>${howto('app')}${emptyAppNote}${appSections}${plantSec}${lineSec}${reportSec}`,
     bind: ({ onAll, g: gg }) => {
       bindTabs(onAll);
       const sb = document.querySelector('[data-sbody]');

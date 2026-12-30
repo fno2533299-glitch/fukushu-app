@@ -17,7 +17,7 @@ import { incidentScreen, openPlantFromGrid, T, tutEv } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import { turbIconSvg } from './gridturbart.js';
 import { rxIconSvg } from './gridnuke.js';
-import { info } from './help.js';
+import { howto, info } from './help.js';
 import { bessBuildHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { geoBuildHtml } from './gridgeoui.js'; // 1.72.0
@@ -643,7 +643,7 @@ export function buildPanel(g, lc) {
   const head = U.buildFor?.site ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.site).name)}に建てる種類を選ぶ</p>` : U.buildFor?.from ? `<p class="small">${A.esc(Gm.nodeOf(g, U.buildFor.from).name)}から引く線の種類を選ぶ</p>` : '<p class="small">種類を選ぶと、地図の上で場所を選べます。灰色の種類は、押すと理由がわかります。まだ先の時代の設備は、区分ごとに畳んであります。</p>';
   return {
     title: '建設',
-    html: `${head}
+    html: `${head}${howto(U.buildFor?.from ? 'line' : 'build')}
       ${U.buildFor?.from ? '' : `<h3>発電所</h3>${plants}`}
       ${U.buildFor?.site ? '' : `<h3>線（電圧の階級）</h3>${lines}`}
       ${U.buildFor || from ? '' : `<h3>変圧器</h3>${subs}<h3>電鉄用の変換所</h3>${convs}`}

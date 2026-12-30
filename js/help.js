@@ -60,6 +60,18 @@ export const GUIDE = [
   ['言葉に迷ったら', 'ⓘ を押すと、その場で短い説明が出ます。'],
 ];
 
+// 操作のしかた（1.84.0）：実際の画面に、押す所を赤で囲んだ絵と、短い文。絵は img/howto/<名前>.webp（375×270 の 2 倍）で、
+// ツール/撮る_操作の絵.mjs が練習の東京から撮る。画面の形を変えたら撮り直す
+export const HOWTO = [
+  { id: 'build', n: '建てる', t: '発電所を建てる', s: [['build1', '町を押して、「建設」を押す'], ['build2', '種類を選ぶ。灰色は、まだ建てられない種類'], ['build3', '大きさを選んで「建設する」。できあがるまで、ゲームの時間がかかる']] },
+  { id: 'line', n: '線', t: '線を引く', s: [['line1', '電気を送るほうの町を押して、「線を引く」を押す'], ['line2', '電圧を選ぶ。直流の発電所の電気は、直流の線で送る'], ['line3', '光っている町から、つなぐ先を押す。次の画面で「建設する」']] },
+  { id: 'app', n: '申し込み', t: '申し込みを受ける', s: [['app1', '数字が付いたら「一覧」を押す'], ['app2', '余裕を見て「受ける」。保留しても不利にはならない']] },
+  { id: 'inc', n: '事故', t: '事故に対処する', s: [['inc1', '事故が起きると、上に赤い札が出る。札を押す'], ['inc2', '4 つから対処を選ぶ。正しいと、被害が小さくなる']] },
+  { id: 'lock', n: '灰色の設備', t: '灰色の設備を開く', s: [['lock1', '「建設」で灰色の種類を押すと、足りないもの（解く単元・研究など）がわかる']] },
+  { id: 'see', n: '中を見る', t: '町や発電所の中を見る', s: [['see1', '町を押して、「町を見る」か「発電所を見る」を押す'], ['see2', '絵の中の機械を押すと説明が出る。横にも動かせる']] },
+  { id: 'map', n: '地図', t: '地図を動かす', s: [['map1', '1 本指で動かし、2 本指で広げたり縮めたりする。迷ったら「始めた町」']] },
+];
+
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 見出しなどに付ける ⓘ。key は GLOSS の名前
 export const info = (key) => (GLOSS[key] ? `<button type="button" class="ginfo" data-gloss="${key}" aria-label="${esc(GLOSS[key].t)}の説明">i</button>` : '');
@@ -79,7 +91,7 @@ function popup(title, bodyHtml, label) {
   el.addEventListener('click', (e) => (e.target === el || e.target.closest('[data-helpclose]')) && close());
   document.addEventListener('keydown', onKey);
   document.body.append(el);
-  el.querySelector('[data-helpclose]').focus();
+  el.querySelector('[data-helpclose]').focus({ preventScroll: true });
   return el;
 }
 export function openGloss(key) {
@@ -87,7 +99,29 @@ export function openGloss(key) {
   return g ? popup(g.t, g.d.map((x) => `<p>${esc(x)}</p>`).join(''), '閉じる') : null;
 }
 export function openGuide() {
-  return popup('使い方', `<dl>${GUIDE.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`, 'わかった');
+  return popup('使い方', `<dl>${GUIDE.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl><p>${howto('build', '動く系統の操作を絵で見る')}</p>`, 'わかった');
+}
+
+// 画面の中に置く入口。key は HOWTO の id
+export const howto = (id, label = '操作のしかた') => (HOWTO.some((h) => h.id === id) ? `<button type="button" class="ghow" data-howto="${id}">${label}</button>` : '');
+const howtoBody = (id) => {
+  const h = HOWTO.find((x) => x.id === id) || HOWTO[0];
+  return `<div class="howtabs" role="group" aria-label="操作">${HOWTO.map((x) => `<button type="button" data-howtab="${x.id}" aria-pressed="${x === h}">${x.n}</button>`).join('')}</div>
+    <h3>${h.t}</h3>${h.s.map(([img, tx], i) => `<figure class="howfig"><img src="img/howto/${img}.webp" width="375" height="270" alt=""><figcaption>${h.s.length > 1 ? `<b>${i + 1}</b>` : ''}<span>${esc(tx)}</span></figcaption></figure>`).join('')}
+    <p class="howsrc">地図：地球地図日本（国土地理院）を加工</p>`;
+};
+export function openHowto(id = HOWTO[0].id) {
+  const el = popup('操作のしかた', `<div data-howbody>${howtoBody(id)}</div>`, '閉じる');
+  el.classList.add('howpop');
+  const body = el.querySelector('[data-howbody]');
+  body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-howtab]');
+    if (!b) return;
+    body.innerHTML = howtoBody(b.dataset.howtab);
+    el.querySelector('.helpbox').scrollTop = 0;
+    body.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  });
+  return el;
 }
 
 // ⓘ は畳める見出し（summary）の中にも置くので、押しても開閉しないように、先に受け取る
@@ -95,11 +129,12 @@ if (typeof document !== 'undefined') {
   document.addEventListener(
     'click',
     (e) => {
-      const b = e.target.closest?.('[data-gloss]');
+      const b = e.target.closest?.('[data-gloss], [data-howto]');
       if (!b) return;
       e.preventDefault();
       e.stopPropagation();
-      openGloss(b.dataset.gloss);
+      if (b.dataset.howto) openHowto(b.dataset.howto);
+      else openGloss(b.dataset.gloss);
     },
     true,
   );

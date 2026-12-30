@@ -476,6 +476,7 @@ export function managePanel(g, lc) {
     <label class="row"><input type="checkbox" data-mapanimon ${mapAnimOn() ? 'checked' : ''}><span>地図の動きを出す<small>拡大した地図（幅 60 km 以下）に、工場の歯車と煙・商店の看板・海沿い石炭火力の運搬船・電鉄の電車を描く（地図を動かしている間は止まります）</small></span></label>
     <h4>系統の音 ${info('sound')}</h4>
     <div data-sndset>${itemsHtml(SOUND_ITEMS, A.S.settings)}</div>
+    <button class="btn gwide" data-howto="build">操作のしかた（絵で見る）</button>
     ${DEV.tut ? '' : '<button class="btn gwide" data-tutagain>チュートリアルをもう一度</button>'}
     <p class="small">ここの表示と音は、ホームの「設定」でも変えられます。テーマ（シンプル／演出あり）も「設定」にあります。事故・出来事が起きたときの演出と収益の演出は、どちらのテーマでも出ます。演出ありでは、揺れと光が少し強くなります。</p>
     ${versionHtml()}
