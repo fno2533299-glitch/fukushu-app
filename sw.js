@@ -3,15 +3,16 @@
 const VERSION = '1.73.0';
 const CACHE = 'fukushu-1.73.0';
 const FILES = {
-  './': '3d2e6de7a6dd43bf',
-  './index.html': '3d2e6de7a6dd43bf',
+  './': 'f0610c2a687c54ce',
+  './index.html': 'f0610c2a687c54ce',
   './style.css': '65193cbcf7248a3a',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '1c49fc6b0ef3130d',
-  './js/app.js': '145ad67da1f8552c',
+  './js/app.js': 'a7c38c75fad9eaeb',
   './js/db.js': '6eacdce807f361c0',
   './js/logic.js': '6d3d112a136583a1',
   './js/roads.js': 'a228233b3d0d2d4e',
+  './js/sound.js': '576af436343fdb56',
   './js/grid.js': '92d99ed74486b23c',
   './js/griddata.js': '8c1e10c5d4ccb531',
   './js/gridcc.js': 'cd6c4bc7be6fc366',
@@ -77,7 +78,7 @@ const FILES = {
   './js/gridugui.js': '5191181bd1446801',
   './js/gridcb.js': '933afbd477c88d46',
   './js/gridcbui.js': '19936d2fd931dd9c',
-  './js/gridsnd.js': '0c77a5c9c2f5398b',
+  './js/gridsnd.js': '0064ebbeb64c84fd',
   './js/gridstab.js': '21e9fa56b585597a',
   './js/gridstabui.js': '0a35e3d8c1b56823',
   './js/gridhot.js': '486275a573afce41',

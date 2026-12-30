@@ -8,6 +8,7 @@ import { aboutHtml } from './about.js';
 import { openGuide, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
+import { seGain, soundAllowed } from './sound.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -205,7 +206,7 @@ const fx = () => S.settings.theme === 'fx';
 
 // 効果音は Web Audio で作る（ファイルを同梱しない）。iPhone のマナーモードでは鳴らさない（ambient）
 let audioCtx = null;
-const primeAudio = () => (fx() && S.settings.sound !== false ? openAudio() : null);
+const primeAudio = () => (fx() && soundAllowed(S.settings) ? openAudio() : null);
 // 1.71.0 音の準備だけ（鳴らすかどうかは呼ぶ側が決める。系統の音は、シンプルでも選べば鳴る）
 function openAudio() {
   try {
@@ -234,6 +235,8 @@ function playChest(chest) {
 function playNotes(notes, ac = primeAudio()) {
   if (!ac) return;
   try {
+    const vol = seGain(S.settings); // 効果音の大きさ（設定）
+    if (!vol) return;
     const t = ac.currentTime + 0.02;
     notes.forEach(([f, d]) => {
       const o = ac.createOscillator();
@@ -241,7 +244,7 @@ function playNotes(notes, ac = primeAudio()) {
       o.type = 'sine';
       o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t + d);
-      g.gain.exponentialRampToValueAtTime(0.16, t + d + 0.012);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.16 * vol), t + d + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.28);
       o.connect(g).connect(ac.destination);
       o.start(t + d);
