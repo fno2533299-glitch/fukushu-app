@@ -1,16 +1,18 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.79.0';
-const CACHE = 'fukushu-1.79.0';
+const VERSION = '1.80.0';
+const CACHE = 'fukushu-1.80.0';
 const FILES = {
-  './': '50de5fecdcb5657a',
-  './index.html': '50de5fecdcb5657a',
-  './style.css': '35eab06ebbade345',
+  './': '209cd8f3314e9979',
+  './index.html': '209cd8f3314e9979',
+  './style.css': '5870a37a59f4edec',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '7cf289e870e44f73',
-  './js/app.js': 'd012b3c975fd7d5a',
-  './js/db.js': '6eacdce807f361c0',
+  './js/app.js': '3a93782805ea45a7',
+  './js/db.js': 'cc6dc13abcea84c1',
   './js/logic.js': '5d613a30e61b6658',
+  './js/mock.js': 'eb6f4e4a3030b129',
+  './js/mockui.js': '2af5e676ef117239',
   './js/roads.js': 'a228233b3d0d2d4e',
   './js/sound.js': 'b4681db0c012c5ca',
   './js/grid.js': '9ce3b6a46a6c6d4b',
@@ -121,7 +123,7 @@ const FILES = {
   './js/gridsea.js': '3514c30be42eab3e',
   './js/gridrec.js': '72318623af6058f7',
   './js/bgm.js': 'c90335915a2d8ce0',
-  './js/changelog.js': '6084bbc05b5a119f',
+  './js/changelog.js': 'e24daf54271c388f',
   './img/grid/G01.webp': '040ee8e97e954811',
   './img/grid/G02.webp': '4476c0a1b10fabe1',
   './img/grid/G03.webp': '2d47b092d4ca8433',

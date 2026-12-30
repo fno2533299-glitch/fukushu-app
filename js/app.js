@@ -11,6 +11,7 @@ import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
 import { seGain, soundAllowed } from './sound.js';
 import { initBgm } from './bgm.js';
+import * as MK from './mockui.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -35,6 +36,7 @@ const S = {
   roadSince: null, // 1.50.0：道のコインを数え始めた時刻（kv roadSince）
   quota: null, // 1.22.0：毎日の宝箱（kv quota。{ start, chests }）
   pendingGridAch: [], // 1.30.0：系統の画面で達成した実績（次の結果画面に出す）
+  mock: null, // 1.80.0：途中の模試（kv mock。js/mock.js の newMock）
   updateBand: null, // 1.10.5：新しい版を初めて開いたとき、ホームに出す帯の版（× か押すと null）
 };
 
@@ -583,6 +585,7 @@ function home() {
   show(
     `${a2hsBandHtml()}${updateBandHtml()}
     <header class="top"><h1>復習アプリ</h1>${streakHtml()}</header>
+    ${MK.homeBand()}
     ${quotaCardHtml()}
     ${levelLineHtml()}
     ${quickCardHtml()}
@@ -613,6 +616,7 @@ function home() {
       bindFigureZoom();
       bindA2hsBand();
       bindUpdateBand();
+      MK.bindHome();
       const quick =async (choiceId) => {
         const first = S.preview;
         S.preview = null;
@@ -1191,6 +1195,7 @@ function examTab() {
               <p class="small">取れる点 ${r.got} ／ ${r.goal ? '目標' : '合格'} ${r.pass} ／ 満点 ${r.full}</p>
               <p class="small">問題がある範囲 ${r.made}点分（${r.items}問）・ 解いた範囲 ${r.tried}点分${r.made < r.pass ? ` ・ ${r.goal ? '目標' : '合格点'}まで届くには、問題の追加が必要` : ''}</p>
               ${examCapsHtml(r)}
+              ${MK.rowHtml(r.key)}
             </div>`,
           )
           .join('')}</section>`,
@@ -1199,14 +1204,16 @@ function examTab() {
     <p class="legend"><span><i class="g"></i>取れる点</span><span><i class="r"></i>まだ取れていない点</span><span><i class="n"></i>問題がまだない範囲</span><span><i class="p"></i>${rows.some((r) => r.goal) ? '合格点・目標' : '合格点'}</span></p>
     <p class="note">その年の過去問を空欄ごとに4択にした問題で測っています。最後に解いた結果が正解の空欄の点だけを足すので、間違えたり「わからない」を押したりした空欄は、次に正解するまで数えません。小問の誘導つきで解いた回は数えず、誘導なしで解いた結果で決まります。</p>
     ${stuckHtml()}`,
-    bind: () =>
+    bind: () => {
+      MK.bindRows();
       on('[data-stuck]', 'click', async (e) => {
         const q = S.data.questions.find((x) => x.questionId === e.currentTarget.dataset.stuck);
         if (!q || q.status !== '出題中') return toast('この問題はいま出題していません');
         // その元の問題から「この単元を◯問」（今の段階の誘導で出す）
         await startSession('単元', { subjectId: q.subjectId, unitId: q.unitId }, makeCurrent(q));
         presentCurrent();
-      }),
+      });
+    },
   };
 }
 
@@ -2031,14 +2038,15 @@ async function markSummaryRead(s, via) {
   await db.putKV('summaryRead', S.sumRead);
 }
 
-function summaryScreen(unitId, { via, q = null } = {}) {
+// via 'mock'（1.80.0）：模試の結果から。onBack で戻る
+function summaryScreen(unitId, { via, q = null, onBack = null } = {}) {
   const s = L.summaryFor(S.data, unitId);
   if (!s) return toast('この単元のまとめはまだありません');
   const ss = S.session;
   const inSet = via === 'auto' || via === 'peek' || via === 'link';
   const hl = via === 'link' && q ? new Set([q.questionId]) : new Set();
   const blanks = L.summaryBlankCount(s);
-  const back = { auto: null, peek: '‹ 問題に戻る', link: '‹ 解説に戻る', map: '‹ マップ' }[via];
+  const back = { auto: null, peek: '‹ 問題に戻る', link: '‹ 解説に戻る', map: '‹ マップ', mock: '‹ 結果' }[via];
   const top = inSet
     ? `<header class="quizbar"><span>${ss.asked.length} / ${ss.size}</span><span class="sumtag">まとめ</span>${back ? `<button class="btn small" data-sback>${back.slice(2)}</button>` : ''}<button class="btn small endbtn" data-end>終了</button></header>`
     : `<header class="top"><button class="back" data-sback>${back}</button><h1>まとめ</h1></header>`;
@@ -2047,12 +2055,14 @@ function summaryScreen(unitId, { via, q = null } = {}) {
     peek: '<p class="sumlead">この問題は、答えたあと「わからない」と同じ記録になります</p>',
     link: q && s.lines.some((l) => (l.questionIds || []).includes(q.questionId)) ? '<p class="sumlead">今の問題に関係するところに色を付けています</p>' : '',
     map: '',
+    mock: '',
   }[via];
   const bottom = {
     auto: '<button class="btn primary big" data-sgo>読めた → 解く</button>',
     peek: '<button class="btn primary big" data-sback>問題に戻る</button>',
     link: '<button class="btn primary big" data-sback>解説に戻る</button>',
     map: `<button class="btn" data-sback>マップに戻る</button><button class="btn primary big" data-sunit>この単元を${S.settings.quickSize}問</button>`,
+    mock: `<button class="btn" data-sback>結果に戻る</button><button class="btn primary big" data-sunit>この単元を${S.settings.quickSize}問</button>`,
   }[via];
   show(
     `${top}
@@ -2076,7 +2086,8 @@ function summaryScreen(unitId, { via, q = null } = {}) {
         e.currentTarget.textContent = open ? '全部とじる' : '全部ひらく';
       });
       on('[data-sback]', 'click', () => {
-        if (via === 'link') answerScreen();
+        if (onBack) onBack();
+        else if (via === 'link') answerScreen();
         else if (via === 'peek') questionScreen();
         else subjectMapScreen(s.subjectId);
       });
@@ -2120,6 +2131,29 @@ function reportDialog(q, step = null) {
     dlg.remove();
     toast('疑問を記録しました');
   };
+}
+
+// 模試の採点（1.80.0）：答えた問題（わからないを含む）を、誘導なしの回答として記録し、結果画面へ。答えなかった問題は記録しない
+async function finishMock(mock, graded) {
+  const now = new Date();
+  const rec = { sessionId: mock.id, mode: '模試', scope: { examId: mock.examId, year: mock.year, subject: mock.subject }, startedAt: mock.startedAt, endedAt: now.toISOString(), mock: graded };
+  const results = [];
+  const logs = [];
+  const states = [];
+  for (const x of graded.items) {
+    const q = S.data.questions.find((y) => y.questionId === x.questionId);
+    if (!q || x.result === '無回答') continue;
+    logs.push({ logId: uid(), questionId: q.questionId, sessionId: rec.sessionId, questionRevision: q.revision, answeredAt: now.toISOString(), result: x.result, selectedChoiceId: x.choiceId });
+    states.push(L.nextReviewState(S.states[q.questionId], q.questionId, x.result, now, S.settings.intervals));
+    results.push({ q, result: x.result, assist: null, peek: false });
+  }
+  await db.saveMock(rec, logs, states); // 回答・復習状態・結果を書いて、途中の模試を消す（まとめて1回）
+  S.mock = null;
+  S.logs.push(...logs);
+  states.forEach((st) => (S.states[st.questionId] = st));
+  S.sessions.push(rec);
+  S.session = { ...rec, rec, size: graded.items.length, startMs: now.getTime(), asked: [], results, timeNotified: true };
+  await endSession();
 }
 
 async function endSession(message = '') {
@@ -2198,14 +2232,14 @@ async function endSession(message = '') {
 
     if (animate && ss.results.length) playFinish(goods.length > 0);
     show(
-      `<header class="top"><h1>セッション結果</h1></header>
+      `<header class="top"><h1>${ss.mock ? '模試の結果' : 'セッション結果'}</h1></header>
       ${message ? `<p class="note center">${esc(message)}</p>` : ''}
-      <section class="card stat">
+      ${ss.mock ? MK.scoreHtml(ss.rec) : `<section class="card stat">
         <div><span class="big ok">${n('正解')}</span><span>正解</span></div>
         <div><span class="big ng">${n('不正解')}</span><span>不正解</span></div>
         <div><span class="big idk">${n('わからない')}</span><span>わからない</span></div>
       </section>
-      <p class="note center">${esc(modeLabel)} ／ ${elapsed()}</p>
+      <p class="note center">${esc(modeLabel)} ／ ${elapsed()}</p>`}
       ${k.current ? `<p class="streakline${sum.streakMilestone ? ' hit' : ''}">継続 <b>${k.current}</b>日目${k.best > k.current ? ` ・ 最長 ${k.best}日` : ''}</p>` : ''}
       ${
         changes.length
@@ -2224,12 +2258,12 @@ async function endSession(message = '') {
               .join('')}</ul></section>`
           : ''
       }
-      <ul class="resultlist">
+      ${ss.mock ? MK.itemsHtml(ss.rec) : `<ul class="resultlist">
         ${ss.results.map((x) => `<li><span class="dot ${{ 正解: 'ok', 不正解: 'ng', わからない: 'idk' }[x.result]}"></span><span class="lv lv-${x.q.level}">${x.q.level}</span>${esc(x.q.title)}${x.assist ? `<span class="tag">${L.ASSIST_LABEL[x.assist]}</span>` : ''}${x.peek ? '<span class="tag">まとめを見た</span>' : ''}</li>`).join('')}
-      </ul>
+      </ul>`}
       <div class="actions">
         <button class="btn" data-home>${short ? '終わる' : 'ホームへ'}</button>
-        <button class="btn primary big" data-again>${short ? `もう${ss.size}問` : 'もう1セット'}</button>
+        <button class="btn primary big" data-again>${ss.mock ? '試験の記録へ' : short ? `もう${ss.size}問` : 'もう1セット'}</button>
       </div>`,
       () => {
         if (animate) {
@@ -2242,6 +2276,7 @@ async function endSession(message = '') {
           }, 500);
           app.querySelectorAll('.good li').forEach((li, i) => setTimeout(() => li.classList.add('go'), 700 + i * 300));
         }
+        if (ss.mock) MK.bindResult(ss.rec);
         on('[data-reschest]', 'click', (e) => {
           primeAudio();
           openChest(e.currentTarget.dataset.reschest, (ch) => {
@@ -2256,6 +2291,10 @@ async function endSession(message = '') {
           else home();
         });
         on('[data-again]', 'click', () => {
+          if (ss.mock) {
+            S.session = null;
+            return recordScreen('exam');
+          }
           if (ss.mode === '復習優先' && L.countDue(ctx()) === 0) return toast('期限の来た問題はありません');
           if (ss.mode === 'さっと' && !L.pickNext('さっと', ctx())) return toast('いま出せる問題がありません');
           if (ss.mode === '単元' && !L.pickNext('単元', ctx({ scope: ss.scope }))) return toast('この単元で出せる問題がありません');
@@ -2280,6 +2319,16 @@ function modelHtml(q) {
         <p class="small">${rich(s.explanation, { choices: s.choices })}</p></div>`;
     })
     .join('')}</section>`;
+}
+
+// 解説・動く図・豆知識・出典（模試の見直し）
+function explainHtml(q, order) {
+  return `<section class="card expl"><h2>解説</h2><p>${rich(q.explanation, { order })}</p></section>
+    ${figPlaceHtml(q)}
+    ${modelHtml(q)}
+    ${q.trivia ? `<section class="card trivia"><h2>豆知識</h2><p>${rich(q.trivia, { order })}</p></section>` : ''}
+    <section class="info"><p><b>${esc(q.title)}</b></p><p>${esc(subjectOf(q.subjectId)?.name)} ／ ${esc(unitName(q.unitId))}</p>
+      <p class="src">出典（${esc(q.sourceKind)}）：${esc(q.source)}</p><p class="src">${esc(q.questionId)} 第${q.revision}版</p></section>`;
 }
 
 // ---- 読み流し：答えずに問題と解説を読むだけ。何も記録しない（ANSWER_LOG・復習状態・定着・実績に影響しない） ----
@@ -2799,6 +2848,8 @@ async function exportBackup() {
     quota: S.quota,
     // 1.50.0：道のコインを数え始めた時刻
     roadSince: S.roadSince,
+    // 1.80.0：途中の模試（終わった模試は sessions に入っている）
+    mock: S.mock,
   };
   await saveFile(`復習アプリ_バックアップ_${stamp()}.json`, JSON.stringify(backup));
   S.lastBackup = backup.exportedAt;
@@ -2879,6 +2930,7 @@ async function load() {
   S.gridOther = md.other;
   S.gridMode = md.mode;
   S.gridRec = all.gridRecord || null; // 1.8.2 系統の記録（gridui.js が整える）
+  S.mock = all.mock || null; // 1.80.0 途中の模試
   S.sumRead = all.summaryRead || {}; // 1.9.0 単元のまとめを開いた記録
   S.quota = L.restoreQuota(all.quota, today()); // 1.22.0 毎日の宝箱（なければ今日から開始）
   const pga = await db.getKV('pendingGridAch');
@@ -2904,7 +2956,7 @@ document.addEventListener('visibilitychange', () => {
   GU.onVisible(); // 閉じていた分だけ系統を進める
   const away = hiddenAt != null && Date.now() - hiddenAt >= REOPEN_HOME_MS;
   hiddenAt = null;
-  if (away && S.data && (!S.session || S.session.ended) && !S.reading && S.view !== 'grid' && !document.querySelector('.modal, .zoom, .gacha, .goverlay')) {
+  if (away && S.data && (!S.session || S.session.ended) && !S.reading && !MK.running() && S.view !== 'grid' && !document.querySelector('.modal, .zoom, .gacha, .goverlay')) {
     S.session = null;
     banner.hidden = true;
     home();
@@ -2916,6 +2968,10 @@ GU.init({
   subjectOf, unitName, unitSubjectId, shortName, startUnit, syncCollection, achOpts, queueGridAch,
   walletNow: () => walletNow(),
   home: () => home(),
+});
+MK.init({
+  S, db, show, on, esc, rich, toast, uid, figureHtml, bindFigureZoom, reportDialog, unitName, unitSubjectId, shortName, startUnit,
+  home, recordScreen, summaryScreen, finishMock, explainHtml, bindExplain: mountFig,
 });
 initBgm({ S, openAudio, scene: GU.soundScene });
 

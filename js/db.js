@@ -5,6 +5,7 @@
 //     gridDemo（デモの系統。1.5.3。バックアップには入れない）
 //     gridFree（自由モードの系統。1.8.0）・gridMode（いま遊んでいるモード 'history'／'free'。1.8.0。なければ史実モード）
 //     summaryRead（単元のまとめを開いた記録 { unitId: { at, revision, via } }。1.9.0。バックアップに入れる）
+//     mock（途中の模試。1.80.0。1つだけ。バックアップに入れる）
 //     quota（毎日の宝箱 { start, chests }。1.22.0。バックアップに入れる）
 // reviewStates / answerLogs / sessions / issueReports: 学習データ（設計図 1.1）
 
@@ -52,7 +53,7 @@ export async function loadAll() {
   const db = await open();
   const tx = db.transaction(Object.keys(STORES), 'readonly');
   const kv = tx.objectStore('kv');
-  const [questionData, settings, lastBackup, cardData, gachaLog, collection, grid, gridFree, gridMode, gridRecord, summaryRead, quota, states, answerLogs, sessions, issueReports] = await Promise.all([
+  const [questionData, settings, lastBackup, cardData, gachaLog, collection, grid, gridFree, gridMode, gridRecord, summaryRead, quota, mock, states, answerLogs, sessions, issueReports] = await Promise.all([
     request(kv.get('questionData')),
     request(kv.get('settings')),
     request(kv.get('lastBackup')),
@@ -65,6 +66,7 @@ export async function loadAll() {
     request(kv.get('gridRecord')),
     request(kv.get('summaryRead')),
     request(kv.get('quota')),
+    request(kv.get('mock')),
     request(tx.objectStore('reviewStates').getAll()),
     request(tx.objectStore('answerLogs').getAll()),
     request(tx.objectStore('sessions').getAll()),
@@ -83,6 +85,7 @@ export async function loadAll() {
     gridRecord: gridRecord || null,
     summaryRead: summaryRead || null,
     quota: quota || null,
+    mock: mock || null,
     reviewStates: Object.fromEntries(states.map((s) => [s.questionId, s])),
     answerLogs,
     sessions,
@@ -126,6 +129,17 @@ export async function saveAnswer(log, state) {
   return done(tx);
 }
 
+// 1.80.0 模試の採点：結果・回答・復習状態を書いて、途中の模試を消す（同じトランザクション。途中で落ちても二重に記録しない）
+export async function saveMock(rec, logs, states) {
+  const db = await open();
+  const tx = db.transaction(['kv', 'sessions', 'answerLogs', 'reviewStates'], 'readwrite');
+  tx.objectStore('sessions').put(rec);
+  for (const l of logs) tx.objectStore('answerLogs').put(l);
+  for (const s of states) tx.objectStore('reviewStates').put(s);
+  tx.objectStore('kv').delete('mock');
+  return done(tx);
+}
+
 // バックアップからの復元：すべて消して入れ直す。
 // カードと称号のデータ（cardData）は、バックアップになければ（1.3.0 以前のバックアップ）今のものを残す
 // 開発者モードの系統（gridDev。1.5.1）・デモの系統（gridDemo。1.5.3）はバックアップに入れないので、今のものを残す（keepDev・keepDemo）
@@ -151,6 +165,8 @@ export async function replaceAll(backup, keepCardData = null, keepDev = null, ke
   if (backup.summaryRead) kv.put(backup.summaryRead, 'summaryRead');
   // 1.22.0 毎日の宝箱。古いバックアップになければ入れず、復元後の読み込みで今日を start・宝箱空にする
   if (backup.quota && backup.quota.start) kv.put(backup.quota, 'quota');
+  // 1.80.0 途中の模試。古いバックアップにはない
+  if (backup.mock) kv.put(backup.mock, 'mock');
   if (keepDev) kv.put(keepDev, 'gridDev');
   if (keepDemo) kv.put(keepDemo, 'gridDemo');
   for (const s of backup.reviewStates) tx.objectStore('reviewStates').put(s);
