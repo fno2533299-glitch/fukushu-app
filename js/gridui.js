@@ -27,7 +27,7 @@ import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, startTutorial, tutWords, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
 import { chime, gridHum, initSnd } from './gridsnd.js';
-export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
+export { closeResultView, gridRecordTab, openResultView, openSnapshotResult, startTutorial }; // startTutorial：設定の画面から（1.74.0）
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
 // チュートリアル（1.5.2）：練習の島（kv「gridTutorial」）で動かす。DEV と同じ仕組み（tut: true）

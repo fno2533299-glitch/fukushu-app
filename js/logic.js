@@ -20,6 +20,10 @@ export const DEFAULT_SETTINGS = {
   quickSize: 3, // ホームの「さっと出題」・マップの「この単元を3問」の問題数
   dailyQuota: QUOTA_DEFAULT, // 毎日の問題数（ノルマ。1.22.0）
   theme: 'simple', // 'simple'（シンプル）／'fx'（演出あり：正解の光と効果音）
+  scheme: 'auto', // 画面の明るさ：'auto'（端末に合わせる）／'light'／'dark'（1.74.0）
+  textSize: 'normal', // 文字の大きさ：'normal'／'large'／'xlarge'（1.74.0。動く系統の画面は標準のまま）
+  autoSummary: true, // 初めての単元は、問題の前にまとめを出す（1.74.0）
+  memoLamp: true, // 問題の画面の下に、メモのランプを出す（1.74.0）
   titleId: null, // ホームに付けている称号（1.4.0）
   intervals: [1, 3, 7, 14, 30],
   subjectTarget: {}, // subjectId → false で対象外（未設定は対象）
@@ -88,7 +92,7 @@ export function gameQuestions(data) {
   return (data?.questions || []).filter((q) => q.status === '出題中' && game.has(q.subjectId));
 }
 
-// 画面の一覧（出題対象の設定・科目指定）に出す科目
+// 画面の一覧（出題対象・科目指定）に出す科目
 export function listedSubjects(data) {
   const game = gameOnlySubjectIds(data);
   return (data?.subjects || []).filter((s) => !game.has(s.subjectId));
@@ -479,7 +483,7 @@ export function pickSlot(slot, ctx) {
   return null;
 }
 
-// 出題対象の設定に出す1行の文（例：「新しい6・復習3・挑戦1」）
+// 設定に出す1行の文（例：「新しい6・復習3・挑戦1」）
 export function planLabel(counts) {
   const nw = counts.applied ? `新しい${counts.new}（応用${counts.applied}まで）` : `新しい${counts.new}`;
   return [nw, `復習${counts.review}`, counts.challenge ? `挑戦${counts.challenge}` : null].filter(Boolean).join('・');

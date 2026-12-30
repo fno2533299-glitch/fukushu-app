@@ -5,6 +5,7 @@ import * as GU from './gridui.js';
 import { pickModes } from './griddev.js';
 import { CHANGELOG, entryOf } from './changelog.js';
 import { aboutHtml } from './about.js';
+import { bindItems, itemsHtml, keptOnReset, settingGroups } from './settings.js';
 import { openGuide, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
@@ -26,6 +27,7 @@ const S = {
   grid: null, // 動く系統の状態（1.5.0。js/grid.js）。1.8.0：いまのモードの系統
   gridOther: null, // 1.8.0：もう一方のモードの系統（自由モードをまだ始めていなければ null）
   gridMode: 'history', // 1.8.0：いま遊んでいるモード（'history' 史実／'free' 自由）
+  from: 'home', // 出題対象・データ管理を開いた元の画面（'home'／'settings'。1.74.0）
   view: null, // いま出している画面（'grid'＝系統。時間が進んだら描き直すため）
   sumRead: {}, // 1.9.0：単元のまとめを開いた記録（kv summaryRead。{ unitId: { at, revision, via, count } }）
   roadSince: null, // 1.50.0：道のコインを数え始めた時刻（kv roadSince）
@@ -70,9 +72,13 @@ function renderMath(el) {
   });
 }
 
+// 1.74.0 動く系統の画面は、文字の大きさの設定を使わない（配置が決まった大きさのため）
+const markGrid = (html) => document.documentElement.classList.toggle('ingrid', html.startsWith('<div class="gscreen'));
+
 function show(html, after) {
   hideLamp();
   S.view = null;
+  markGrid(html);
   app.innerHTML = html;
   renderMath(app);
   window.scrollTo(0, 0);
@@ -132,7 +138,7 @@ function hideLamp() {
   app.style.paddingBottom = '';
 }
 function syncLamp(cur) {
-  if (!cur) return hideLamp();
+  if (!cur || S.settings.memoLamp === false) return hideLamp();
   if (!Array.isArray(cur.lamps) || cur.lamps.length < 2) cur.lamps = [0, 0];
   lampCur = cur;
   const root = ensureLampRoot();
@@ -199,7 +205,10 @@ function barHtml(g) {
 // ---- テーマ（シンプル／演出あり）と効果音 ----
 
 function applyTheme() {
-  document.documentElement.dataset.theme = S.settings.theme === 'fx' ? 'fx' : 'simple';
+  const root = document.documentElement;
+  root.dataset.theme = S.settings.theme === 'fx' ? 'fx' : 'simple';
+  root.dataset.text = S.settings.textSize || 'normal'; // 1.74.0 文字の大きさ（style.css）
+  window.applyScheme?.(S.settings.scheme); // 1.74.0 画面の明るさ（index.html）
 }
 const fx = () => S.settings.theme === 'fx';
 
@@ -332,16 +341,19 @@ function levelLineHtml() {
 
 // ---- ホーム ----
 
+// 1.9.0：初めての単元（まとめあり）は、問題の前にまとめを出す（1.74.0：設定で切れる）
+const summaryFirst = (q) => S.settings.autoSummary !== false && L.needsAutoSummary(S.data, S.logs, S.sumRead, q);
+
 // ホームの一番上に出しておく「さっと出題」の1問目。答えるとそのままセットが始まる
 function quickCardHtml() {
   if (!S.preview) {
     const q = L.pickWarmup(ctx()); // 1問目は始めやすい問題（期限が来て前回正解 → 基礎）
     S.preview = q ? { q, order: L.shuffle(q.choices) } : null;
   }
-  if (!S.preview) return '<section class="card"><p class="note">いま出せる問題がありません（「出題対象の設定」を確認してください）</p></section>';
+  if (!S.preview) return '<section class="card"><p class="note">いま出せる問題がありません（「出題対象」を確認してください）</p></section>';
   const { q, order } = S.preview;
   // 1.9.0：1問目が初めての単元（まとめあり）なら、問題の代わりに「まとめを読む」を出す（読んでから解く）
-  if (L.needsAutoSummary(S.data, S.logs, S.sumRead, q)) {
+  if (summaryFirst(q)) {
     return `<section class="card quick sumcue">
       <p class="spread small"><span>さっと${S.settings.quickSize}問 ・ 1問目</span><span class="lv lv-${q.level}">${q.level}</span></p>
       <p class="sumcuet"><span class="small">初めての単元</span><b>${esc(subjectOf(q.subjectId)?.name)}「${esc(shortName(unitName(q.unitId)))}」</b></p>
@@ -586,8 +598,8 @@ function home() {
       <button class="btn big" data-go="read">読み流し<small>答えずに読むだけ・記録しない</small></button>
     </nav>
     <nav class="menu sub">
-      <button class="btn" data-go="target">出題対象の設定</button>
-      <button class="btn" data-go="data">データ管理</button>
+      <button class="btn" data-go="target">出題対象</button>
+      <button class="btn" data-go="settings">設定</button>
     </nav>`,
     () => {
       bindFigureZoom();
@@ -621,8 +633,8 @@ function home() {
       on('[data-go]', 'click', (e) => {
         const g = e.currentTarget.dataset.go;
         if (g === 'select') selectScreen();
-        else if (g === 'target') targetScreen();
-        else if (g === 'data') dataScreen();
+        else if (g === 'target') ((S.from = 'home'), targetScreen());
+        else if (g === 'settings') settingsScreen();
         else if (g === 'read') startReading();
         else if (g === 'grid') GU.screen('map', true);
         else if (g === 'record' || g === 'exam' || g === 'card') {
@@ -677,7 +689,7 @@ function selectScreen() {
               `<label class="row"><input type="checkbox" name="level" value="${lv}" ${!pre || pre.levels.includes(lv) ? 'checked' : ''}>${lv}</label>`,
           )
           .join('')}
-        ${levelsOn.length < 3 ? '<p class="note">OFFにしたレベルは「出題対象の設定」で戻せます</p>' : ''}
+        ${levelsOn.length < 3 ? '<p class="note">OFFにしたレベルは「出題対象」で戻せます</p>' : ''}
       </section>
       <div class="actions"><button class="btn primary big" data-start>開始</button></div>`,
       () => {
@@ -703,7 +715,7 @@ function selectScreen() {
   render();
 }
 
-// ---- 出題対象の設定 ----
+// ---- 出題対象（科目・単元・レベル・段階解放）と、設定（1.74.0）----
 
 // 直近の正解率と、次のおまかせの組み方（1.4.1）
 function planLine() {
@@ -712,6 +724,10 @@ function planLine() {
   const rate = a.count >= L.RECENT_MIN ? `直近の正解率 ${pct}（${a.count}回）` : `直近の正解率 ${pct}（${a.count}回。${L.RECENT_MIN}回までは標準の組み方）`;
   return `${rate} ・ 次のおまかせ：${L.planLabel(L.slotCounts(S.settings.questionsPerSet, tier))}`;
 }
+
+// 出題対象・データ管理の「戻る」：開いた元の画面（ホームか設定）へ
+const backLabel = () => (S.from === 'settings' ? '設定' : 'ホーム');
+const goBack = () => (S.from === 'settings' ? settingsScreen(true) : home());
 
 function targetScreen() {
   const st = S.settings;
@@ -729,7 +745,7 @@ function targetScreen() {
       .join('');
   };
   show(
-    `<header class="top"><button class="back" data-back>‹ ホーム</button><h1>出題対象の設定</h1></header>
+    `<header class="top"><button class="back" data-back>‹ ${backLabel()}</button><h1>出題対象</h1></header>
     <section class="card">
       <h2>レベル（OFFはどのモードでも出しません）</h2>
       ${L.LEVELS.map(
@@ -759,39 +775,13 @@ function targetScreen() {
           <option value="" ${st.unlockThreshold == null ? 'selected' : ''}>半数（切り上げ）</option>
           ${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${st.unlockThreshold === n ? 'selected' : ''}>${n}問</option>`).join('')}
         </select></label>
-    </section>
-    <section class="card">
-      <h2>セット</h2>
-      <label class="row"><span>毎日の問題数（ノルマ）</span><input type="number" min="${L.QUOTA_MIN}" max="${L.QUOTA_MAX}" inputmode="numeric" data-num="dailyQuota" value="${st.dailyQuota}"></label>
-      <label class="row"><span>さっと出題・マップの単元から解くときの問題数</span><input type="number" min="1" max="20" inputmode="numeric" data-num="quickSize" value="${st.quickSize}"></label>
-      <label class="row"><span>1セットの問題数（おまかせ・復習優先・指定）</span><input type="number" min="1" max="50" inputmode="numeric" data-num="questionsPerSet" value="${st.questionsPerSet}"></label>
-      <p class="note" data-plan>${planLine()}</p>
-      <label class="row"><span>時間の目安（分）</span><input type="number" min="1" max="60" inputmode="numeric" data-num="sessionMinutes" value="${st.sessionMinutes}"></label>
-      <label class="row"><span>再出題の間隔（日）</span><input type="text" inputmode="numeric" data-intervals value="${st.intervals.join(',')}"></label>
-    </section>
-    <section class="card">
-      <h2>テーマ</h2>
-      <label class="row"><input type="radio" name="theme" value="simple" ${st.theme !== 'fx' ? 'checked' : ''}><span>シンプル<small>今のまま。出題中の演出なし</small></span></label>
-      <label class="row"><input type="radio" name="theme" value="fx" ${st.theme === 'fx' ? 'checked' : ''}><span>演出あり<small>正解すると選択肢が光り、短い音が鳴る（マナーモードでは鳴らない）。結果画面の演出も少し強め</small></span></label>
-      <label class="row"><input type="checkbox" data-sound ${st.sound !== false ? 'checked' : ''}><span>音を鳴らす<small>外すと、アプリの音をすべて止める。動く系統の音は、経営の「そのほか」で細かく選べる</small></span></label>
     </section>`,
     () => {
-      on('[data-back]', 'click', home);
+      on('[data-back]', 'click', goBack);
       const save = () => {
         S.preview = null; // 出題対象が変わったら、ホームの1問目も選び直す
         return db.putKV('settings', S.settings);
       };
-      on('input[name=theme]', 'change', (e) => {
-        st.theme = e.target.value;
-        applyTheme();
-        if (fx()) playCorrect(); // どんな音か試しに鳴らす
-        save();
-      });
-      on('[data-sound]', 'change', (e) => {
-        st.sound = e.target.checked;
-        if (fx()) playCorrect();
-        save();
-      });
       on('[data-level]', 'change', (e) => {
         st.levelEnabled[e.target.dataset.level] = e.target.checked;
         save();
@@ -807,31 +797,80 @@ function targetScreen() {
       on('[data-threshold]', 'change', (e) => {
         st.unlockThreshold = e.target.value ? Number(e.target.value) : null;
         save();
+        const y = window.scrollY;
         targetScreen();
-      });
-      on('[data-num]', 'change', (e) => {
-        const key = e.target.dataset.num;
-        const raw = Number(e.target.value);
-        if (key === 'dailyQuota') {
-          if (e.target.value !== '' && Number.isFinite(raw)) st.dailyQuota = L.clampQuota(raw);
-          e.target.value = st.dailyQuota;
-        } else {
-          const v = Math.round(raw);
-          if (v >= 1) st[key] = v;
-          else e.target.value = st[key];
-          document.querySelector('[data-plan]').textContent = planLine();
-        }
-        save();
-      });
-      on('[data-intervals]', 'change', (e) => {
-        const v = e.target.value.split(/[,、\s]+/).filter(Boolean).map(Number);
-        if (v.length && v.every((n) => Number.isInteger(n) && n > 0)) st.intervals = v;
-        else toast('「1,3,7,14,30」のように正の整数をカンマで区切ってください');
-        e.target.value = st.intervals.join(',');
-        save();
+        window.scrollTo(0, y);
       });
     },
   );
+}
+
+// 設定の画面に出す、出題対象とデータの 1 行
+function targetLine() {
+  const st = S.settings;
+  const subs = L.listedSubjects(S.data);
+  const on = subs.filter((s) => st.subjectTarget[s.subjectId] !== false);
+  const off = on.flatMap((s) => s.units).filter((u) => st.unitTarget[u.unitId] === false).length;
+  const lv = L.LEVELS.filter((x) => st.levelEnabled[x]);
+  return `${on.length === subs.length ? `全${subs.length}科目` : `${on.length}／${subs.length}科目`}${off ? `（外した単元 ${off}）` : ''} ・ ${lv.join('・') || 'レベルなし'}`;
+}
+function dataLine() {
+  if (!S.data?.questions.length) return '問題データの読み込み・バックアップの復元';
+  const open = S.reports.filter((r) => !r.resolved).length;
+  return `バックアップ：${S.lastBackup ? `${fmtDate(L.localDate(new Date(S.lastBackup)))} に書き出し` : 'まだ書き出していない'}${open ? ` ・ 疑問報告 ${open}件` : ''}`;
+}
+
+// 1.74.0 設定：項目は settings.js・sound.js。keep：前に見ていた位置に戻す（中の画面から戻ったとき）
+function settingsScreen(keep = false) {
+  const has = !!S.data?.questions.length;
+  const y = keep ? S.setY || 0 : 0;
+  const groups = settingGroups(
+    { has, plan: planLine, target: has ? targetLine() : '', data: dataLine(), version: window.APP_VERSION },
+    { look: applyTheme, theme: () => (applyTheme(), fx() && playCorrect()) }, // 演出ありにしたら、どんな音か試しに鳴らす
+  );
+  const act = (go) => {
+    S.setY = window.scrollY;
+    S.from = 'settings';
+    ({ target: targetScreen, data: dataScreen, guide: openGuide, changelog: changelogSheet, about: aboutSheet, a2hs: a2hsSheet, reset: resetSettingsSheet, demo: () => GU.enterDemo(), tutorial: () => GU.startTutorial() })[go]?.();
+  };
+  show(
+    `<header class="top"><button class="back" data-back>‹ ${has ? 'ホーム' : '戻る'}</button><h1>設定</h1></header>
+    <nav class="setnav" aria-label="設定の見出し">${groups.map((g) => `<button type="button" data-setjump="${g.id}">${esc(g.name)}</button>`).join('')}</nav>
+    <div data-setroot>${groups.map((g) => `<section class="card setcard" id="set-${g.id}"><h2>${esc(g.name)}</h2>${itemsHtml(g.items, S.settings)}</section>`).join('')}</div>`,
+    () => {
+      on('[data-back]', 'click', home);
+      on('[data-setjump]', 'click', (e) => document.getElementById(`set-${e.currentTarget.dataset.setjump}`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+      bindItems(
+        app.querySelector('[data-setroot]'),
+        groups.flatMap((g) => g.items),
+        { st: () => S.settings, save: saveSettings, act, say: toast },
+      );
+      if (y) window.scrollTo(0, y);
+    },
+  );
+}
+function saveSettings() {
+  S.preview = null; // 出題の決まりが変わったら、ホームの1問目も選び直す
+  return db.putKV('settings', S.settings);
+}
+function resetSettingsSheet() {
+  const dlg = document.createElement('div');
+  dlg.className = 'modal';
+  dlg.innerHTML = `<div class="sheet"><h2>設定を初めの値に戻す</h2>
+      <p>学習の問題数と間隔・見た目・音・系統の表示を、初めの値に戻します。</p>
+      <p class="note">出題対象（科目・単元・レベル）、学習の記録、コイン、系統、称号は変わりません。</p>
+      <div class="actions"><button class="btn" data-close>やめる</button><button class="btn primary" data-ok>戻す</button></div></div>`;
+  document.body.append(dlg);
+  dlg.querySelector('[data-close]').onclick = () => dlg.remove();
+  dlg.addEventListener('click', (e) => e.target === dlg && dlg.remove());
+  dlg.querySelector('[data-ok]').onclick = async () => {
+    dlg.remove();
+    S.settings = L.withDefaults(keptOnReset(S.settings));
+    await saveSettings();
+    applyTheme();
+    settingsScreen(true);
+    toast('設定を初めの値に戻しました');
+  };
 }
 
 // ---- 記録：知識マップ・カレンダー・豆知識・実績（要件定義書 4.8、設計図 1.8） ----
@@ -1312,7 +1351,7 @@ function achievementsTab() {
 function fmtDate(d) {
   return d.split('-').map(Number).join('/');
 }
-const NO_CARD_DATA = '<p class="note">「カードと称号.json」を「データ管理」→「問題データを読み込む」で読み込むと、使えるようになります。</p>';
+const NO_CARD_DATA = '<p class="note">「カードと称号.json」を「設定」→「データ管理」→「問題データを読み込む」で読み込むと、使えるようになります。</p>';
 
 function titleTab() {
   if (!S.cards) return { html: `<section class="card">${NO_CARD_DATA}</section>` };
@@ -1551,7 +1590,7 @@ function nextQuestion() {
 // 1.9.0：問題を出す直前に、初めての単元ならまとめを先に出す（単元ごとに1回だけ）。読み流し・系統の事故では出さない
 function presentCurrent() {
   const { q } = S.session.current;
-  if (L.needsAutoSummary(S.data, S.logs, S.sumRead, q)) return summaryScreen(q.unitId, { via: 'auto', q });
+  if (summaryFirst(q)) return summaryScreen(q.unitId, { via: 'auto', q });
   questionScreen();
 }
 
@@ -1587,6 +1626,7 @@ function showStep(html, after, to = null) {
   const y = window.scrollY;
   hideLamp();
   S.view = null;
+  markGrid(html);
   app.innerHTML = html;
   renderMath(app);
   window.scrollTo(0, to === 'top' ? 0 : y);
@@ -2309,7 +2349,7 @@ async function checkUpdated() {
   await db.putKV('seenVersion', v);
 }
 
-// 1.49.0 はじめて開いたときだけ「使い方」を出す（記録のある人には出さない。あとからデータ管理の「使い方」で見られる）
+// 1.49.0 はじめて開いたときだけ「使い方」を出す（記録のある人には出さない。あとから設定の「使い方」で見られる）
 async function firstGuide() {
   if (await db.getKV('guideSeen')) return;
   await db.putKV('guideSeen', true);
@@ -2380,7 +2420,7 @@ function bindA2hsBand() {
   });
 }
 
-// 手順のシート（帯と、データ管理の「ホーム画面に追加する方法」から。iOS の版でボタンの位置が変わるので、位置は幅を持たせて書く）
+// 手順のシート（帯と、設定の「ホーム画面に追加する方法」から。iOS の版でボタンの位置が変わるので、位置は幅を持たせて書く）
 function a2hsSheet() {
   const dlg = document.createElement('div');
   dlg.className = 'modal a2hs';
@@ -2465,7 +2505,7 @@ function dataScreen() {
   const demoCard = `<section class="card"><h2>動く系統のデモ</h2><p class="note">問題データがなくても、動く系統（発電所と送電線で町に電気を届けるゲーム）を試せます。コイン無制限・早送りつきで、学習の記録・コイン・系統には残りません。</p><button class="btn" data-demo>動く系統を試す（デモ）</button></section>`;
   show(
     `${a2hsBandHtml()}
-    <header class="top">${has ? '<button class="back" data-back>‹ ホーム</button>' : ''}<h1>データ管理</h1></header>
+    <header class="top">${has ? `<button class="back" data-back>‹ ${backLabel()}</button>` : ''}<h1>データ管理</h1></header>
     ${has ? '' : `<section class="card welcome"><h2>はじめに</h2><p>問題データ（.json）を読み込むと使えるようになります。iPhoneでは「ファイル」アプリ（Google Drive など）から選べます。</p><p>複数のファイルを一度に選べます（「ファイル」で右上の「選択」）。</p></section>`}
     <section class="card">
       <h2>問題データ</h2>
@@ -2508,14 +2548,14 @@ function dataScreen() {
           : '<p class="note">まだありません</p>'
       }
     </section>
-    ${has ? demoCard : ''}
     <p class="note center">記録 ${S.logs.length}件 ／ 復習状態 ${Object.keys(S.states).length}問 ／ 版 ${esc(window.APP_VERSION || '')}</p>
-    <p class="center"><button class="btn small" data-guide>使い方</button> <button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-about>このアプリについて</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>`,
+    ${has ? '' : '<p class="center"><button class="btn small" data-settings>設定</button> <button class="btn small" data-guide>使い方</button> <button class="btn small" data-changelog>更新履歴</button> <button class="btn small" data-about>このアプリについて</button> <button class="btn small" data-a2hs>ホーム画面に追加する方法</button></p>'}`,
     () => {
       bindA2hsBand();
       on('[data-a2hs]', 'click', a2hsSheet);
       on('[data-guide]', 'click', openGuide);
-      on('[data-back]', 'click', home);
+      on('[data-settings]', 'click', () => settingsScreen());
+      on('[data-back]', 'click', goBack);
       on('[data-import]', 'click', importFlow);
       on('[data-backup]', 'click', exportBackup);
       on('[data-restore]', 'click', restoreFlow);
