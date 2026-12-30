@@ -1318,7 +1318,7 @@ export async function pay(q, what, doBuild, after, kind = null, payMode = 'yen')
   else if (kind === 'lab') act('buildLab', r.lab), mark(r.lab.site, 'work'); // 1.25.0 研究所
   else if (kind === 'link') act('buildLink', r.link), mark(r.link.a, 'work');
   else if (kind === 'dualHz') act('dualHz', r), mark(r.plant.site, 'work');
-  else if (kind === 'plantMod') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。工事中は止まる）`), mark(r.plant.site, 'work'); // 1.36.0
+  else if (kind === 'plantMod') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。工事中は止まる）`, null, 'build'), mark(r.plant.site, 'work'); // 1.36.0
   else if (kind === 'turbSwap') band(`${what}を始めた（${A.num(needCoin)} コイン${yp.yenSpent > 0 ? `＋${yenShort(yp.yenSpent)}` : ''}。${r.units <= 1 ? '工事中は止まる' : `1 台ずつ替え、残りの ${r.units - 1} 台で発電を続ける`}）`), mark(r.plant.site, 'work'); // 1.48.0
   else if (kind === 'circuit') act('circuit', r), mark(r.line.id, 'work');
   else if (kind === 'cap') act('cap', r.load);

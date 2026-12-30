@@ -5,6 +5,7 @@
 import * as Gm from './grid.js';
 import { PLANT_TS, SAT_LIQ, SAT_VAP } from './gridplantts.js';
 import { info } from './help.js';
+import { seePlant } from './gridsnd.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -601,6 +602,7 @@ export function openPlantView(opts = {}) {
   const g0 = getGrid();
   const p0 = (g0.plants || []).find((x) => x.id === plantId);
   if (!p0 || !Gm.plantViewable(p0)) return false;
+  seePlant(plantId); // 1.74.0 まわりの音
   if (!Gm.PLANT_VIEW[p0.type]) {
     // 水力（gridhydro.js）・原子力（gridnuke.js、1.52.0）は別の画面。同じ地点の切り替えで行き来する
     const seq = openSeq;
@@ -816,6 +818,7 @@ export function openPlantView(opts = {}) {
       const np = (getGrid().plants || []).find((x) => x.id === nid);
       if (np && !Gm.PLANT_VIEW[np.type]) return openPlantView({ ...opts, plantId: nid });
       S.id = nid;
+      seePlant(nid);
       S.sel = null;
       S.seg = null;
       $('sheet').classList.remove('on');

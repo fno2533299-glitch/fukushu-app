@@ -9,6 +9,7 @@ import { openGuide, info } from './help.js';
 import { FIG_QUESTIONS } from './figq.js';
 import * as R from './roads.js';
 import { seGain, soundAllowed } from './sound.js';
+import { initBgm } from './bgm.js';
 
 const app = document.getElementById('app');
 const banner = document.getElementById('banner');
@@ -231,6 +232,10 @@ function playChest(chest) {
   if (chest.big) return playNotes([[523.3, 0], [659.3, 0.07], [784, 0.14], [1046.5, 0.21], [1318.5, 0.29]]);
   if (chest.kind === 'week') return playNotes([[659.3, 0], [880, 0.08], [1108.7, 0.16], [1318.5, 0.24]]);
   playNotes([[659.3, 0], [880, 0.08], [1318.5, 0.16]]);
+}
+// セットを終えたとき（演出ありのみ）。よかったことがあると、音を 1 つ増やす
+function playFinish(good) {
+  playNotes([[523.3, 0], [659.3, 0.1], [784, 0.2], ...(good ? [[1046.5, 0.32]] : [])]);
 }
 function playNotes(notes, ac = primeAudio()) {
   if (!ac) return;
@@ -2151,6 +2156,7 @@ async function endSession(message = '') {
       rows.push(['k7', '箱', msg, `chestrow${animate ? '' : ' go'}`, key]);
     }
 
+    if (animate && ss.results.length) playFinish(goods.length > 0);
     show(
       `<header class="top"><h1>セッション結果</h1></header>
       ${message ? `<p class="note center">${esc(message)}</p>` : ''}
@@ -2871,6 +2877,7 @@ GU.init({
   walletNow: () => walletNow(),
   home: () => home(),
 });
+initBgm({ S, openAudio, scene: GU.soundScene });
 
 try {
   await load();

@@ -19,6 +19,7 @@ import { buildTap, candidates, closeSel, drawMenu, goUnit, openSel, pick, sheet,
 import { bindOutlook, outlookHtml, townSupplyText } from './griddetail.js';
 import { tutEv, tutFollow, openConsultFromGrid, openConsultListFromGrid, openMotorFromGrid, openPlantFromGrid } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
+import { cue } from './gridsnd.js';
 
 export let panTimer = 0;
 // ---- 1.10.3 町を見る（案1）：地図を描き直さずに隠して切り替え、SVG は差分更新 ----
@@ -87,6 +88,8 @@ export function renderTownView(first) {
   if (!tv || !U.townView) return;
   const g = G(), lc = learningNow();
   const st = Tw.townSceneState(g, U.townView);
+  U.townSnd = { weather: st.weather, season: Gm.seasonOf(g.t), h: st.h, matsuri: st.tev?.key === 'matsuri' && st.tevLive, fireworks: !!st.crowd.fireworks }; // 1.74.0 まわりの音
+  if (first && st.tramRunning) cue('bell', {}, { gap: 8000 });
   const held = g.apps.filter((a) => a.town === U.townView && a.held).map((a) => a.id);
   const existingSvg = tv.querySelector('[data-townsvg]');
   if (first || !existingSvg) {

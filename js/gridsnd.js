@@ -160,6 +160,43 @@ export const CUES = {
     });
     return (ds[ds.length - 1] || 0) + 0.7;
   },
+  // 工事が始まる：金づちで 3 回
+  build(ac, out, t) {
+    [[0, 1], [0.17, 0.8], [0.34, 1.15]].forEach(([d, k]) => {
+      hiss(ac, out, t + d, { f: 2400, q: 1.2, peak: 1.1, d: 0.04 });
+      tone(ac, out, t + d, { f: 1480 * k, peak: 0.26, d: 0.2 });
+      tone(ac, out, t + d, { f: 2310 * k, peak: 0.12, d: 0.14 });
+      tone(ac, out, t + d, { f: 330, f2: 190, peak: 0.4, d: 0.09 });
+    });
+    return 0.6;
+  },
+  // 申し込みを受けた・お金が動いた
+  coin(ac, out, t) {
+    for (const [d, f] of [[0, 2093], [0.07, 2637]]) {
+      tone(ac, out, t + d, { f, peak: 0.24, d: 0.4 });
+      tone(ac, out, t + d, { f: f * 2.4, peak: 0.07, d: 0.18 });
+    }
+    return 0.5;
+  },
+  // 運転のしかたを変えた：レバーを倒す
+  lever(ac, out, t) {
+    hiss(ac, out, t, { f: 1300, q: 1.5, peak: 0.7, d: 0.03 });
+    hiss(ac, out, t + 0.09, { f: 1900, q: 1.5, peak: 1.3, d: 0.05 });
+    tone(ac, out, t + 0.09, { f: 520, f2: 340, peak: 0.3, d: 0.09 });
+    return 0.2;
+  },
+  // 路面電車の鐘：チンチン
+  bell(ac, out, t) {
+    for (const d of [0, 0.24]) for (const [f, p, s] of [[1760, 0.3, 0.7], [4410, 0.12, 0.35], [2650, 0.1, 0.5]]) tone(ac, out, t + d, { f, peak: p, d: s });
+    return 1;
+  },
+  // 花火：上がる音 → 開く音
+  firework(ac, out, t) {
+    tone(ac, out, t, { f: 700, f2: 1500, peak: 0.07, a: 0.1, d: 0.7 });
+    hiss(ac, out, t + 0.95, { type: 'lowpass', f: 700, f2: 120, q: 0.5, peak: 2.6, a: 0.004, d: 0.9 });
+    for (let i = 0; i < 9; i++) hiss(ac, out, t + 1.15 + i * 0.075 + (i % 3) * 0.02, { type: 'highpass', f: 3500, peak: 0.35 - i * 0.03, d: 0.05 });
+    return 2.2;
+  },
   // 発電機が回りはじめて、決まった周波数で落ち着く
   spinUp: (ac, out, t, { f0 = 50 } = {}) => humRun(ac, out, t, [[0, f0 * 0.25], [1.3, f0], [2.1, f0]], 0.2),
   // 全域停電：回転が落ちて止まる
@@ -180,9 +217,9 @@ export function initSnd(api) {
   P = api;
   // iPhone では、画面を押したときでないと音の準備ができない。演出の音は時間がたってから鳴るので、先に準備しておく
   document.addEventListener('click', () => sndOn() && P.openAudio(), true);
-  document.addEventListener('visibilitychange', () => hidden() && stopHum(0.05));
+  document.addEventListener('visibilitychange', () => hidden() && (stopHum(0.05), stopAmb(0.05)));
   useSound({
-    trySound, stopHum, stopSe: () => stopHum(0.1),
+    trySound, stopHum, stopSe: () => (stopHum(0.1), stopAmb(0.1)),
     applyVol: () => out && ready(), // 鳴っているうなりの大きさも、すぐ変える
     beep: () => P.playNotes([[880, 0], [1318.5, 0.08]], P.openAudio()), // 音量を変えたとき、どのテーマでも鳴らす
   });
@@ -298,3 +335,172 @@ export function gridHum(g, open) {
   else stopHum(0.5, 'grid');
 }
 export const humState = () => (H ? { who: H.who, f: H.f, vol: H.vol } : null);
+
+// ---- まわりの音（1.74.0）：「町を見る」の雨・風・虫・祭り、「発電所を見る」の水・蒸気・風車など。8 秒分を一度だけ書き出して繰り返す ----
+// town：{ weather, season, h, matsuri, fireworks }、plant：{ type, run }。発電所を開いているときは発電所の音
+export function ambOf({ town = null, plant = null } = {}) {
+  if (plant) {
+    if (!plant.run) return null;
+    if (['ror', 'pond', 'dam', 'pumped'].includes(plant.type)) return 'water';
+    return plant.type === 'geo' ? 'steam' : plant.type === 'nuclear' ? 'pumps' : 'boiler';
+  }
+  if (!town) return null;
+  if (town.weather === 'storm') return 'storm';
+  if (town.weather === 'rain') return 'rain';
+  if (town.weather === 'snow') return 'snow';
+  if (town.matsuri && town.h >= 16) return 'taiko';
+  if (town.season === 1 && town.h >= 6 && town.h < 18) return 'cicada';
+  if (town.season === 2 && (town.h >= 18 || town.h < 5)) return 'cricket';
+  return null;
+}
+let plantSeen = null; // いま「発電所を見る」で開いている発電所
+export const seePlant = (id) => (plantSeen = id);
+export const seenPlant = () => plantSeen;
+const AMB_SEC = 8, AMB_TAIL = 1, AMB_RATE = 24000;
+// 鳴り続ける雑音：速さの違うゆっくりした波で強さを変える（繰り返しがつながるように、8 秒でちょうど n 回）
+function bed(ac, out, { type = 'bandpass', f, q = 0.6, v, n = 3, depth = 0.25 }) {
+  const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain();
+  s.buffer = noise(ac);
+  s.loop = true;
+  b.type = type;
+  b.frequency.value = f;
+  b.Q.value = q;
+  g.gain.value = v;
+  l.frequency.value = n / AMB_SEC;
+  lg.gain.value = v * depth;
+  l.connect(lg).connect(g.gain);
+  s.connect(b).connect(g).connect(out);
+  l.start(0);
+  s.start(0, 0);
+}
+function drone(ac, out, f, v, type = 'sine') {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.value = Math.round(f * AMB_SEC) / AMB_SEC; // 8 秒でちょうど割り切れる高さ
+  g.gain.value = v;
+  o.connect(g).connect(out);
+  o.start(0);
+}
+export const AMBS = {
+  rain(ac, out) {
+    bed(ac, out, { type: 'highpass', f: 1800, v: 0.1, n: 2, depth: 0.2 });
+    bed(ac, out, { f: 700, v: 0.12, n: 3 });
+    for (let i = 0; i < 60; i++) tone(ac, out, (i * 0.618 * AMB_SEC) % AMB_SEC, { f: 1400 + ((i * 377) % 1700), f2: 900, peak: 0.02 + (i % 4) * 0.008, d: 0.05 });
+  },
+  storm(ac, out) {
+    AMBS.rain(ac, out);
+    bed(ac, out, { f: 420, q: 1.6, v: 0.5, n: 1, depth: 0.7 });
+    bed(ac, out, { f: 800, q: 2.5, v: 0.22, n: 2, depth: 0.8 });
+  },
+  snow: (ac, out) => bed(ac, out, { f: 480, q: 1.8, v: 0.28, n: 1, depth: 0.7 }),
+  // セミ：高い音が、ミーンと強くなって弱くなる
+  cicada(ac, out) {
+    bed(ac, out, { f: 4600, q: 9, v: 0.16, n: 4, depth: 0.75 });
+    bed(ac, out, { f: 5700, q: 12, v: 0.12, n: 8, depth: 0.5 });
+  },
+  // 秋の虫：リーンリーン
+  cricket(ac, out) {
+    for (let k = 0; k < 5; k++) for (let i = 0; i < 13; i++) tone(ac, out, k * 1.6 + i * 0.075, { f: 4180, peak: 0.06 * Math.sin((Math.PI * (i + 1)) / 14), a: 0.012, d: 0.06 });
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 8; i++) tone(ac, out, 0.9 + k * 2 + i * 0.05, { f: 5150, peak: 0.022, a: 0.008, d: 0.035 });
+  },
+  // 祭りの太鼓：4 拍 × 4
+  taiko(ac, out) {
+    const don = (t, v) => (tone(ac, out, t, { f: 150, f2: 70, peak: v, d: 0.45 }), hiss(ac, out, t, { f: 500, peak: v, d: 0.05 }));
+    const ka = (t) => hiss(ac, out, t, { f: 1700, q: 3, peak: 0.6, d: 0.035 });
+    for (let b = 0; b < 4; b++) {
+      const t = b * 2;
+      don(t, 0.8), don(t + 0.5, 0.6), don(t + 0.75, 0.45), don(t + 1, 0.8), ka(t + 1.5), ka(t + (b % 2 ? 1.625 : 1.75));
+      if (b % 2) ka(t + 1.75);
+    }
+  },
+  // 水力：水車と放水
+  water(ac, out) {
+    bed(ac, out, { type: 'lowpass', f: 600, v: 0.32, n: 3, depth: 0.15 });
+    bed(ac, out, { f: 1500, q: 0.5, v: 0.12, n: 5, depth: 0.3 });
+    drone(ac, out, 200, 0.02), drone(ac, out, 100, 0.03);
+  },
+  // 火力：送風機とボイラ
+  boiler(ac, out) {
+    bed(ac, out, { type: 'lowpass', f: 420, v: 0.4, n: 2, depth: 0.12 });
+    bed(ac, out, { f: 1100, q: 0.7, v: 0.06, n: 5, depth: 0.2 });
+    drone(ac, out, 200, 0.03), drone(ac, out, 300, 0.012), drone(ac, out, 100, 0.04);
+  },
+  // 原子力：ポンプと蒸気タービン
+  pumps(ac, out) {
+    bed(ac, out, { type: 'lowpass', f: 300, v: 0.35, n: 1, depth: 0.08 });
+    drone(ac, out, 200, 0.045), drone(ac, out, 100, 0.05), drone(ac, out, 400, 0.012), drone(ac, out, 150, 0.03);
+  },
+  // 地熱：噴き出す蒸気
+  steam(ac, out) {
+    bed(ac, out, { type: 'highpass', f: 2600, v: 0.07, n: 3, depth: 0.25 });
+    bed(ac, out, { f: 900, q: 0.5, v: 0.16, n: 2, depth: 0.2 });
+    drone(ac, out, 100, 0.03);
+  },
+};
+export async function renderAmb(name) {
+  const OAC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  const ac = new OAC(1, (AMB_SEC + AMB_TAIL) * AMB_RATE, AMB_RATE);
+  AMBS[name](ac, ac.destination);
+  const x = (await ac.startRendering()).getChannelData(0);
+  const n = AMB_SEC * AMB_RATE, m = AMB_TAIL * AMB_RATE;
+  const b = new OAC(1, 1, AMB_RATE).createBuffer(1, n, AMB_RATE), y = b.getChannelData(0);
+  y.set(x.subarray(0, n));
+  // 終わりの 1 秒を、頭の 1 秒へなめらかに混ぜる（雑音は強さが変わらないように、2 乗の和を 1 に）
+  for (let i = 0; i < m; i++) { const k = i / m; y[i] = y[i] * Math.sqrt(k) + x[n + i] * Math.sqrt(1 - k); }
+  return b;
+}
+const ambBuf = new Map();
+let W = null; // { name, ac, src, g }
+let ambMaking = false;
+export const AMB_VOL = 0.55;
+export function stopAmb(fade = 0.6) {
+  if (!W) return;
+  const { ac, src, g } = W;
+  W = null;
+  try {
+    g.gain.cancelScheduledValues(ac.currentTime);
+    g.gain.setTargetAtTime(0, ac.currentTime, fade / 4);
+    src.stop(ac.currentTime + fade + 0.1);
+  } catch {
+    /* もう止まっている */
+  }
+}
+// 1 秒ごとに呼ぶ
+export async function setAmb(name) {
+  if (!name || !AMBS[name]) return stopAmb();
+  const o = ready();
+  if (!o) return stopAmb();
+  if (W?.name === name && W.ac === o.ac) return;
+  if (!ambBuf.has(name)) {
+    if (ambMaking) return;
+    ambMaking = true;
+    try {
+      ambBuf.set(name, await renderAmb(name));
+    } catch {
+      ambBuf.set(name, null);
+    } finally {
+      ambMaking = false;
+    }
+    return; // 次の 1 秒で、まだ同じ場面なら鳴らす
+  }
+  const b = ambBuf.get(name);
+  stopAmb();
+  if (!b) return;
+  const src = o.ac.createBufferSource(), g = o.ac.createGain(), t = o.ac.currentTime;
+  src.buffer = b;
+  src.loop = true;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(AMB_VOL, t + 0.8);
+  src.connect(g).connect(o.node);
+  src.start();
+  W = { name, ac: o.ac, src, g };
+}
+export const ambState = () => W?.name || null;
+
+// したこと（gridfx.js の act）ごとの音。ない種類は今までの短い音
+export function actCue(kind) {
+  if (/^(build|circuit$|lineOpt$|subOpt$|hvdcOpt$|up$|up500$|rewire$|cb$|hzConv$|dualHz$|ctrlStage$|plantMod$)/.test(kind)) return 'build';
+  if (/^(accept|sell|loan)$/.test(kind)) return 'coin';
+  if (/^(plantGov|idle|priority|dispatch|hydroCo|gammaAuto|restrict)$/.test(kind)) return 'lever';
+  return kind === 'reclose' ? 'close' : null;
+}

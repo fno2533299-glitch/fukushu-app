@@ -26,7 +26,7 @@ import { runPanel } from './gridrun.js';
 import { supplyPanel } from './gridsupply.js';
 import { incidentEffectLine, offerTutorial, startTutorial, tutWords, openConsultForTownFromGrid, openMotorFromGrid, tutEv, tutFollow, tutPlace } from './gridquiz.js';
 import { closeResultView, gridRecordTab, openResultView, openSnapshotResult, showResultViewDom } from './gridresult.js';
-import { chime, gridHum, initSnd } from './gridsnd.js';
+import { ambOf, chime, cue, gridHum, initSnd, seenPlant, setAmb, sndOn } from './gridsnd.js';
 export { closeResultView, gridRecordTab, openResultView, openSnapshotResult };
 
 export let A = null; // app.js から渡される部品（S・db・show・on・esc・toast など）
@@ -51,7 +51,7 @@ export function init(api) {
   setInterval(tick, 15000);
   setInterval(devTick, 1000);
   initSnd(api); // 1.71.0 効果音
-  setInterval(() => gridHum(G(), onGrid() && !document.querySelector('.gfreqov')), 1000);
+  setInterval(soundTick, 1000);
   // 画面の大きさが変わったら、メニューと下シートの高さを直す
   window.addEventListener('resize', () => {
     if (!onGrid()) return;
@@ -176,6 +176,23 @@ export async function save() {
   await store.save();
   if (!DEV.on && A?.S.grid) await recordNow();
 }
+// 音の 1 秒ごとの確かめ：うなり（1.71.0）と、町・発電所のまわりの音（1.74.0）
+function soundTick() {
+  const g = G(), open = onGrid();
+  const pv = !!document.querySelector('.gplant');
+  gridHum(g, open && !pv && !document.querySelector('.gfreqov'));
+  const over = document.querySelector('.goverlay:not(.gplant), .galert, .gfreqov');
+  if (!open || !sndOn() || over) return setAmb(null);
+  const p = pv ? g.plants.find((x) => x.id === seenPlant()) : null;
+  const tw = !pv && U.townView ? U.townSnd : null;
+  setAmb(ambOf({ plant: p && { type: p.type, run: (g.last?.plants?.[p.id] || 0) > 1e-6 }, town: tw }));
+  if (tw?.fireworks) cue('firework', {}, { gap: 3500 });
+}
+// 1.74.0 BGM に渡す場面：系統を開いているか・時代・全域停電か
+export const soundScene = () => {
+  const g = U.inGrid ? G() : null;
+  return { grid: !!g, era: g?.era || A?.S.grid?.era || 1, dark: !!g && Object.values(g.black || {}).some((u) => u > g.t) };
+};
 export const onGrid = () => A.S.view === 'grid' && !!document.querySelector('.gscreen');
 const idle = () => onGrid() && !document.querySelector('.modal, .goverlay, .gfreqov');
 

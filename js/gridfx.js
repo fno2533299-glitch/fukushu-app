@@ -19,7 +19,7 @@ import { incidentScreen, openConsultListFromGrid } from './gridquiz.js';
 import { openResultView } from './gridresult.js';
 import { hTop, vreBands } from './gridvreui.js';
 import { hydroGeoName } from './gridgeoui.js'; // 1.72.0
-import { chime, cue, cues, eventCues, incidentCues, stopHum } from './gridsnd.js';
+import { actCue, chime, cue, cues, eventCues, incidentCues, stopHum } from './gridsnd.js';
 
 // ---- 1.5.3 事故・出来事が起きたときの演出：暗くする → 絵が下から中央へ → 赤い太字「◯◯発生」→ ボタン ----
 // 開いている間に起きたものだけ（閉じていた間の分は前回からの結果と状態の札）。続けて起きたら順に、3つ目からはまとめる。
@@ -557,10 +557,11 @@ let actBusy = false;
 let bandTimer = 0;
 export function act(kind, x, action = null) {
   const text = Mn.actText(G(), kind, x);
-  if (text) band(text, action);
+  if (text) band(text, action, actCue(kind));
 }
-export function band(text, action = null) {
-  ACTQ.push({ text, action });
+// snd：そのことに合う音（1.74.0）。なければ短い 2 音
+export function band(text, action = null, snd = null) {
+  ACTQ.push({ text, action, snd });
   if (ACTQ.length > 6) ACTQ.splice(0, ACTQ.length - 6);
   if (!actBusy) nextBand();
 }
@@ -598,7 +599,8 @@ function nextBand() {
   el.classList.toggle('fx', !!A.fx());
   void el.offsetWidth; // 出すたびに動きをやり直す
   el.classList.add('show');
-  chime([[784, 0], [1046.5, 0.07]]);
+  if (item.snd) cue(item.snd, {}, { gap: 400 });
+  else chime([[784, 0], [1046.5, 0.07]]);
   const baseMs = Math.min(3200, 2000 + text.length * 25);
   const ms = action ? Math.max(6000, baseMs) : baseMs;
   bandTimer = setTimeout(() => {
