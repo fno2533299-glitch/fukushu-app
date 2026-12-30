@@ -82,11 +82,17 @@ export const ARCBACK_WHY = '水銀整流器の逆弧（逆方向の放電）。�
 export const COMMFAIL_WHY = '交流の側の電圧が落ちて、サイリスタ（水銀整流器）の電流が次の相へ移れなかった（転流失敗）。他励式の変換器は交流の電圧で転流する。逆弧は水銀整流器だけ、転流失敗はサイリスタでも起きる';
 export const CABLE_CUT_WHY = '海底ケーブルが船の錨や漁具に引っかけられて傷ついた。海の底の修理は、場所を探してケーブル船で引き揚げるので長くかかる';
 export const MAX_INCIDENTS = 3;
+// 1.70.1 公開版の問題データの分（自作）。INCIDENTS の q と同じように、問題データにあれば候補に入る（ないデータでは何も変わらない）
+export const PUBLIC_Q = {
+  carrierDown: ['Q63', 'Q64'], kvMix: ['Q65', 'Q66'], voltHigh: ['Q67', 'Q68'], voltCollapse: ['Q69', 'Q70'],
+  tapReverse: ['Q71', 'Q72'], freqUp: ['Q73', 'Q74'], cbFail: ['Q75', 'Q76'], swing: ['Q77', 'Q78'],
+};
+export const incidentQOf = (key) => [...INCIDENTS[key].q, ...(PUBLIC_Q[key] || [])];
 const qid = (q) => `${L.GRID_SUBJECT}-${q}`;
 // 事故を対処待ちに入れる。問題データに問題がなければ入れない（標準の被害のまま）
 export function raise(G, lc, key, info = {}) {
   const D = INCIDENTS[key];
-  const qs = D.q.filter((q) => (D.qEra?.[q] || 1) <= (G.era || 1)).map(qid).filter((id) => lc.incidentQs.has(id));
+  const qs = incidentQOf(key).filter((q) => (D.qEra?.[q] || 1) <= (G.era || 1)).map(qid).filter((id) => lc.incidentQs.has(id));
   if (!qs.length || (G.cool[key] || 0) > G.t) return null;
   G.cool[key] = G.t + (info.cool ?? 24);
   const inc = { id: `I${G.nextId++}`, key, qid: qs[Math.floor(rnd(G) * qs.length)], at: G.t, deadline: G.t + 24, ...info };

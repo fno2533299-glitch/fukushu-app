@@ -1,10 +1,10 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.70.0';
-const CACHE = 'fukushu-1.70.0';
+const VERSION = '1.70.1';
+const CACHE = 'fukushu-1.70.1';
 const FILES = {
-  './': 'b053861e8eb90aac',
-  './index.html': 'b053861e8eb90aac',
+  './': 'db6b4d1a99892029',
+  './index.html': 'db6b4d1a99892029',
   './style.css': '7a3658eb91c90ace',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '1c49fc6b0ef3130d',
@@ -17,7 +17,7 @@ const FILES = {
   './js/gridcc.js': 'cd6c4bc7be6fc366',
   './js/gridccview.js': '2b06abd4b5e45672',
   './js/gridnet.js': 'ea935198adaf6485',
-  './js/gridevents.js': '6d7073fc67d7f554',
+  './js/gridevents.js': '5c452fa649df6795',
   './js/gridstep.js': '2cd2f68f99329608',
   './js/gridbuild.js': '0dfa1a80ff17c427',
   './js/gridtech.js': '92d685effe9fb113',
@@ -102,7 +102,7 @@ const FILES = {
   './js/gridmission.js': '61202a6875c8db77',
   './js/gridsea.js': '874551006f05b020',
   './js/gridrec.js': '72318623af6058f7',
-  './js/changelog.js': 'b2b672a79b6a216a',
+  './js/changelog.js': 'c5fca75eba1bb039',
   './img/grid/G01.webp': '040ee8e97e954811',
   './img/grid/G02.webp': '4476c0a1b10fabe1',
   './img/grid/G03.webp': '2d47b092d4ca8433',
