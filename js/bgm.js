@@ -36,7 +36,7 @@ export const TUNES = {
     lead: 'r G5:.5 Eb5:.5 C5:2|r F5:.5 D5:.5 Bb4:2|Eb5:1.5 D5:.5 C5 G4|D5:3 r|r C5:.5 Eb5:.5 G5:2|F5:1.5 D5:.5 Bb4:2|Ab4 C5 Eb5 F5|D5:3 r|G5:1.5 Eb5:.5 C5 Eb5|F5:1.5 D5:.5 Bb4 D5|D5:1.5 F5:.5 Bb5:2|G5 Eb5 C5:2|r Ab5:.5 G5:.5 F5 C5|r G5:.5 F5:.5 D5 Bb4|C5 Eb5 G5 Eb5|F5:2 D5 r',
   },
   desk: {
-    name: '机の灯り', bpm: 66, beats: 4, inst: ['ep', 'box'], acc: 'slow', accInst: 'pluck', pad: true, quiet: true,
+    name: '机の灯り', bpm: 66, beats: 4, inst: ['ep', 'flute'], acc: 'slow', accInst: 'pluck', pad: true, quiet: true,
     chords: 'Fmaj7 Am7 Bbmaj7 C Dm7 Am7 Gm7 C Fmaj7 Am7 Bbmaj7 C Dm7 Am7 Gm7 C',
     lead: 'A4:2 C5:2|E5:3 r|D5:2 A4:2|G4:3 r|F4 A4 C5:2|E5:2 C5:2|Bb4:2 D5:2|C5:3 r|C5:2 E5:2|G5:3 r|F5:2 D5:2|E5:3 r|D5 F5 A5:2|G5:2 E5:2|F5 D5 Bb4:2|G4:3 r',
   },
@@ -138,10 +138,10 @@ const INST = {
   pluck: (ac, to, t, d, f, v) => osc(ac, lp(ac, to, t, Math.min(5000, f * 7), f * 1.6, 0.4), t, 'triangle', f, v * 1.2, 0.004, 0.75),
   ep: (ac, to, t, d, f, v) => { osc(ac, to, t, 'sine', f, v * 1.1, 0.006, Math.max(1.1, d * 1.6)); osc(ac, to, t, 'sine', f * 2, v * 0.24, 0.004, 0.6); osc(ac, to, t, 'sine', f * 7, v * 0.05, 0.002, 0.12); },
   bass: (ac, to, t, d, f, v) => { osc(ac, to, t, 'sine', f, v * 0.6, 0.012, Math.max(0.4, d)); osc(ac, to, t, 'triangle', f * 2, v * 0.3, 0.008, Math.max(0.3, d * 0.7)); },
-  reed: (ac, to, t, d, f, v) => held(ac, lp(ac, to, t, 1900), t, d, f, v * 1.2, 'sawtooth', [-5, 6], 0.05, 0.1),
+  reed: (ac, to, t, d, f, v) => held(ac, lp(ac, to, t, 1900), t, d, f, v * 0.8, 'sawtooth', [-5, 6], 0.05, 0.1),
   clar: (ac, to, t, d, f, v) => held(ac, lp(ac, to, t, 1700), t, d, f, v * 0.42, 'square', [0], 0.03, 0.07),
   flute: (ac, to, t, d, f, v) => { held(ac, to, t, d, f, v * 0.85, 'sine', [0], 0.05, 0.12, 5); held(ac, to, t, d, f * 2, v * 0.14, 'sine', [0], 0.04, 0.1, 5); },
-  pad: (ac, to, t, d, f, v) => held(ac, lp(ac, to, t, 900), t, d, f, v * 0.6, 'triangle', [-7, 7], 0.5, 0.9),
+  pad: (ac, to, t, d, f, v) => held(ac, lp(ac, to, t, 900), t, d, f, v * 0.45, 'triangle', [-7, 7], 0.5, 0.9),
 };
 function osc(ac, to, t, type, f, v, a, d) {
   const o = ac.createOscillator(), g = ac.createGain();

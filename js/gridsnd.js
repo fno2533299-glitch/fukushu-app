@@ -400,8 +400,8 @@ export const AMBS = {
   },
   // 秋の虫：リーンリーン
   cricket(ac, out) {
-    for (let k = 0; k < 5; k++) for (let i = 0; i < 13; i++) tone(ac, out, k * 1.6 + i * 0.075, { f: 4180, peak: 0.06 * Math.sin((Math.PI * (i + 1)) / 14), a: 0.012, d: 0.06 });
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 8; i++) tone(ac, out, 0.9 + k * 2 + i * 0.05, { f: 5150, peak: 0.022, a: 0.008, d: 0.035 });
+    for (let k = 0; k < 5; k++) for (let i = 0; i < 13; i++) tone(ac, out, k * 1.6 + i * 0.075, { f: 4180, peak: 0.17 * Math.sin((Math.PI * (i + 1)) / 14), a: 0.012, d: 0.06 });
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 8; i++) tone(ac, out, 0.9 + k * 2 + i * 0.05, { f: 5150, peak: 0.06, a: 0.008, d: 0.035 });
   },
   // 祭りの太鼓：4 拍 × 4
   taiko(ac, out) {
