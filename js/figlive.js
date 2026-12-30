@@ -49,6 +49,8 @@ const MORE = {
   ...Object.fromEntries(Object.entries({ wave: 'waveFig', qw: 'qwFig', iq: 'iqFig', bell: 'bellFig', am: 'amFig', shift: 'shiftFig', dsl: 'dslFig', gi: 'giFig', echo: 'echoFig', ray: 'rayFig' }).map(([k, f]) => [k, () => import('./figrf.js').then((M) => M[f])])),
   ...Object.fromEntries(Object.entries({ rl: 'rlFig', rc: 'rcFig', vi: 'viFig', rail: 'railFig', loop: 'loopFig', hb: 'hbFig' }).map(([k, f]) => [k, () => import('./figcir.js').then((M) => M[f])])),
   ...Object.fromEntries(Object.entries({ pang: 'pangFig', nose: 'noseFig', pulse: 'pulseFig', dopp: 'doppFig' }).map(([k, f]) => [k, () => import('./figpow.js').then((M) => M[f])])),
+  ...Object.fromEntries(['emit', 'near', 'pat', 'dip', 'ant', 'rx', 'rsz', 'para', 'arr', 'logp'].map((k) => [k, () => import('./figant.js').then((M) => M[`${k}Fig`])])),
+  ...Object.fromEntries(['disp', 'pol', 'skin', 'snell', 'bnd', 'pw', 'h2', 'iono', 'fris'].map((k) => [k, () => import('./figwav.js').then((M) => M[`${k}Fig`])])),
   cs: () => import('./figmos.js').then((M) => M.csFig), reg: () => import('./figmos.js').then((M) => M.regFig), r2r: () => import('./figmos.js').then((M) => M.r2rFig),
 };
 export async function mount(el, questionId) {

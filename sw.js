@@ -1,10 +1,10 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.77.0';
-const CACHE = 'fukushu-1.77.0';
+const VERSION = '1.78.0';
+const CACHE = 'fukushu-1.78.0';
 const FILES = {
-  './': '941b9c22febee7b0',
-  './index.html': '941b9c22febee7b0',
+  './': '23d2a0afc0d49c9e',
+  './index.html': '23d2a0afc0d49c9e',
   './style.css': '7f3c4d605417dc8d',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '7cf289e870e44f73',
@@ -92,8 +92,8 @@ const FILES = {
   './js/gridvv.js': 'ee719ae6be29cdd3',
   './js/gridvreui.js': 'ca269a07f8315242',
   './js/help.js': '10a36ce074a1a0d5',
-  './js/figq.js': 'fb308b53741dd311',
-  './js/figlive.js': 'b7736ba6f8f2a36d',
+  './js/figq.js': 'd7f1ba9fce8cdf18',
+  './js/figlive.js': '90ef68f2716ba351',
   './js/figflow.js': 'd7d5d5df746af8f6',
   './js/figchop.js': 'fb5108cc4589fd11',
   './js/figline.js': 'd443bf6c3a50bf18',
@@ -103,6 +103,8 @@ const FILES = {
   './js/figrf.js': '68879a23dc969706',
   './js/figcir.js': '27be8824f4a068f8',
   './js/figpow.js': 'fb12446e8c012cef',
+  './js/figant.js': 'ef4f6cc23a1e4365',
+  './js/figwav.js': '82011638ba1b2add',
   './js/figmos.js': '3ad238caba35263c',
   './js/gridmod.js': '7715a494af7e40be',
   './js/gridloop.js': '713f667d9b2d34fc',
@@ -117,7 +119,7 @@ const FILES = {
   './js/gridsea.js': '3514c30be42eab3e',
   './js/gridrec.js': '72318623af6058f7',
   './js/bgm.js': 'c90335915a2d8ce0',
-  './js/changelog.js': 'b33b850806c6c074',
+  './js/changelog.js': '42121ba446e1522c',
   './img/grid/G01.webp': '040ee8e97e954811',
   './img/grid/G02.webp': '4476c0a1b10fabe1',
   './img/grid/G03.webp': '2d47b092d4ca8433',

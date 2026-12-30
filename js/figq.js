@@ -43,6 +43,15 @@ const inv100 = { fig: 'chop', mode: 'inv', E: 100, d: 0.6, T: 1e-4, L: 1e-3, C: 
 const nose = { fig: 'nose', eg: '送電端 1.0 pu・X ＝ 0.50 pu・負荷の tanφ ＝ 0.2 は図のための例' };
 const lqOsc = { fig: 'fb', kind: 'r', a0: 1, a1: 0, q1: 0, q2: 1, re: -7, im: 3, T: 14, eg: x01 };
 
+// 1.78.0 電波システム工学：アンテナ（figant.js）……emit 離れていく電気力線・near 近傍界と遠方界（m：'eh' 電界と磁界の比）・pat 放射の向き（hp 半値幅・iso 等方性との比べ）・dip 半波長の電流・ant 送信の等価回路・rx 受信の整合・rsz 大きさと放射抵抗・para 放物面・arr 2 つの波源・logp 対数周期
+//   電波の伝わり方（figwav.js）……disp 変位電流（m：'s' 海水）・pol 偏波・skin 表皮の深さ（m：'g' α と β）・snell 斜めの境界・bnd 垂直の境界・pw 平面波・h2 大地の反射・iono 電離層・fris フリスの公式
+const antEg = '電流 0.20 A・損失の抵抗 1.0 Ω は図のための例';
+const cu = { fig: 'skin', sg: 5.8e7, f: 1e8 };
+const er4 = 'ε<sub>r1</sub> ＝ 1・ε<sub>r2</sub> ＝ 4 と入射角は図のための例';
+const water = { fig: 'disp', m: 's', sg: 4, er: 80, f: 1e6 };
+const iono = { fig: 'iono', eg: '高さ 100〜300 km・いちばん濃い所のプラズマ周波数 10 MHz は図のための例' };
+const dipEg = '150 MHz は図のための例';
+
 export const FIG_QUESTIONS = {
   'ic-a-Q18': { fig: 'diffpair', mode: 'd', vd: 104, i0: 1, eg: pairEg },
   'ic-a-Q33': { fig: 'diffpair', mode: 'd', vd: 52, i0: 1 },
@@ -290,6 +299,82 @@ export const FIG_QUESTIONS = {
   'kokuso-kogaku-kijutsu-Q255': { ...pf480, qc: 0 },
   'kokuso-kogaku-kijutsu-Q265': { ...gi, m: 'gi', D: 180 },
   'kokuso-kogaku-kijutsu-Q266': { fig: 'gi', m: 'gi', D: 180 },
+
+  // 電波システム工学
+  'radio-system-Q42': { fig: 'emit' },
+  'radio-system-Q10': { fig: 'emit' },
+  'radio-system-Q09': { fig: 'near' },
+  'radio-system-Q46': { fig: 'near', l: 0.3, dbl: true },
+  'radio-system-Q47': { fig: 'near', lam: 1, l: Math.log10(1 / (2 * Math.PI)) },
+  'radio-system-Q48': { fig: 'near', l: -1.7 },
+  'radio-system-Q11': { fig: 'near', m: 'eh', l: 0.7 },
+  'radio-system-Q14': { fig: 'near', m: 'eh' },
+  'radio-system-Q50': { fig: 'near', m: 'eh' },
+  'radio-system-Q49': { fig: 'pat', a: 30 },
+  'radio-system-Q103': { fig: 'pat', a: 60 },
+  'radio-system-Q104': { fig: 'pat', a: 45, hp: true },
+  'radio-system-Q61': { fig: 'pat', a: 90, iso: true },
+  'radio-system-Q25': { fig: 'pat', a: 45, hp: true, eg: '微小線状アンテナの形は図のための例' },
+  'radio-system-Q16': { fig: 'dip', ra: true, eg: dipEg },
+  'radio-system-Q17': { fig: 'dip', eg: dipEg },
+  'radio-system-Q95': { fig: 'dip', eg: dipEg },
+  'radio-system-Q41': { fig: 'dip', f: 2400 },
+  'radio-system-Q55': { fig: 'dip', E: 5 },
+  'radio-system-Q18': { fig: 'dip', m: 'mono', eg: '「1／2 波長」の側の 150 MHz は図のための例' },
+  'radio-system-Q96': { fig: 'dip', m: 'mono', eg: '「1／2 波長」の側の 150 MHz は図のための例' },
+  'radio-system-Q15': { fig: 'ant', ra: 73, eg: `${antEg}（放射抵抗は 1/2 波長ダイポールの値）` },
+  'radio-system-Q54': { fig: 'ant', ra: 73, rl: 0 },
+  'radio-system-Q94': { fig: 'ant', ra: 0.08, eg: '電流 0.20 A は図のための例' },
+  'radio-system-Q66': { fig: 'rx', V: 2e-3, Ra: 73 },
+  'radio-system-Q52': { fig: 'rsz', l: 0.02 },
+  'radio-system-Q53': { fig: 'rsz', l: 0.02, eg: '最初の大きさ 0.02λ は図のための例' },
+  'radio-system-Q97': { fig: 'rsz', l: 0.01 },
+  'radio-system-Q21': { fig: 'para' },
+  'radio-system-Q101': { fig: 'para', m: 'o' },
+  'radio-system-Q57': { fig: 'arr' },
+  'radio-system-Q22': { fig: 'logp', eg: '素子の長さ（1.5 m から 0.8 倍ずつ）は図のための例' },
+  'radio-system-Q86': { fig: 'logp', eg: '素子の長さ（1.5 m から 0.8 倍ずつ）は図のための例' },
+  'radio-system-Q05': { fig: 'disp' },
+  'radio-system-Q43': { fig: 'disp' },
+  'radio-system-Q91': { fig: 'disp' },
+  'radio-system-Q68': water,
+  'radio-system-Q80': { ...water, f: 1e9, eg: '海水（σ ＝ 4.0 S/m・ε<sub>r</sub> ＝ 80）は図のための例' },
+  'radio-system-Q28': { fig: 'pol', s: 0 },
+  'radio-system-Q29': { fig: 'pol' },
+  'radio-system-Q67': { fig: 'pol', q: true },
+  'radio-system-Q107': { fig: 'pol' },
+  'radio-system-Q30': { fig: 'skin', m: 'g', eg: 'α と β の目盛りは図のための例' },
+  'radio-system-Q31': { ...cu, eg: '銅・100 MHz は図のための例' },
+  'radio-system-Q69': cu,
+  'radio-system-Q71': { ...cu, z: 3, eg: '銅・100 MHz は図のための例' },
+  'radio-system-Q87': { ...cu, sig: true, eg: '銅・100 MHz は図のための例' },
+  'radio-system-Q108': { fig: 'skin', sg: 6.33e7, f: 1e9 },
+  'radio-system-Q32': { fig: 'wave', em: true, g: -1, l: 0.25 },
+  'radio-system-Q33': { fig: 'bnd', e: 4, l0: 12 },
+  'radio-system-Q70': { fig: 'bnd', e: 4 },
+  'radio-system-Q110': { fig: 'bnd', e: 9 },
+  'radio-system-Q34': { fig: 'snell', a: 50, eg: er4 },
+  'radio-system-Q35': { fig: 'snell', a: 50, eg: er4 },
+  'radio-system-Q36': { fig: 'snell', m: 'tm', e2: 3, a: 60, eg: 'ε<sub>r1</sub> ＝ 1・ε<sub>r2</sub> ＝ 3 は図のための例' },
+  'radio-system-Q72': { fig: 'snell', a: 30 },
+  'radio-system-Q73': { fig: 'snell', e1: 4, e2: 1, a: 25, eg: '最初の入射角 25° は図のための例' },
+  'radio-system-Q74': { fig: 'snell', m: 'tm', e2: 3, a: 60 },
+  'radio-system-Q75': { fig: 'snell', m: 'tm', e2: 1.8, a: 53, eg: '光に対する水の ε<sub>r</sub> ＝ 1.8 は図のための例' },
+  'radio-system-Q76': { fig: 'snell', e2: 3, a: 60 },
+  'radio-system-Q04': { fig: 'pw', eg: '電界 1.0 V/m は図のための例' },
+  'radio-system-Q44': { fig: 'pw', eg: '電界 1.0 V/m は図のための例' },
+  'radio-system-Q109': { fig: 'pw', m: 'm', eg: '「真空中」の側の 1.0 V/m は図のための例' },
+  'radio-system-Q77': { fig: 'h2', h1: 80, d: 8000, l: 2, h: 20 },
+  'radio-system-Q78': { fig: 'h2', h1: 80, d: 8000, l: 2, h: 100, eg: 'h<sub>1</sub> ＝ 80 m・d ＝ 8 km・波長 2 m は図のための例' },
+  'radio-system-Q88': { fig: 'h2', h1: 40, d: 12000, l: 1, h: 10, e0: 600 },
+  'radio-system-Q111': { fig: 'h2', h1: 100, d: 10000, l: 1, h: 25 },
+  'radio-system-Q79': { fig: 'ray' },
+  'radio-system-Q90': iono,
+  'radio-system-Q38': iono,
+  'radio-system-Q63': { fig: 'fris', d: 1000, f: 3e9, g: 20 },
+  'radio-system-Q64': { fig: 'fris', d: 1000, f: 3e9, g: 20, eg: '1 km・3 GHz・1 W・利得 20 dB は図のための例' },
+  'radio-system-Q83': { fig: 'fris', d: 4000, f: 6e9, g: 20, eg: '1 W・利得 20 dB は図のための例' },
+  'radio-system-Q85': { fig: 'fris', d: 10, f: 3e9, g: 11, gs: true, eg: '送信電力 1 W は図のための例' },
 
   'rikugi1-a-Q17': { ...sampEg, fm: 6, eg: '標本化 10 kHz（f<sub>O</sub> ＝ 5 kHz）・最高 6 kHz・波 7 kHz は図のための例' },
 };
