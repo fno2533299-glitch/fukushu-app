@@ -34,6 +34,7 @@ function genMixHtml(gm) {
     ['coal', '石炭', gm.coalPct, 'var(--gcoal, #6b7280)'],
     ['oil', '重油', gm.oilPct, 'var(--goil, #b45309)'],
     ['lng', 'LNG', gm.lngPct, 'var(--glng, #0891b2)'],
+    ['wood', 'バイオマス', gm.woodPct || 0, 'var(--gbio, #8a6a3a)'], // 1.85.0
     ['nuclear', '原子力', gm.nuclearPct, 'var(--gnuc, #7c3aed)'],
     ['hydro', '水力', Math.max(0, (gm.hydroPct || 0) - (gm.pumpedPct || 0)), 'var(--ghydro, #2563eb)'],
     ['pumped', '揚水', gm.pumpedPct, 'var(--gpump, #60a5fa)'],

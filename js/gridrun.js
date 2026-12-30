@@ -277,7 +277,7 @@ export function runPanel(g, lc) {
   const maintBody = `${maintBtns}${maintMat}${runChgBox(g, 'maint', '点検の方針を変えた')}${expl('run-exp-maint', `保守費は設備の値打ちの ${(Gm.MAINT_RATE * 100).toFixed(2)}%/日（延ばすと半分）。故障率は延ばすと 2.5 倍になり、故障すると修理費のほかに停電で売れない電気と町の信用の低下が出ます。`)}${unitsToggle('run-q-maint', ['denken3-denryoku-U03'])}`;
 
   // 4. 燃料の買い方
-  const usedFuels = [...new Set(g.plants.filter((p) => Gm.PLANTS[p.type].coal).map((p) => Gm.plantFuel(p)))];
+  const usedFuels = [...new Set(g.plants.filter((p) => Gm.PLANTS[p.type].coal).map((p) => Gm.plantFuel(p)).filter((k) => k !== 'wood'))]; // 1.85.0 木は、買い方で値段が変わらない
   const fuelChoices = usedFuels.length ? usedFuels : ['coal'];
   if (!fuelChoices.includes(fuelKind)) fuelKind = fuelChoices[0];
   const fObj = Gm.fuelObj(g, fuelKind);

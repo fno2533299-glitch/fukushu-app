@@ -92,7 +92,7 @@ export const partFactor = (x, K = PART) => (x <= 1e-12 ? 0 : K.a + K.b * x + K.c
 // 定格の燃料費単価（円/kWh。研究開発・経済の性能による econK 込み）
 export function ratedUnitCost(G, lc, p, t = G.t) {
   if (!P(p)?.coal) return 0;
-  return (fuelPrice(G, t, p.site, plantFuel(p)) / plantEff(p, lc, G)) * econKOf(G, lc) * govFuelK(p);
+  return (fuelPrice(G, t, p.site, plantFuel(p), p) / plantEff(p, lc, G)) * econKOf(G, lc) * govFuelK(p);
 }
 
 // 1 時間あたりの燃料費（円/h）。出力 0 で 0
@@ -410,7 +410,7 @@ export function meritOrderNets(G, lc, econPlants = null) {
       const D = P(p);
       const kwNow = capNow(G, p, t, false, lc);
       const fk = plantFuel(p);
-      const cost = D.coal ? fuelPrice(G, t, p.site, fk) / plantEff(p, lc, G) : 0;
+      const cost = D.coal ? fuelPrice(G, t, p.site, fk, p) / plantEff(p, lc, G) : 0;
       const colorKey = !D.ac ? 'dc' : p.type === 'geo' ? 'geo' : !D.coal ? 'hydro' : fk;
       const name = nodeOf(G, p.site)?.name || p.site;
       const waste = (econPlants?.[p.id]?.waste || 0) > 0.5;
@@ -1342,6 +1342,7 @@ export function runChgStep(G, lc, t, sol, ctx) {
       chg.acc.expPrevFails += systemFailRatePerDay(G, lc, t, G.last, chg.from) / 24;
     } else if (kind === 'fuel') {
       for (const { fk, pf } of ctx.fuelEntries || []) {
+        if (fk === 'wood') continue; // 1.85.0 買い方で値段が変わらない
         const fObj = fuelObj(G, fk);
         const uNow = G.fuelPlan === 'spot' ? fObj.spot : contractPrice(G, t, fk);
         const uPrev = chg.from === 'spot' ? fObj.spot : contractPrice(G, t, fk);

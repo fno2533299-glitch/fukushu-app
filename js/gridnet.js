@@ -10,6 +10,7 @@ import { perfNow } from './gridbuild.js';
 import { applyAfc, ctrlLinked, ctrlLinked5, ctrlReach, ctrlStage } from './gridctrl.js';
 import { coolAt, applyEconDispatch, edEnabled, incCost, isEdThermal, dssOn, minDownH, minDownLeft, plantFuelCost, plantStartCost, ratedUnitCost, startH, ucTariff } from './gridecon.js';
 import { geoSteam } from './gridgeo.js'; // 1.72.0
+import { bioCapK, bioPrice, isBio } from './gridbio.js'; // 1.85.0
 import { ccDown, airTemp, ccDownK, ccRunUnits, ccTempK, ccTripN, ccUnits } from './gridcc.js';
 import { drAbleKw, drOn } from './gridconsult.js';
 import { loadHasGoodPf } from './gridconsult.js';
@@ -171,6 +172,7 @@ export function capNow(G, p, t, forCommit = false, lc = null) {
 function capRaw(G, p, t, forCommit, lc = null) {
   if (isVre(p.type)) return vreKw(G, p, t); // 1.54.0 日射・風で決まる（屋根 roof は PLANTS にない）
   if (p.type === 'ccFire') return p.kw * ccAirK(G, t) * ccDownK(p, t); // 1.69.0 気温と、止まっている軸
+  if (isBio(p)) return p.kw * bioCapK(p); // 1.85.0 湿った木では、定格まで出せない
   if (!P(p).ac || P(p).coal) return p.kw;
   if (p.type === 'bess') return Math.min(p.kw, bessUsable(p)); // 1.56.0
   if (p.type === 'geo') return p.kw * geoSteam(p); // 1.72.0 井戸の蒸気の残り
@@ -197,6 +199,7 @@ export const evOn = (G, key, t = G.t) => G.events.find((e) => e.key === key && e
 export function fuelObj(G, fuel = 'coal') {
   const fk = fuel || 'coal';
   const F = FUELS[fk] || FUELS.coal;
+  if (fk === 'wood') return { base: F.base, contract: F.base, spot: F.base }; // 1.85.0 買い方（長期契約・スポット）は関係ない
   if (G?.fuel?.[fk] && typeof G.fuel[fk] === 'object') return G.fuel[fk];
   if (fk === 'coal' && typeof G?.fuel?.contract === 'number') return G.fuel;
   return { base: F.base, contract: F.base, spot: F.base * 0.85 };
@@ -209,8 +212,10 @@ export function contractPrice(G, t = G.t, fuel = 'coal') {
   }
   return f.contract;
 }
-export function fuelPrice(G, t = G.t, siteId = null, fuel = 'coal') {
+// p：燃料の値段が発電所ごとに違うもの（1.85.0 バイオマス）だけに使う
+export function fuelPrice(G, t = G.t, siteId = null, fuel = 'coal', p = null) {
   const fk = fuel || 'coal';
+  if (fk === 'wood') return bioPrice(G, p);
   const f = fuelObj(G, fk);
   const unit = G.fuelPlan === 'spot' ? f.spot : contractPrice(G, t, fk);
   return unit * (siteId ? fuelHaul(G, siteId, fk).k : 1); // 円/kWh（熱）
@@ -2406,7 +2411,7 @@ function plantWhy(G, p, r, t) {
   if (!r || r.load <= 0) return !hasContract ? { k: 'noDemand' } : { k: 'noLoad' };
   if (p.convUntil > t && out >= cap - 1e-6) return { k: 'conv', cap }; // 1.10.0 周波数をそろえる工事の間は 8 割まで
   if (out >= cap - 1e-6 && cap >= p.kw * 0.999) return { k: 'full' };
-  if (out >= cap - 1e-6) return p.type === 'ccFire' ? { k: 'cc', cap, T: airNow(G, t), dn: ccDown(p, t) } : p.type === 'geo' ? { k: 'steam', cap } : { k: 'water', cap };
+  if (out >= cap - 1e-6) return p.type === 'ccFire' ? { k: 'cc', cap, T: airNow(G, t), dn: ccDown(p, t) } : p.type === 'geo' ? { k: 'steam', cap } : isBio(p) ? { k: 'wet', cap } : { k: 'water', cap };
   const min = Math.min(plantMin(p) * p.kw, cap);
   if (G.acRules && p.noStop && out <= min + 1e-6) return { k: 'noStop' };
   if (c?.ucKeep && out <= min + 1e-6) return { k: 'ucKeep', ...(ctrlStage(G, t) < 5 ? { dss: true } : {}) };
@@ -2602,6 +2607,7 @@ export function plantWhyText(G, p, w) {
     case 'full': return `全開で運転中${to ? `（${to}）` : ''}`;
     case 'cc': return `全開で運転中：いま出せるのは ${fmtKw(w.cap)} まで（気温 ${w.T.toFixed(0)} ℃${w.dn ? `・${w.dn} 台が故障` : ''}）`; // 1.69.0
     case 'steam': return `蒸気が減っている：いま出せるのは ${fmtKw(w.cap)} まで（補充井を掘ると戻る）`; // 1.72.0
+    case 'wet': return `木が湿っているので、出せるのは ${fmtKw(w.cap)} まで（燃えた熱の一部が、水を蒸発させるのに使われる）`; // 1.85.0
     case 'water': return `水が少ない：いま出せるのは ${fmtKw(w.cap)} まで`;
     case 'conv': return `周波数をそろえる工事中：出力は 8 割（${fmtKw(w.cap)}）まで（順に止めて改造している）`;
     case 'noDemand': return 'つながった町に需要がない';

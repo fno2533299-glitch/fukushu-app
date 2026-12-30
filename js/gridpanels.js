@@ -70,7 +70,7 @@ export function plantFuelText(g, lc, p) {
   const fk = Gm.plantFuel(p);
   const fName = Gm.FUELS[fk]?.name || '石炭';
   const eff = Gm.plantEff(p, lc, g);
-  const cost = Gm.fuelPrice(g, g.t, p.site, fk) / eff;
+  const cost = Gm.fuelPrice(g, g.t, p.site, fk, p) / eff;
   const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
   return `燃料費（${fName}） ${cost.toFixed(1)} 円/kWh（効率 ${(eff * 100).toFixed(1)}%${haul}。${A.esc(perfUnitLabel(lc, D.perf))}の定着で最大 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）`;
 }

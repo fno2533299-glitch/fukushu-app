@@ -124,7 +124,11 @@ export const ERA_FACTS = {
 export const NODE_FACTS = {
   shimotaki: [{ year: 1918, text: '1918年、下滝から尾久への鬼怒川線で、世界最初の電力線搬送電話の実験', src: 'S44' }],
   sendai: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
-  aizu: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }],
+  aizu: [{ year: 1953, text: '1953年3月、東北電力が仙台〜会津若松でマイクロ波の保安通信を実用化（2 GHz 帯・144 km・23回線。無人中継所 3 か所は国内初）', src: 'S45' }, { year: 2012, text: '2012年7月、間伐材をおもに燃やすバイオマス火力（5,700 kW）が運転を始めた。年に約 6 万 t の木を使う', src: 'S81' }],
+  // 1.85.0 木質バイオマス
+  muroran: [{ year: 2020, text: '2020年5月、おもにパームヤシの殻を燃やすバイオマス火力（7.49万 kW）が運転を始めた', src: 'S83' }],
+  tomakomai: [{ year: 2026, text: '2026年2月、輸入の木質ペレットを燃やすバイオマス火力（5万 kW）が運転を始めた', src: 'S84' }],
+  yatsushiro: [{ year: 2024, text: '2024年6月、輸入の木質ペレットなどを燃やすバイオマス火力（7.5万 kW）が運転を始めた', src: 'S85' }],
   // 1.72.0 地熱：近くにある、ほかの地熱発電所
   'hatchobaru-geo': [{ year: 1967, text: '1967年8月、すぐ近くの大岳で、熱水の混じる井戸から蒸気を分けて使う日本初の地熱発電所が運転を始めた（1.25万 kW）', src: 'S63・S68' }],
   // 1.82.0 洋上風力：近くの、早い時期の洋上の風車と、海底ケーブル
@@ -219,6 +223,14 @@ export const SOURCES = [
   ['S78', '九州電力 2005-06-09 発表「五島連系設備の運用開始」（66 kV・53 km・2 回線）', 'https://www.kyuden.co.jp/press/2005/h050609-1.html'],
   ['S79', 'Risø-R-1765「UpWind」（2011。大きな洋上風力の、風車の間隔と後流の損失）', 'https://backend.orbit.dtu.dk/ws/files/5587428/ris-r-1765.pdf'],
   ['S80', '川崎重工「瀬棚町の洋上風力発電設備」（2004）', 'https://global.kawasaki.com/en/corp/newsroom/news/detail/ba040209-1.html'],
+  ['S81', '農林水産省 再生可能エネルギーの事例「グリーン発電会津」（5,700 kW・年に約 6 万 t・約 4,134 万 kWh）（1.85.0）', 'https://www.maff.go.jp/j/shokusan/renewable/energy/attach/pdf/zirei-26.pdf'],
+  ['S82', '林野庁の木質バイオマス発電の指針（5,000 kW 級で年 6〜7 万 t・集める範囲は半径 50 km くらい）', 'https://www.rinya.maff.go.jp/j/sanson/kassei/pdf/shishin_s2-2_1~2.pdf'],
+  ['S83', 'Power Technology「室蘭のバイオマス発電所」（74.9 MW・2020-05・パームヤシの殻）', 'https://www.power-technology.com/marketdata/power-plant-profile-hokkaido-muroran-biomass-power-plant-japan/'],
+  ['S84', 'マイナビニュース「苫東のバイオマス発電所」（50 MW・2026-02-13・木質ペレット）', 'https://news.mynavi.jp/techplus/article/20260327-4265824/'],
+  ['S85', '豊田通商「八代バイオマス発電所」の発表（75 MW・2024-06-16）', 'https://www.toyota-tsusho.com/press/detail/240617_006413.html'],
+  ['S86', 'JFE 技報 No.50（2022-08）「バイオマス発電」（大きさごとの蒸気の温度・圧力と効率）', 'https://www.jfe-steel.co.jp/research/giho/050/pdf/050-05.pdf'],
+  ['S87', '日本木質バイオマスエネルギー協会「2024 年度 燃料材需給動向調査」（木の値段・水分・集める距離）', 'https://jwba.or.jp/wp/wp-content/uploads/2025/04/2024%E7%87%83%E6%96%99%E6%9D%90%E9%9C%80%E7%B5%A6%E5%8B%95%E5%90%91%E8%AA%BF%E6%9F%BB%E5%A0%B1%E5%91%8A%E6%9B%B8.pdf'],
+  ['S88', '鳥取県林業試験場の資料（丸太を積んだときの水分の減り方）', 'https://www.pref.tottori.lg.jp/secure/1202820/r1s24.pdf'],
   ['G1', 'AI を使った調査（1 回目）。出典で確かめきれていない年・値には「参考」と付けています', ''],
   ['G2', 'AI を使った調査（2 回目）。同上', ''],
   ['G3', 'AI を使った調査（水力発電所の落差と水車）。同上', ''],

@@ -4,6 +4,7 @@
 import { stabTick } from './gridstab.js';
 import { CC_AXES, CC_CLASSES, ccUnits, unitKwOf } from './gridcc.js';
 import { isOw, OW_FOUNDS, OW_TURBS, owArea, owCostK, owCount, owSite, owSpec, owUsed } from './gridow.js'; // 1.82.0
+import { BIO_RMAX, bioAreaOf, bioRivals, bioSpec } from './gridbio.js'; // 1.85.0
 import { GEO_MODES, geoCostK, geoFlow, geoSpec, geoUsed } from './gridgeo.js';
 import { busLineBase, busTick } from './gridbus.js';
 import { cbAfterUp, cbDefault, cbLine, cbTick, clrSync } from './gridcb.js';
@@ -214,7 +215,7 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null, bt = null, bh = null, wt = null, sp = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null, bt = null, bh = null, wt = null, sp = null, bf = null, dm = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
@@ -260,6 +261,13 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
     const need = owArea(owCount(kw, ow.wt), ow.wt, ow.sp), used = owUsed(G.plants, site);
     if (used + need > S.A + 1e-9) return { ok: false, why: `海が足りない：この並べ方には ${need.toFixed(0)} km² いる（使えるのは ${S.A} km²${used > 0 ? `、いま ${used.toFixed(0)} km² を使っている` : ''}）` };
   }
+  // 1.85.0 バイオマス：燃料（地元の木・輸入ペレット）と、丸太を乾かす期間（渡されなければ、地元の木・6 か月）
+  const bio = type === 'bio' ? bioSpec(bf, dm) : null;
+  if (bio?.bf === 'import' && !nodeOf(G, site).tags?.includes('coast')) return { ok: false, why: '輸入ペレットは船で届くので、海沿いの町だけ' };
+  if (bio?.bf === 'local') {
+    const p = { type, kw, site, ...bio }, A = bioAreaOf(G, p), riv = bioRivals(G, site);
+    if (A.R > BIO_RMAX) return { ok: false, why: `木が足りない：半径 ${Math.round(A.R)} km から集めることになる（集められるのは ${BIO_RMAX} km まで${riv > 0 ? '。近くの発電所の分も入れた広さ' : ''}）` };
+  }
   // 1.76.0 電池の種類と時間（渡されなければ種類なし＝前と同じ蓄電池）
   const bat = type === 'bess' && bt ? { bt, bh: Number(bh) || BESS_KINDS[bt]?.def } : null;
   if (bat && !BESS_KINDS[bt]?.hours.includes(bat.bh)) return { ok: false, why: BESS_KINDS[bt] ? `${BESS_KINDS[bt].name}は ${BESS_KINDS[bt].hours.join('・')} 時間分だけ` : '知らない電池' };
@@ -295,13 +303,13 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(bat || {}), ...(ow || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(bat || {}), ...(ow || {}), ...(bio || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(q.bt ? { bt: q.bt, bh: q.bh, cyc: 0 } : {}), ...(q.wt ? { wt: q.wt, sp: q.sp } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(q.bt ? { bt: q.bt, bh: q.bh, cyc: 0 } : {}), ...(q.wt ? { wt: q.wt, sp: q.sp } : {}), ...(q.bf ? { bf: q.bf, dm: q.dm } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && spec.type !== 'geo' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };
@@ -1851,11 +1859,11 @@ export function researchHour(G, lc = null) {
       const k = d.key;
       const before = lc ? perfNow(G, lc, k) : null;
       const coalPlant = k === 'coal' && lc ? (G.plants || []).find((p) => PLANTS[p.type]?.coal && !p.idle) : null;
-      const beforeFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant)) / plantEff(coalPlant, lc, G) : null;
+      const beforeFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant), coalPlant) / plantEff(coalPlant, lc, G) : null;
       (G.rd.lv ||= {})[k] = Math.min(RD_MAX, (G.rd.lv?.[k] || 0) + 1);
       G.rd.done = (G.rd.done || 0) + 1;
       const after = lc ? perfNow(G, lc, k) : null;
-      const afterFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant)) / plantEff(coalPlant, lc, G) : null;
+      const afterFuel = coalPlant ? fuelPrice(G, G.t, coalPlant.site, plantFuel(coalPlant), coalPlant) / plantEff(coalPlant, lc, G) : null;
       (G.rd.last ||= {})[k] = {
         t: G.t,
         lv: G.rd.lv[k],

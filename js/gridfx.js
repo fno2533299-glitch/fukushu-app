@@ -790,7 +790,8 @@ export function showYearSummary(g) {
               if (gm.coal > 0) th.push(`石炭 ${gm.coalPct}%`);
               if (gm.oil > 0) th.push(`重油 ${gm.oilPct}%`);
               if (gm.lng > 0) th.push(`LNG ${gm.lngPct}%`);
-              if (gm.thermalPct > 0 || th.length) parts.push(`火力 ${gm.thermalPct}%${th.length > 1 || gm.lng > 0 ? `（${th.join('・')}）` : ''}`);
+              if (gm.wood > 0) th.push(`バイオマス ${gm.woodPct}%`); // 1.85.0
+              if (gm.thermalPct > 0 || th.length) parts.push(`火力 ${gm.thermalPct}%${th.length > 1 || gm.lng > 0 || gm.wood > 0 ? `（${th.join('・')}）` : ''}`);
               if (gm.nuclear > 0) parts.push(`原子力 ${gm.nuclearPct}%`);
               if (gm.hydro > 0 || !parts.length) parts.push(`水力 ${gm.hydroPct}%${gm.pumped > 0 ? `（うち揚水 ${gm.pumpedPct}%）` : ''}`);
               if (gm.geo > 0) parts.push(`地熱 ${gm.geoPct}%`);

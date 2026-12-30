@@ -364,7 +364,7 @@ function meritOrderHtml(g, lc, econPlants) {
   const cmax = Math.max(...cur.list.map((x) => x.cost), 1) * 1.18;
   const X = (v) => (v / xMax) * W;
   const Yh = (c) => Math.max(4, (c / cmax) * (base - top));
-  const cols = { hydro: 'var(--ghydro)', coal: 'var(--gcoal)', oil: 'var(--goil)', lng: 'var(--glng)', nuclear: 'var(--gnuc)', geo: 'var(--ggeo)', dc: 'var(--gdc)' };
+  const cols = { hydro: 'var(--ghydro)', coal: 'var(--gcoal)', oil: 'var(--goil)', lng: 'var(--glng)', wood: 'var(--gbio)', nuclear: 'var(--gnuc)', geo: 'var(--ggeo)', dc: 'var(--gdc)' };
   let x0 = 0;
   let lastLblX = -999, lastWasteX = -999;
   let blocks = '';

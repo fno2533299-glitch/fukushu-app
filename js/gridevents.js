@@ -405,7 +405,7 @@ export const OILSHOCK_HINT = '重油に頼る割合を下げると、燃料の�
 export const OILSHOCK_UNITS = ['power-system-U05', 'power-system-U15'];
 function oilShareOf(y) {
   const g0 = y?.gen || {};
-  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0) + (g0.roof || 0) + (g0.geo || 0);
+  const tot = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.wood || 0) + (g0.nuclear || 0) + (g0.hydro || 0) + (g0.pv || 0) + (g0.wind || 0) + (g0.roof || 0) + (g0.geo || 0);
   return tot > 1e-6 ? ((g0.oil || 0) / tot) * 100 : 0;
 }
 export function startEvent(G, lc, key, o = {}) {
@@ -831,7 +831,8 @@ export function buildYearSummary(G, y, prevY = null) {
   // 1.11.0 / 1.12.0 1年の電源の組み合わせ（石炭・重油・LNG・原子力・水力・うち揚水）
   const yg = y.gen || {};
   const yCoal = yg.coal || 0, yOil = yg.oil || 0, yLng = yg.lng || 0, yNuc = yg.nuclear || 0, yHydro = yg.hydro || 0, yPump = yg.pumped || 0;
-  const yThermal = yCoal + yOil + yLng;
+  const yWood = yg.wood || 0; // 1.85.0 バイオマスも火力に数える
+  const yThermal = yCoal + yOil + yLng + yWood;
   const yPv = yg.pv || 0, yWind = yg.wind || 0, yRoof = yg.roof || 0, yGeo = yg.geo || 0; // 1.54.0・1.54.1・1.72.0
   const yGenTot = yThermal + yNuc + yHydro + yPv + yWind + yRoof + yGeo;
   const pctOf = (v) => (yGenTot > 1e-6 ? Math.round((v / yGenTot) * 100) : 0);
@@ -851,6 +852,7 @@ export function buildYearSummary(G, y, prevY = null) {
         hydro: Math.round(yHydro),
         pumped: Math.round(yPump),
         ...(yPv + yWind > 0 ? { pv: Math.round(yPv), wind: Math.round(yWind), pvPct: pctOf(yPv), windPct: pctOf(yWind) } : {}),
+        ...(yWood > 0 ? { wood: Math.round(yWood), woodPct: pctOf(yWood) } : {}),
         ...(yGeo > 0 ? { geo: Math.round(yGeo), geoPct: pctOf(yGeo) } : {}),
         ...(yRoof > 0 ? { roof: Math.round(yRoof), roofPct: pctOf(yRoof) } : {}),
       }

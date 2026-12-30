@@ -212,7 +212,7 @@ export function townSceneState(g, townId) {
   const decorState = nightLvl > 0 ? (decorDark ? 'dark' : 'glow') : 'day';
   // 1.35.0 この町に建っている火力（工事中も）。景色には大きい順に 2 つまで描き、残りは「ほか ◯ 台」
   const tplants = townPlantsOf(g, townId);
-  const plants = tplants.slice(0, PLANT_MAX).map((p) => ({ id: p.id, type: p.type, kw: p.kw, build: p.readyAt > t, run: Gm.plantReady(p, t) && (g.last?.plants?.[p.id] || 0) > 1e-6 }));
+  const plants = tplants.slice(0, PLANT_MAX).map((p) => ({ id: p.id, type: p.type, kw: p.kw, ...(p.bf ? { bf: p.bf } : {}), build: p.readyAt > t, run: Gm.plantReady(p, t) && (g.last?.plants?.[p.id] || 0) > 1e-6 }));
   const plantMore = Math.max(0, tplants.length - PLANT_MAX);
   const W = townSceneW(decors.length, plants.length);
 
@@ -492,6 +492,14 @@ function plantTownBody(p) {
     s += `<rect x="${x - 32}" y="270" width="86" height="30" fill="#d9d6cd" stroke="#8f8b80" stroke-width=".8"/><rect x="${x - 34}" y="267" width="90" height="4" fill="#7d97a8"/>${w(-26, 278, 8)}`;
     return { s, sx: x - 21, sy: 172 };
   }
+  if (p.type === 'bio') {
+    // 1.85.0 バイオマス：丸太の山（輸入ペレットは倉庫）・ボイラ建屋・細い煙突
+    const lg = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r="5" fill="#d9ae73" stroke="#7a4f28" stroke-width="1.2"/>`;
+    let s = p.bf === 'import' ? [0, 1].map((i) => `<path d="M${x - 62 + i * 17} 300V262q8-9 16 0V300z" fill="#e3e1da" stroke="#9a978e" stroke-width=".8"/>`).join('') : lg(x - 57, 295) + lg(x - 47, 295) + lg(x - 37, 295) + lg(x - 52, 286.4) + lg(x - 42, 286.4) + lg(x - 47, 277.8);
+    s += `<rect x="${x - 28}" y="236" width="32" height="64" fill="#cfd8c8" stroke="#8c9a80" stroke-width=".8"/><rect x="${x - 30}" y="233" width="36" height="4" fill="#6f8a5c"/>${w(-23, 244, 2)}${w(-23, 260, 2)}`;
+    s += `<rect x="${x + 4}" y="270" width="34" height="30" fill="#e2e6dc" stroke="#8c9a80" stroke-width=".8"/><rect x="${x + 3}" y="267" width="36" height="4" fill="#6f8a5c"/>${w(9, 279, 3)}<path d="M${x + 43} 300L${x + 44.5} 188H${x + 49.5}L${x + 51} 300z" fill="#ece7dc" stroke="#8f8878" stroke-width=".8"/>`;
+    return { s, sx: x + 47, sy: 184 };
+  }
   const big = p.type !== 'acCoal';
   const bh = big ? 96 : 62, top = 300 - bh;
   const stTop = { acCoal: 186, bigCoal: 136, oilFire: 128, lngFire: 122 }[p.type] || 150;
@@ -516,7 +524,7 @@ export function plantTownSvg(st) {
     .map((p, i) => {
       const D = Gm.PLANTS[p.type];
       const { s, sx, sy } = plantTownBody(p);
-      const smoke = `<g class="tsmokes">${[0, 1, 2].map((j) => `<circle cx="${sx}" cy="${sy}" r="${p.type === 'dcCoal' ? 5 : 7}" fill="${p.type === 'lngFire' || p.type === 'ccFire' ? '#eef1f4' : '#cfd3dc'}" class="tsmoke" style="animation-delay:${(j * 1.05).toFixed(2)}s"/>`).join('')}</g>`;
+      const smoke = `<g class="tsmokes">${[0, 1, 2].map((j) => `<circle cx="${sx}" cy="${sy}" r="${p.type === 'dcCoal' ? 5 : 7}" fill="${p.type === 'lngFire' || p.type === 'ccFire' || p.type === 'bio' ? '#eef1f4' : '#cfd3dc'}" class="tsmoke" style="animation-delay:${(j * 1.05).toFixed(2)}s"/>`).join('')}</g>`;
       const build = p.build ? `<g stroke="#d1862b" stroke-width="1.6" fill="none"><path d="M${p.x - 44} 300 V214 M${p.x - 44} 216 H${p.x + 6} M${p.x - 44} 230 L${p.x + 4} 216"/></g><text x="${p.x}" y="248" text-anchor="middle" font-size="10" font-weight="700" fill="#ffd36b">工事中</text>` : '';
       const more = i === st.plants.length - 1 && st.plantMore ? ` ほか ${st.plantMore} 台` : '';
       return `<g data-k="plant" data-did="${p.id}" data-plant="${p.id}" class="tobj tplant${p.run ? ' trun' : ''}${N ? (p.run ? ' tplit' : ' tpdk') : ''}${p.build ? ' tpbuild' : ''}">
@@ -788,7 +796,7 @@ export function townObjectInfo(g, townId, key, sub = null, lc = null) {
       const stt = Gm.plantStatus(g, L, p);
       const out = g.last?.plants?.[p.id] || 0;
       title = `${D.name} ${kw(p.kw)}`;
-      text = `${p.readyAt > g.t ? '工事中' : p.modAt > g.t ? '改造中' : `${stt.label}（いま ${kw(out)}）`}。送電端の効率 いま ${(eff * 100).toFixed(1)}%（上限 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）、燃料は${Gm.FUELS[fk]?.name || '石炭'}で燃料費 ${(Gm.fuelPrice(g, g.t, p.site, fk) / eff).toFixed(1)} 円/kWh。${p.type === 'dcCoal' ? '蒸気機関で直流発電機を回す。' : 'ボイラで蒸気をつくり、タービンで発電機を回す。'}「発電所を見る」で中の流れと T-s 線図を見られる。`;
+      text = `${p.readyAt > g.t ? '工事中' : p.modAt > g.t ? '改造中' : `${stt.label}（いま ${kw(out)}）`}。送電端の効率 いま ${(eff * 100).toFixed(1)}%（上限 ${(Gm.plantTop(p) * 100).toFixed(1).replace(/\.0$/, '')}%）、燃料は${Gm.FUELS[fk]?.name || '石炭'}で燃料費 ${(Gm.fuelPrice(g, g.t, p.site, fk, p) / eff).toFixed(1)} 円/kWh。${p.type === 'dcCoal' ? '蒸気機関で直流発電機を回す。' : 'ボイラで蒸気をつくり、タービンで発電機を回す。'}「発電所を見る」で中の流れと T-s 線図を見られる。`;
       return { key, title, text, units: base.units, pic: null, plants: list.map((x, i) => ({ id: x.id, label: `${list.length > 1 ? `#${i + 1} ` : ''}${Gm.PLANTS[x.type].short} ${kw(x.kw)}`, on: x.id === p.id })) };
     }
     case 'ctrl': {

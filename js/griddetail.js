@@ -32,6 +32,7 @@ import { stabSec } from './gridstabui.js';
 import { wireChoices, wireLine } from './gridwireui.js';
 import { roofTownHtml, vreDetailHtml } from './gridvreui.js';
 import { geoLineHtml } from './gridgeoui.js'; // 1.72.0
+import { bioLineHtml } from './gridbioui.js'; // 1.85.0
 
 const govDraft = new Map();
 const VAR_UNITS = ['transmission-1-U07', 'power-system-U07', 'power-system-U08', 'power-system-U09', 'power-system-U10', 'power-system-U11', 'denken2-denryoku-U05', 'machinery-1-U08'];
@@ -267,7 +268,7 @@ export function nodePanel(g, lc, id) {
     const coalP = plants.find((p) => Gm.PLANTS[p.type].coal);
     if (coalP) {
       const fk = Gm.plantFuel(coalP);
-      const cost = Gm.fuelPrice(g, t, coalP.site, fk) / Gm.plantEff(coalP, lc, g);
+      const cost = Gm.fuelPrice(g, t, coalP.site, fk, coalP) / Gm.plantEff(coalP, lc, g);
       chips.push(dChip('燃料費', `${cost.toFixed(1)} 円/kWh`));
     }
   } else if (fcs.length || n.fc) {
@@ -375,6 +376,7 @@ export function nodePanel(g, lc, id) {
       flowLine = `<p class="small">今日の川の水 ${Math.round(fk * 100)}%（${Gm.flowState(fk)}・${Gm.FLOW_REGION_NAME[reg]}${g.flow?.[reg]?.rain ? '・雨' : ''}）${p.type === 'ror' && fk > 1 ? '。流れ込み式は定格までしか出せない' : ''}</p>`;
     }
     if (Gm.isGeo(p) && p.readyAt <= t) flowLine = geoLineHtml(g, p); // 1.72.0
+    if (Gm.isBio(p)) flowLine = bioLineHtml(g, p); // 1.85.0
     const turbTag = Gm.isHydroType(p.type) && p.turb && Gm.TURBINES[p.turb] ? (() => {
       const parts = [
         Gm.TURBINES[p.turb].short,
@@ -382,7 +384,7 @@ export function nodePanel(g, lc, id) {
         p.turbWork && p.turbWork.until > t ? `水車の取り替え中 ${p.turbWork.n + 1}/${p.turbWork.units} 台` : '',
       ].filter(Boolean);
       return `（${parts.join('・')}）`;
-    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : Gm.isCc(p) ? `（${Gm.ccClass(p).name}・${Gm.CC_AXES[Gm.ccMulti(p) ? 'multi' : 'single'].short}）` : Gm.isGeo(p) ? `（${Gm.GEO_MODES[p.gm]?.name || ''}）` : '';
+    })() : Gm.rxOf(p) ? `（${Gm.rxOf(p).short}）` : Gm.isCc(p) ? `（${Gm.ccClass(p).name}・${Gm.CC_AXES[Gm.ccMulti(p) ? 'multi' : 'single'].short}）` : Gm.isGeo(p) ? `（${Gm.GEO_MODES[p.gm]?.name || ''}）` : Gm.isBio(p) ? `（${Gm.BIO_FUELS[p.bf]?.short || ''}）` : '';
     return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${turbTag}${p.proto ? '（試作）' : ''}${Gm.plantModTag(p) ? `（${A.esc(Gm.plantModTag(p))}）` : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns">${Gm.plantViewable(p) ? `<button class="btn small" data-plantview="${p.id}">見る</button>` : ''}<button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${flowLine}${Cu.plantCtrlLine(g, p)}${fuelLine}${govLine}${voltLine}${inspLine}${dualLine}${wasteLine}</div>`;
   }).join('') : '<p class="small">なし</p>';
   const subProtUnits = [...new Set([...((lc.tables || Gm.gridTables(null)).gate.prot || Gm.GATES.prot), ...((lc.tables || Gm.gridTables(null)).gate.tr || Gm.GATES.tr)])];

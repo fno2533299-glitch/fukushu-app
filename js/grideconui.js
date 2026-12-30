@@ -302,7 +302,7 @@ export function plantDetailEconHtml(g, lc, p) {
     const fName = Gm.FUELS[fk]?.name || '石炭';
     const eff0 = Gm.plantEff(p, lc, g);
     const effNow = x > 1e-6 ? Gm.partEff(p, lc, g, x) : null;
-    const cost = Gm.fuelPrice(g, g.t, p.site, fk) / eff0;
+    const cost = Gm.fuelPrice(g, g.t, p.site, fk, p) / eff0;
     const haul = Gm.isJapan(g) && Gm.FUELS[fk]?.haul ? `・運び代 ${haulShort(g, p.site)}` : '';
     const effLine = effNow != null
       ? `効率 定格 ${(eff0 * 100).toFixed(1)}%・いま ${(effNow * 100).toFixed(1)}%（出力 ${Math.round(x * 100)}%）`

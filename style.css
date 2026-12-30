@@ -570,7 +570,7 @@ button.tile:active { border-color: var(--primary); }
 /* ---- 動く系統（1.5.0） ---- */
 :root {
   --gline: #2f6fdf; --gdc: #a8743a; --gcoal: #5a5f68; --ghydro: #2f9bd6;
-  --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8; --ggeo: #b8476b; --gpv: #d79a00; --groof: #ecd07a; --gwind: #5d9c4a; --gbat: #86a800; --gnet: #c2378a;
+  --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8; --ggeo: #b8476b; --gbio: #8a6a3a; --gpv: #d79a00; --groof: #ecd07a; --gwind: #5d9c4a; --gbat: #86a800; --gnet: #c2378a;
   --glit: #ffe9a3; --gdark: #4a4e57; --gidle: #f1efe9; --gidleplant: #b9bcc2;
   --gsnow: #e7eef6; --gmount: #cfc9bb; --griver: #9cc7e8;
   --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26); --gfnight: rgba(30, 44, 110, .14); --gfmoon: #5b6aa8; --gfsun: #e0a21a;
@@ -578,7 +578,7 @@ button.tile:active { border-color: var(--primary); }
 @media (prefers-color-scheme: dark) {
   :root {
     --gline: #7aa6f5; --gdc: #d2a063; --gcoal: #a9aeb7; --ghydro: #63bdec;
-    --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0; --ggeo: #ec86a6; --gpv: #f0bd3a; --groof: #b89a4a; --gwind: #8ac873; --gbat: #c2dc3f; --gnet: #f07fc0;
+    --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0; --ggeo: #ec86a6; --gbio: #c9a56b; --gpv: #f0bd3a; --groof: #b89a4a; --gwind: #8ac873; --gbat: #c2dc3f; --gnet: #f07fc0;
     --glit: #c9a43c; --gdark: #15171b; --gidle: #33373e; --gidleplant: #5c616a;
     --gsnow: #39414d; --gmount: #4b4a45; --griver: #3f6c8f;
     --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32); --gfnight: rgba(120, 140, 230, .16); --gfmoon: #aab6ec; --gfsun: #f2c14e;
@@ -1031,6 +1031,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmap .gasset.k-pv { --gi: var(--gpv); }
 .gmap .gasset.k-wind, .gmap .gasset.k-owind { --gi: var(--gwind); }
 .gmap .gasset.k-geo { --gi: var(--ggeo); }
+.gmap .gasset.k-bio { --gi: var(--gbio); }
 .gmap .gasset.k-bess { --gi: var(--gbat); }
 .gmap .gi-led { fill: var(--muted); stroke: var(--card); stroke-width: .8; }
 .gmap .s-run .gi-led { fill: #ff9d2e; }
@@ -1476,6 +1477,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gm-coal { background: var(--gcoal); }
 .gm-oil { background: var(--goil); }
 .gm-lng { background: var(--glng); }
+.gm-wood { background: var(--gbio); }
 .gm-nuclear { background: var(--gnuc); }
 .gm-pv { background: var(--gpv); }
 .gm-roof { background: var(--groof); }
@@ -2750,6 +2752,11 @@ button.gyresbtn .go { color: var(--primary); margin-left: 4px; font-weight: 700;
 .ggeoax { fill: none; stroke: var(--line); stroke-width: 1; }
 .ggeonow { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
 .ggeot { font-size: 9.5px; fill: var(--muted); }
+.gbioland { fill: color-mix(in srgb, var(--gwind) 14%, var(--card)); }
+.gbioarea { fill: var(--gbio); fill-opacity: 0.2; stroke: var(--gbio); stroke-width: 1.6; }
+.gbiotree { fill: var(--muted); opacity: 0.45; }
+.gbiotree.on { fill: var(--gwind); opacity: 1; }
+.gbiolab { fill: var(--text); paint-order: stroke; stroke: var(--card); stroke-width: 3; }
 .ggeokey i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 
 /* 1.82.0 洋上風力：並びと後流の図・費用の内訳（gridowui.js・gridowview.js） */

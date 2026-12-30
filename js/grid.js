@@ -6,6 +6,7 @@ export * from './griddata.js';
 export * from './gridcc.js'; // 1.69.0 コンバインドサイクル発電
 export * from './gridgeo.js'; // 1.72.0 地熱発電
 export * from './gridow.js'; // 1.82.0 洋上風力
+export * from './gridbio.js'; // 1.85.0 木質バイオマス発電
 export * from './gridnet.js';
 export * from './gridevents.js';
 export * from './gridstep.js';

@@ -5,6 +5,7 @@ import * as L from './logic.js';
 import { JAPAN_NODES } from './japan.js';
 import * as J from './gridjapan.js';
 import { ccLo, ccMin, ccTop, isCc } from './gridcc.js';
+import { bioLo, bioTop, isBio } from './gridbio.js';
 import { addReport, migrateApps121 } from './gridevents.js';
 import { CABLE_K, perfNow } from './gridbuild.js';
 import { ctrlMaintBase } from './gridctrl.js';
@@ -47,6 +48,8 @@ export const FUELS = {
   lng: { name: 'LNG', base: 1.2, haul: false },
   nuclear: { name: '核燃料', base: 0.1, haul: false },
 };
+// 1.85.0 木：値段は発電所ごと（gridbio.js の bioPrice）で、石炭・石油の値動きにつられない。毎日の値動き・スポットの記録に入れないように、数え上げには出さない
+Object.defineProperty(FUELS, 'wood', { value: { name: '木', base: 2, haul: false }, enumerable: false });
 export function initFuel() {
   const f = {};
   for (const [k, F] of Object.entries(FUELS)) {
@@ -72,6 +75,8 @@ export const PLANTS = {
   pumped: { name: '揚水発電所', short: '揚水', era: 6, ac: true, coal: false, start: 0, min: 0, bs: true, build: 900, gates: ['gen', 'hydro', 'pumped'], masteredGate: true, perf: 'pumped', at: 'pumped', sizes: [[100000, 300000], [250000, 650000], [500000, 1150000], [1200000, 2400000, { blueprint: 'bigPump' }]] },
   // 1.72.0 地熱：燃料なし・天気に左右されない。出せる上限は地点の蒸気で決まり、少しずつ減る（gridgeo.js）
   geo: { name: '地熱発電所', short: '地熱', era: 6, ac: true, coal: false, start: 0, min: 0, bs: false, build: 1200, gates: ['gen', 'geo'], perf: 'geo', at: 'geo', sizes: [[10000, 90000], [20000, 165000], [30000, 235000], [50000, 370000]] },
+  // 1.85.0 木質バイオマス：効率・出せる上限は大きさと木の水分、燃料の値段は集める範囲で変わる（gridbio.js）。eff は 5,000 kW・6 か月乾かした木の値
+  bio: { name: 'バイオマス火力', short: 'バイオマス', era: 7, ac: true, coal: true, fuel: 'wood', eff: [0.156, 0.179], start: 8, min: 0.5, bs: false, build: 336, gates: ['gen', 'coal', 'bio'], perf: 'coal', at: 'town', sizes: [[5000, 25000], [10000, 45000], [20000, 82000], [50000, 190000], [75000, 280000], [112000, 405000]] },
   // 1.54.0 太陽光・風力（燃料も起動もいらない。出力は日射と風で決まる。計算は gridvre.js）
   pv: { name: '太陽光発電所', short: '太陽光', era: 7, ac: true, coal: false, start: 0, min: 0, bs: false, build: 168, gates: ['pv'], perf: 'pv', at: 'town', sizes: [[10000, 25000], [30000, 75000], [100000, 250000], [300000, 750000], [1000000, 2500000]] },
   // 1.56.0 蓄電池（出力の 4 時間分・往復 85%。計算は gridbess.js）
@@ -272,7 +277,7 @@ export const NUC_VIEW = {
 };
 export const plantViewable = (p) => {
   const t = typeof p === 'string' ? p : p?.type;
-  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire' || t === 'geo' || t === 'owind';
+  return !!PLANT_VIEW[t] || !!HYDRO_VIEW[t] || t === 'nuclear' || t === 'ccFire' || t === 'geo' || t === 'owind' || t === 'bio';
 };
 // 1.36.0 火力の改造：方式・燃料・発電機の冷却は発電所ごとに持つ（p.cyc・p.fuel・p.h2。なければ建てたときの形）
 export const FUEL_H = { coal: 25000, oil: 41000, lng: 54000 };
@@ -311,8 +316,8 @@ export function plantChain(p) {
   return { cycKey, boiler, cyc, gen, aux, top, fuel };
 }
 // 送電端の効率の上限（plantEff の hi。改造していなければ表の eff[1]。毎時の計算で何度も呼ぶので、改造なしは鎖を作らない）
-export const plantTop = (p) => (isCc(p) ? ccTop(p) : plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : (rxOf(p) || PLANTS[p.type]).eff[1]);
-export const plantLo = (p) => (isCc(p) ? ccLo(p) : (rxOf(p) || PLANTS[p.type]).eff[0]); // 下限（1.52.0 原子力は炉型ごと）
+export const plantTop = (p) => (isCc(p) ? ccTop(p) : isBio(p) ? bioTop(p) : plantModded(p) ? plantChain(p)?.top ?? PLANTS[p.type].eff[1] : (rxOf(p) || PLANTS[p.type]).eff[1]);
+export const plantLo = (p) => (isCc(p) ? ccLo(p) : isBio(p) ? bioLo(p) : (rxOf(p) || PLANTS[p.type]).eff[0]); // 下限（1.52.0 原子力は炉型ごと）
 // 1 時間に燃やす燃料 B ＝ 3600P ÷（η_発電端 × H）（t/h）。effSend：いまの送電端効率（plantEff）。η_発電端 ＝ effSend ÷（1 − 所内率）
 export function plantFuelTph(p, kw, effSend) {
   const type = typeof p === 'string' ? p : p?.type;
@@ -764,6 +769,7 @@ export const GATES = {
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'], // 1.56.0 蓄電池
   cc: ['generation-U07', 'denken3-denryoku-U02', 'denken2-denryoku-U02'], // 1.69.0 コンバインドサイクル
   geo: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.72.0 地熱
+  bio: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.85.0 バイオマス
 };
 export const PERF = {
   dc: ['denken3-riron-U03'],
@@ -794,7 +800,7 @@ export const PERF = {
   bess: ['generation-U11', 'denken3-denryoku-U04', 'denken2-denryoku-U04', 'denken3-kikai-U08'],
   geo: ['generation-U10', 'denken3-denryoku-U04', 'denken2-denryoku-U04'], // 1.72.0 建設費の値引きと工期
 };
-export const GATE_NAMES = { geo: '地熱発電', cc: 'コンバインドサイクル発電', stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
+export const GATE_NAMES = { bio: 'バイオマス発電', geo: '地熱発電', cc: 'コンバインドサイクル発電', stab: '安定度', pv: '太陽光発電', wind: '風力発電', bess: '電力貯蔵（蓄電池）', dc: '直流の配電・発電所', gen: '交流発電機（三相）', tr: '変圧器・変電所', coal: '火力（石炭・重油・LNG）', hydro: '水力', nuclear: '原子力', pumped: '揚水発電', line: '送電線', dist: '配電（3.3 kV）', freq: '周波数・ガバナ・予備力', econ: '給電の優先順位', prot: '保護', insul: 'がいし・架空地線・相間スペーサ', pf: '進相コンデンサ', rel: '信頼度', hzConv: '周波数をそろえる工事', conv: '電鉄用の変換所', dualHz: '両サイクル（50/60 Hz）', fc: '周波数変換所', cable: '海底ケーブル', reactor: '分路リアクトル', hvdc: '直流送電（交直変換所）', ctrl: '給電指令所', comm: '電力線搬送', tele: '遠方監視制御', afc: 'AFC（自動周波数調整）', micro: 'マイクロ波の回線', hydroTh: '水火力協調', cdt: '総合自動給電', uc: '起動停止計画', vector: 'ベクトル制御', cycle: '熱サイクル', genCool: '発電機の冷却', loop: '送電線の輪（単位法・ループ潮流）', sps: '事故波及と信頼度制御', var: '調相', tap: 'タップ（電圧調整）', vqc: 'VQC（電圧・無効電力制御）', turbine: '水車' };
 // 設計図（大型・特殊）：その単元の試験レベルに正解、または関係する外部試験の科目で取れる点が満点の3割以上
 export const BLUEPRINTS = {
   bigCoal: { name: '大型の石炭火力', units: ['denken2-denryoku-U02'] },

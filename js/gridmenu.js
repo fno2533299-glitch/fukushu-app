@@ -46,7 +46,7 @@ export function typeStatus(lc, kind, key, g = null) {
 
 // ---- 地点のメニューの項目 ----
 // メニューに出す短い名前（丸いボタンの横の文字）
-export const SHORT = { pv: '太陽光', wind: '風力', owind: '洋上風力', bess: '蓄電池', dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', ccFire: 'コンバインド', nuclear: '原子力', geo: '地熱', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
+export const SHORT = { pv: '太陽光', wind: '風力', owind: '洋上風力', bess: '蓄電池', dcCoal: '直流の火力', acCoal: '石炭火力', bigCoal: '大型火力', oilFire: '重油火力', lngFire: 'LNG 火力', ccFire: 'コンバインド', bio: 'バイオマス', nuclear: '原子力', geo: '地熱', ror: '水力 流れ込み', pond: '水力 調整池', dam: '水力 ダム', pumped: '揚水', tr: '変圧器', lab: '研究所', rotary: '回転変流機', mercury: '水銀整流器', fcMercury: 'FC（水銀）', fcThyristor: 'FC（サイリスタ）' };
 // その地点で建てられる種類（時代が先すぎるものは出さない。学習の条件を満たさないものは灰色 ok: false）
 export function buildChoices(g, lc, id) {
   const n = Gm.nodeOf(g, id);
@@ -623,6 +623,7 @@ export function genMixOf(y) {
     { key: 'coal', name: '石炭', v: g0.coal || 0 },
     { key: 'oil', name: '重油', v: g0.oil || 0 },
     { key: 'lng', name: 'LNG', v: g0.lng || 0 },
+    { key: 'wood', name: 'バイオマス', v: g0.wood || 0 }, // 1.85.0
     { key: 'nuclear', name: '原子力', v: g0.nuclear || 0 },
     { key: 'geo', name: '地熱', v: g0.geo || 0 }, // 1.72.0
     { key: 'wind', name: '風力', v: g0.wind || 0 }, // 1.54.0
@@ -632,7 +633,7 @@ export function genMixOf(y) {
   const total = items.reduce((a, x) => a + x.v, 0);
   if (!(total > 1e-6)) return null;
   for (const x of items) x.pct = Math.round((x.v / total) * 100);
-  const thermal = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0);
+  const thermal = (g0.coal || 0) + (g0.oil || 0) + (g0.lng || 0) + (g0.wood || 0);
   const hydro = g0.hydro || 0;
   const nuclear = g0.nuclear || 0;
   return {
