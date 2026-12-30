@@ -332,7 +332,7 @@ export const TECHS = [
   { id: 'pvGrid', era: 7, year: 1992, conf: true, name: '太陽光発電とパワーコンディショナ', gates: ['pv'], k: 25, days: 12, opens: [{ plant: 'pv' }], opensText: '太陽光発電所', src: 'ATOMICA 01-05-01-05（余剰電力の買取り 1992）' },
   { id: 'dayHeat', era: 7, year: 2022, conf: false, opt: true, after: 'nightP', name: '昼に沸かす給湯機', gates: ['pv'], k: 22, days: 10, opens: [{ night: true }], opensText: '温水器の湯を、太陽光の出る昼に沸かす切り替え', src: '経済産業省の審議会資料（原文は未確認）' }, // 1.59.0
   { id: 'gfm', era: 7, year: null, yearText: '2020 年代（研究が進む）', conf: false, opt: true, after: 'bess', name: 'グリッドフォーミング', gates: ['bess'], k: 25, days: 12, opens: [{ gfm: true }], opensText: '蓄電池に慣性の働き（建ててある蓄電池にも効く）', src: '国の研究開発は 2022〜2026 年度（NEDO。原文は未確認）' }, // 1.57.0
-  { id: 'bess', era: 7, year: 2015, conf: true, name: '大型の蓄電池', gates: ['bess'], k: 25, days: 12, opens: [{ plant: 'bess' }], opensText: '蓄電池', src: '南早来変電所の蓄電池 15 MW・60 MWh（2015 年 12 月。住友電工の資料）' },
+  { id: 'bess', era: 7, year: 2015, conf: true, name: '大型の蓄電池', gates: ['bess'], k: 25, days: 12, opens: [{ plant: 'bess' }], opensText: '蓄電池（リチウムイオン・NAS・レドックスフロー）', src: '南早来変電所の蓄電池 15 MW・60 MWh（2015 年 12 月。住友電工の資料）' },
 ];
 
 export const techOf = (id) => TECHS.find((t) => t.id === id) || null;

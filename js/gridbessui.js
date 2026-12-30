@@ -1,4 +1,5 @@
 // 1.56.0 蓄電池の画面：建てる画面の説明、発電所の詳細、需給パネルの節とグラフの帯、1 年のリザルト
+// 1.76.0 電池の種類（リチウムイオン・NAS・レドックスフロー）を選ぶカードとしくみの図、電池の取り替え・タンクの追加
 import * as Gm from './grid.js';
 import { bessInertia } from './gridinertiaui.js';
 import { info } from './help.js';
@@ -39,22 +40,66 @@ const cutDay = (g) => {
   const l = (g.econDays || []).slice(-7);
   return l.length ? l.reduce((a, d) => a + (d.curtail || 0), 0) / l.length : g.econCur?.curtail || 0;
 };
-// 建てる画面
-export function bessBuildHtml(g, size) {
-  const c = cutDay(g);
-  return `<div class="gvbuild"><p class="small">${kw(size)} で <b>${Gm.BESS_HOURS} 時間分</b>（${mwh(size * Gm.BESS_HOURS)}）・往復 <b>${p0(Gm.BESS_EFF)}</b>${info('bess')}</p>
-    <p class="small">${c > 1 ? `いまの系統で抑えている量：1 日に <b>${mwh(c)}</b>。このうち、この電池に入るのは 1 日に ${mwh(Math.min(c, (size * Gm.BESS_HOURS) / Gm.BESS_EFF))} まで` : 'いまは余りがないので、夕方の山を削る働きだけ'}</p>
+// ---- 1.76.0 電池の種類：1 行の説明・史実・しくみの図 ----
+export const BESS_LINE = {
+  li: 'リチウムイオンが、正極と負極の間を行き来して充電と放電をする。電池の中の損失が少なく、小さな場所に多くためられる。くり返し使うと、容量が少しずつ減る',
+  nas: '負極にナトリウム、正極に硫黄を使い、間をセラミックス（ベータアルミナ）で仕切る。どちらも溶けた状態で使うので、止まっている間も約 300 ℃ に保つ。その保温にも電気を使う',
+  rf: 'バナジウムを溶かした液をポンプで回し、セルの中でイオンの価数を変えて充電と放電をする。常温で動く。出力はセル、ためる量はタンクの大きさで決まるので、建てたあとでもタンクを足せる',
+};
+const BESS_FACT = { li: '東北電力の南相馬変電所（4 万 kW・4 万 kWh）', nas: '九州電力の豊前蓄電池変電所（5 万 kW・30 万 kWh、2016 年）', rf: '北海道電力の南早来変電所（1.5 万 kW・6 万 kWh、2015 年）' };
+const T = (x, y, s, a = 'middle') => `<text x="${x}" y="${y}" text-anchor="${a}" class="ggeot">${s}</text>`;
+const PIC = {
+  li: () => `<rect x="60" y="22" width="52" height="74" rx="4" class="gbk-a"/><rect x="218" y="22" width="52" height="74" rx="4" class="gbk-b"/><path d="M165 18V100" class="gbk-sep"/>${[34, 50, 66, 82].map((y, i) => `<circle cx="${130 + ((i * 23) % 70)}" cy="${y}" r="6" class="gbk-ion"/>`).join('')}
+    <path d="M124 108H206M200 104l6 4-6 4" class="gbk-ar"/>${T(86, 62, '負極')}${T(244, 62, '正極')}${T(86, 14, '炭素')}${T(244, 14, 'リチウムの酸化物')}${T(165, 12, 'セパレータ')}${T(165, 124, '放電：リチウムイオンが正極へ')}`,
+  nas: () => `<rect x="82" y="16" width="166" height="88" rx="8" class="gbk-hot"/><rect x="98" y="26" width="134" height="70" rx="5" class="gbk-b"/><rect x="136" y="26" width="58" height="62" rx="5" class="gbk-sep2"/><rect x="142" y="26" width="46" height="56" rx="4" class="gbk-a"/>
+    ${T(165, 58, 'Na')}${T(117, 58, 'S')}${T(213, 58, 'S')}${T(4, 40, '断熱容器', 'start')}${T(4, 53, '約 300 ℃', 'start')}<path d="M54 44H82" class="gbk-ld"/>${T(326, 40, 'ベータ', 'end')}${T(326, 53, 'アルミナ', 'end')}<path d="M284 44L193 66" class="gbk-ld"/>${T(165, 124, '放電：ナトリウムイオンがベータアルミナを通って硫黄へ')}`,
+  rf: () => `<rect x="14" y="34" width="70" height="62" rx="6" class="gbk-a"/><rect x="246" y="34" width="70" height="62" rx="6" class="gbk-b"/><rect x="136" y="26" width="58" height="60" rx="3" class="gbk-cell"/><path d="M165 26V86" class="gbk-sep"/>
+    <path d="M49 34V18H146V26M84 88H146V86M281 34V18H184V26M246 88H184V86" class="gbk-pipe"/><circle cx="110" cy="88" r="7" class="gbk-pump"/><circle cx="220" cy="88" r="7" class="gbk-pump"/>
+    ${T(49, 62, '負極液')}${T(49, 76, 'V²⁺/V³⁺')}${T(281, 62, '正極液')}${T(281, 76, 'V⁴⁺/V⁵⁺')}${T(165, 99, 'セル')}${T(110, 108, 'ポンプ')}${T(220, 108, 'ポンプ')}${T(165, 124, 'タンクを大きくすると、ためる量だけが増える')}`,
+};
+export const bessPic = (bt) => `<svg class="gbkpic" viewBox="0 0 330 130" role="img" aria-label="${Gm.BESS_KINDS[bt].name}のしくみ">${PIC[bt]()}</svg>`;
+const fadeText = (K) => `1,000 回ぶん出し入れすると、容量が約 ${(K.fade * 1e5).toFixed(K.fade * 1e5 < 2 ? 1 : 0)}% 減る`;
+function kindHtml(g, size, spec) {
+  const K = Gm.BESS_KINDS[spec.bt], day = Gm.bessDayEff(spec.bt, spec.bh);
+  const btns = Object.entries(Gm.BESS_KINDS).map(([k, X]) => `<button type="button" class="gturbbtn gbkbtn${k === spec.bt ? ' on' : ''}" data-bbt="${k}"><b>${X.short}</b><small>${X.hours.join('・')} 時間分</small></button>`).join('');
+  const hours = K.hours.length > 1 ? `<div class="gseg gsizes">${K.hours.map((h) => `<button type="button" class="btn small ${h === spec.bh ? 'on' : ''}" data-bbh="${h}">${h} 時間分</button>`).join('')}</div>` : '';
+  return `<p class="small">電池の種類${info('bess')}（建てたあとは変えられない）</p><div class="gturbgrid grxgrid">${btns}</div><p class="small">${BESS_LINE[spec.bt]}</p>${bessPic(spec.bt)}${hours}
+    <p class="small">${kw(size)} で <b>${spec.bh} 時間分</b>（${mwh(size * spec.bh)}）・往復 <b>${p0(day)}</b>${K.heat ? `（毎日 1 回使いきるとき。保温に 1 日 ${mwh(24 * K.heat * size)}。あまり使わないと、保温の割合が増えて効率が下がる）` : ''}</p>
+    <p class="small">${fadeText(K)}${K.cell ? '。減ったら、電池を取り替えられる' : `。タンクを足すと、${K.max} 時間分まで伸ばせる`}</p><p class="small">史実の例：${BESS_FACT[spec.bt]}</p>`;
+}
+// 建てる画面（spec＝{ bt, bh }）
+export function bessBuildHtml(g, size, spec = null) {
+  const c = cutDay(g), eff = spec ? Gm.bessDayEff(spec.bt, spec.bh) : Gm.BESS_EFF, hrs0 = spec ? spec.bh : Gm.BESS_HOURS;
+  return `<div class="gvbuild">${spec ? kindHtml(g, size, spec) : `<p class="small">${kw(size)} で <b>${Gm.BESS_HOURS} 時間分</b>（${mwh(size * Gm.BESS_HOURS)}）・往復 <b>${p0(Gm.BESS_EFF)}</b>${info('bess')}</p>`}
+    <p class="small">${c > 1 ? `いまの系統で抑えている量：1 日に <b>${mwh(c)}</b>。このうち、この電池に入るのは 1 日に ${mwh(Math.min(c, (size * hrs0) / eff))} まで` : 'いまは余りがないので、夕方の山を削る働きだけ'}</p>
     <p class="small">周波数を支える力：<b>${kw(size / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz</b>（調定率 2%。同じ大きさの火力は 5% で ${kw(size / (0.05 * (g.hz || 50)))}/Hz）</p><p class="small">${bessInertia(g)}</p></div>`;
 }
 // 発電所の詳細
 export function bessDetailHtml(g, p) {
-  if (p.readyAt > g.t) return `<p class="small">${Gm.BESS_HOURS} 時間分・往復 ${p0(Gm.BESS_EFF)}</p>`;
-  const u = Gm.bessUsable(p), k = Math.min(1, u / (p.kw * Gm.BESS_HOURS));
+  const K = Gm.bessKind(p), day = K ? Gm.bessDayEff(p.bt, p.bh) : Gm.BESS_EFF;
+  if (p.readyAt > g.t) return `<p class="small">${K ? p.bh : Gm.BESS_HOURS} 時間分・往復 ${p0(day)}</p>`;
+  const u = Gm.bessUsable(p), k = Math.min(1, u / (p.kw * Gm.bessHours(p)));
   const b = p.bday?.d === Math.floor(Math.max(0, g.t - 1) / 24) ? p.bday : { i: 0, o: 0 };
   const gov = u >= p.kw - 1e-6 ? `周波数を支えている（調定率 2%・${kw(p.kw / (Gm.BESS_DROOP * (g.hz || 50)))}/Hz）。${bessInertia(g)}` : '残りが 1 時間分より少ないので、周波数を支える働きは休み';
   return `<div class="gbatbar" role="img" aria-label="残り ${p0(k)}"><i style="width:${(k * 100).toFixed(1)}%"></i></div>
     <p class="small">残り <b>${p0(k)}</b>（全力で ${hrs(u / p.kw)} 時間分・${mwh(u)}）${info('bess')}</p>
-    <p class="small">きょう 入れた ${mwh(b.i)} ・ 出した ${mwh(b.o)}</p><p class="small">${gov}</p>`;
+    <p class="small">きょう 入れた ${mwh(b.i)} ・ 出した ${mwh(b.o)}</p><p class="small">${gov}</p>${K ? kindDetail(g, p, K) : ''}`;
+}
+// 種類のある蓄電池：容量の残り・保温・工事
+const WORK_BTN = { cell: '電池を取り替える', tank: 'タンクを足す' };
+function kindDetail(g, p, K) {
+  const cap = Gm.bessCapK(p);
+  const line = `満タンで ${hrs(Gm.bessHours(p))} 時間分。これまでに ${Math.floor(p.cyc || 0).toLocaleString('ja-JP')} 回ぶん使い、容量は建てたときの <b>${(cap * 100).toFixed(cap > 0.9995 ? 0 : 1)}%</b>`;
+  const work = p.bwk ? `<p class="small">${Gm.BESS_WORK_NAME[p.bwk.k]}の途中（あと ${Math.max(1, Math.ceil((p.bwk.at - g.t) / 24))} 日）。充電と放電は続ける</p>`
+    : K.cell && cap <= 0.97 ? `<p><button class="btn small" data-bwork="${p.id}:cell">${WORK_BTN.cell}</button></p>` : K.tank && p.bh + K.tank <= K.max ? `<p><button class="btn small" data-bwork="${p.id}:tank">${WORK_BTN.tank}</button></p>` : '';
+  return `<p class="small">${line}</p>${K.heat ? `<p class="small">約 300 ℃ に保つために、1 日 ${mwh(24 * K.heat * p.kw)} を使っている</p>` : ''}${work}`;
+}
+// 工事の画面の文（払う所は griddetail.js）
+export function bessWorkHtml(q) {
+  const p = q.plant, K = Gm.bessKind(p);
+  return `<h2>${WORK_BTN[q.k]}</h2><p>${q.k === 'cell'
+    ? `減った容量が元に戻る：満タンで ${hrs(p.bh * q.from)} 時間分 → <b>${p.bh} 時間分</b>。変換装置や建物は、そのまま使う。`
+    : `電解液とタンクを ${K.tank} 時間分足す：${q.from} 時間分 → <b>${q.to} 時間分</b>（${mwh(p.kw * q.to)}）。セルは変えないので、出力は ${kw(p.kw)} のまま。`}</p><p class="small">工事の間も、充電と放電は続ける。</p>`;
 }
 // 需給パネルの節
 export function bessSupply(g) {

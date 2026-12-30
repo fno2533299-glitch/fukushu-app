@@ -6,6 +6,7 @@ import {
   YEAR_DAYS, buildPrice, defaultTurbine, ERAS, HYDRO_VIEW, hydroCavK, hydroHeadOf, hydroTurbEtaOf, hydroUnits, nodeOf, PLANT_VIEW, plantChain, plantCyc, plantEra, plantFuel, plantMin, PLANTS, TURBINES, turbineAllowed, turbOff,
 } from './griddata.js';
 import { geoDecay, geoSteam, geoUsed, geoWellRatio, geoWells, GEO_WELL_K, isGeo } from './gridgeo.js';
+import { BESS_KINDS, bessCapK, bessHeat, bessKind, bessPartK, storeMax } from './gridbess.js'; // 1.76.0
 import { addReport, fmtKw, note } from './gridevents.js';
 import { buildHours, eraStatus } from './gridbuild.js';
 import { fuelPrice, plantEff } from './gridnet.js';
@@ -353,6 +354,55 @@ export function geoHour(G, lc, t) {
         title: '地熱の蒸気が減ってきた',
         what: `${nm}の地熱発電所（${fmtKw(p.kw)}）で、井戸 1 本分の蒸気が減り、出せる上限が ${fmtKw(p.kw * geoSteam(p))} になった。いまの減り方は 1 年に約 ${(d.all * 100).toFixed(1)}%${d.scale > 0.0005 ? `（うち ${(d.scale * 100).toFixed(1)}% は、冷えた熱水からシリカが析出して井戸が詰まる分）` : ''}。「発電所を見る」から補充井を掘れる。`,
         units: ['generation-U10', 'denken3-denryoku-U04'],
+      });
+    }
+  }
+}
+
+// ---- 1.76.0 蓄電池の工事：電池の取り替え（減った容量を戻す）と、レドックスフローのタンクの追加（出せる時間だけを伸ばす）。1 台ずつ進めるので、充電と放電は止まらない ----
+export const BESS_WORK_H = { cell: 96, tank: 120 }; // 工期（ゲームの値）
+export const BESS_WORK_NAME = { cell: '電池の取り替え', tank: 'タンクの追加' };
+export const BESS_WORN = 0.8; // 容量がここまで減ったら知らせる（寿命の目安。JST の資料も 80% までを寿命とみている）
+export function quoteBessWork(G, lc, plantId, k) {
+  const p = (G.plants || []).find((x) => x.id === plantId), K = p?.type === 'bess' ? bessKind(p) : null;
+  if (!K || !BESS_WORK_H[k]) return { ok: false, why: '工事できる蓄電池がない' };
+  if (p.readyAt > G.t) return { ok: false, why: MOD_WHY.build };
+  if (p.bwk) return { ok: false, why: `${BESS_WORK_NAME[p.bwk.k]}の途中`, doing: true };
+  if (k === 'cell' && !K.cell) return { ok: false, why: '電解液は使い続けられるので、取り替えはいらない' };
+  if (k === 'cell' && bessCapK(p) > 0.97) return { ok: false, why: '容量は、ほとんど減っていない', full: true };
+  if (k === 'tank' && !K.tank) return { ok: false, why: 'タンクを足せるのは、レドックスフロー電池だけ' };
+  if (k === 'tank' && p.bh + K.tank > K.max) return { ok: false, why: `タンクは ${K.max} 時間分まで`, full: true };
+  const D = PLANTS.bess, size = D.sizes.find((z) => z[0] === p.kw)?.[1] || p.kw * 2.5;
+  const base = Math.max(50, Math.round(size * bessPartK(k === 'cell' ? K.cell * p.bh : K.kwhc * K.tank)));
+  return { ok: true, ...buildPrice(base, plantEra(p.type, p.kw), lc, D.perf), base, hours: buildHours(BESS_WORK_H[k], lc, D.perf, G), plant: p, k, from: k === 'cell' ? bessCapK(p) : p.bh, to: k === 'cell' ? 1 : p.bh + K.tank };
+}
+export function startBessWork(G, lc, plantId, k) {
+  const q = quoteBessWork(G, lc, plantId, k);
+  if (!q.ok) return q;
+  q.plant.bwk = { k, at: G.t + q.hours };
+  note(G, `${nodeOf(G, q.plant.site).name}の${bessKind(q.plant).name}で、${BESS_WORK_NAME[k]}を始めた（充電と放電は続ける）`);
+  return { ...q, readyAt: q.plant.bwk.at };
+}
+// 毎時：保温・工事の完成・容量が 8 割まで減ったときのお知らせ（取り替えるまで 1 回だけ）
+export function bessWorkHour(G, t) {
+  bessHeat(G, t);
+  for (const p of G.plants || []) {
+    if (p.type !== 'bess' || !p.bt || p.readyAt > t) continue;
+    const K = BESS_KINDS[p.bt], nm = nodeOf(G, p.site)?.name || p.site;
+    if (p.bwk && p.bwk.at <= t) {
+      const k = p.bwk.k;
+      delete p.bwk;
+      if (k === 'cell') (p.cyc = 0), delete p.capTold;
+      else p.bh += K.tank;
+      note(G, `${nm}の${K.name}：${BESS_WORK_NAME[k]}が終わった（満タンで ${k === 'cell' ? `${p.bh} 時間分に戻った` : `${p.bh} 時間分`}）`);
+    }
+    if (p.store > storeMax(p)) p.store = storeMax(p); // 容量が減った分だけ、満タンの上限も下がる
+    if (K.cell && !p.capTold && !p.bwk && bessCapK(p) <= BESS_WORN) {
+      p.capTold = true;
+      addReport(G, {
+        title: '蓄電池の容量が減ってきた',
+        what: `${nm}の${K.name}（${fmtKw(p.kw)}）は、充電と放電を ${Math.round(p.cyc).toLocaleString('ja-JP')} 回ぶん繰り返し、ためられる量が建てたときの 8 割になった。地点の詳細から電池を取り替えると、元に戻る。`,
+        units: ['generation-U11', 'denken3-kikai-U08'],
       });
     }
   }

@@ -1,6 +1,7 @@
 // 動く系統の計算（1.56.0）：ためる電源。揚水の決まりを広げて、蓄電池も同じ仕組みで動かす
 // 画面や保存に依存しない。外からは grid.js（入口）を通して使う
 // 値はゲームの値。検算 試作/検算/再エネと蓄電池/検算_設備の値_v1.mjs。内容決め 試作/太陽光・風力と蓄電池_内容決め.md
+// 1.76.0 電池の種類（p.bt）。値の出典と検算は 試作/蓄電池の種類_内容決め.md。p.bt のない蓄電池（1.75.0 までに建てたもの）は、前と同じ 4 時間分・85%・容量は減らない
 
 import { PLANTS, PUMPED_HOURS } from './griddata.js';
 import { commitNet, plantReady, pumpedEff } from './gridnet.js';
@@ -12,11 +13,50 @@ export const BESS_DROOP = 0.02; // 調定率（火力・水力は 5%）
 export const isBess = (type) => type === 'bess';
 export const isInv = (type) => isVre(type) || type === 'bess'; // 同期機でないもの（パワーコンディショナで網につながる。周波数・調速機・送り出し電圧・優先順位を持たない）
 
+// ---- 1.76.0 電池の種類 ----
+// hours＝選べる時間（定格で）、eff＝往復効率（NAS は保温を除いた分）、heat＝保温に使う電力（定格に対する割合。止まっている間も）、
+// fade＝1 回ぶん出し入れしたときの容量の減り、kwc・kwhc＝建設費のうち kW で決まる分・kWh で決まる分（千円/kW・千円/kWh）、cell＝電池だけの値段（千円/kWh）、tank・max＝タンクで足せる時間
+export const BESS_KINDS = {
+  li: { name: 'リチウムイオン電池', short: 'リチウムイオン', hours: [2, 4], def: 4, eff: 0.84, heat: 0, fade: 0.025 / 330, kwc: 40, kwhc: 62.5, cell: 50 },
+  nas: { name: 'NAS 電池', short: 'NAS', hours: [6], def: 6, eff: 0.79, heat: 0.035, fade: 0.01 / 330, kwc: 40, kwhc: 50, cell: 29 },
+  rf: { name: 'レドックスフロー電池', short: 'レドックスフロー', hours: [4, 8], def: 4, eff: 0.7, heat: 0, fade: 0.0036 / 330, kwc: 252, kwhc: 45, cell: 0, tank: 2, max: 12 },
+};
+const BESS_REF = 290; // 千円/kW。リチウムイオン 4 時間分（40 ＋ 62.5 × 4）を、griddata.js の表の建設費に合わせる
+export const bessKind = (p) => BESS_KINDS[p?.bt] || null;
+export function bessSpec(bt, bh = null) {
+  const K = BESS_KINDS[bt] || BESS_KINDS.li;
+  return { bt: BESS_KINDS[bt] ? bt : 'li', bh: K.hours.includes(Number(bh)) ? Number(bh) : K.def };
+}
+export const bessCostK = ({ bt, bh }) => (BESS_KINDS[bt] ? (BESS_KINDS[bt].kwc + BESS_KINDS[bt].kwhc * bh) / BESS_REF : 1);
+export const bessPartK = (thousandYenPerKw) => thousandYenPerKw / BESS_REF; // 工事（電池の取り替え・タンク）の費用を、表の建設費に対する割合に
+export const bessEff = (p) => bessKind(p)?.eff ?? BESS_EFF;
+export const bessCapK = (p) => (bessKind(p) ? Math.max(0.3, 1 - bessKind(p).fade * (p.cyc || 0)) : 1); // 容量の残り（建てたとき＝1）
+export const bessHours = (p) => (bessKind(p) ? (p.bh || bessKind(p).def) * bessCapK(p) : BESS_HOURS); // いま満タンで出せる時間
+// 1 日 1 回、満タンから使いきるときの効率（保温の分も入れる）
+export const bessDayEff = (bt, bh) => { const K = BESS_KINDS[bt]; return bh / (bh / K.eff + 24 * K.heat); };
 // ためる電源の決まり。p.store は「入れた電気の kWh」（出せるのは store × eff）
-export const storeSpec = (p, lc = null, G = null) => (p.type === 'bess' ? { hours: BESS_HOURS / BESS_EFF, eff: BESS_EFF } : { hours: PUMPED_HOURS, eff: pumpedEff(p, lc, G) });
-export const storeMax = (p) => p.kw * (p.type === 'bess' ? BESS_HOURS / BESS_EFF : PUMPED_HOURS);
-export const bessUsable = (p) => Math.max(0, p.store || 0) * BESS_EFF; // いま出せる kWh
-export const bessList = (net, t) => (net.bess || []).filter((p) => plantReady(p, t) && !(p.hold > t));
+export const storeSpec = (p, lc = null, G = null) => (p.type === 'bess' ? { hours: bessHours(p) / bessEff(p), eff: bessEff(p) } : { hours: PUMPED_HOURS, eff: pumpedEff(p, lc, G) });
+export const storeMax = (p) => p.kw * (p.type === 'bess' ? bessHours(p) / bessEff(p) : PUMPED_HOURS);
+export const bessUsable = (p) => Math.max(0, p.store || 0) * bessEff(p); // いま出せる kWh
+// 充電は効率のよい種類から先に（1 種類だけなら、建てた順のまま）
+export const bessList = (net, t) => {
+  const l = (net.bess || []).filter((p) => plantReady(p, t) && !(p.hold > t));
+  return l.length > 1 && l.some((p) => bessEff(p) !== bessEff(l[0])) ? l.sort((a, b) => bessEff(b) - bessEff(a)) : l;
+};
+// 時間と種類が同じものをまとめる。長い時間出せるものから先に山を削る（長い電池で山のすそを広く、短い電池で頂上だけ）
+const keyOf = (p) => (p.bt ? `${p.bt}:${p.bh}` : '');
+function groupsOf(list) {
+  const m = new Map();
+  for (const p of list) (m.get(keyOf(p)) || m.set(keyOf(p), []).get(keyOf(p))).push(p);
+  return [...m].map(([key, l]) => ({ key, l, h: Math.max(...l.map(bessHours)), eff: bessEff(l[0]) }));
+}
+// 毎時：NAS 電池の保温。ためた電気から使う（残りが 0 のときは、次に入れる電気から返す。1 日分まで）
+export function bessHeat(G, t) {
+  for (const p of G.plants || []) {
+    const K = p.type === 'bess' ? bessKind(p) : null;
+    if (K?.heat && p.readyAt <= t) p.store = Math.max(-24 * K.heat * p.kw, (p.store || 0) - K.heat * p.kw);
+  }
+}
 
 // Σ min(kW, max(0, R − L)) ＝ E になる高さ L（lo より下は削らない）。戻り値：時間ごとに出す kW
 export function shave(R, kw, E, lo = 0) {
@@ -38,27 +78,52 @@ export function shave(R, kw, E, lo = 0) {
 export function bessPlan(net, t, resid, floor) {
   const list = bessList(net, t);
   if (!list.length) return null;
-  const kw = list.reduce((a, p) => a + p.kw, 0), C = list.reduce((a, p) => a + storeMax(p), 0), S = list.reduce((a, p) => a + (p.store || 0), 0);
   const day = Array.from({ length: 24 }, (_, k) => resid(k));
-  const surAt = (r) => Math.min(kw, Math.max(0, floor - r));
-  const sur = day.reduce((a, r) => a + surAt(r), 0);
-  const k0 = day.findIndex((r) => surAt(r) > 1e-6); // 次に余りはじめる時間
-  const E = S * BESS_EFF;
+  const gs = groupsOf(list);
+  if (gs.length === 1) return planOne(list, gs[0].eff, day, (k) => resid(24 + k), floor);
+  // 1.76.0 種類が混ざるとき：余りは効率のよいものから、放電は長い時間出せるものから順に決め、前の分を引いた残りを次に渡す
+  let rem = day.map((r) => Math.max(0, floor - r));
+  for (const g of [...gs].sort((a, b) => b.eff - a.eff)) {
+    const kw = g.l.reduce((a, p) => a + p.kw, 0);
+    let room = g.l.reduce((a, p) => a + storeMax(p), 0);
+    g.sur = rem.map((e) => { const x = Math.min(kw, e, room); room -= x; return x; });
+    rem = rem.map((e, k) => e - g.sur[k]);
+  }
+  let R = day, next = (k) => resid(24 + k);
+  const parts = [];
+  for (const g of [...gs].sort((a, b) => b.h - a.h)) {
+    const q = planOne(g.l, g.eff, R, next, floor, g.sur), prev = next;
+    let n2 = null;
+    parts.push({ key: g.key, ...q });
+    R = R.map((r, k) => r - q.D[k]);
+    next = (k) => prev(k) - (n2 ||= q.next())[k];
+  }
+  const sum = (f) => parts.reduce((a, q) => a + f(q), 0);
+  const add = (f) => Array.from({ length: 24 }, (_, k) => sum((q) => f(q)[k]));
+  let d2 = null;
+  return { D: add((q) => q.D), next: () => (d2 ||= add((q) => q.next())), sur: sum((q) => q.sur), kw: sum((q) => q.kw), C: sum((q) => q.C), S: sum((q) => q.S), floor, first: new Map(parts.map((q) => [q.key, q.D[0]])) };
+}
+function planOne(list, eff, day, resid2, floor, surs = null) {
+  const kw = list.reduce((a, p) => a + p.kw, 0), C = list.reduce((a, p) => a + storeMax(p), 0), S = list.reduce((a, p) => a + Math.max(0, p.store || 0), 0);
+  const surOf = surs || day.map((r) => Math.min(kw, Math.max(0, floor - r)));
+  const sur = surOf.reduce((a, x) => a + x, 0);
+  const k0 = surOf.findIndex((x) => x > 1e-6); // 次に余りはじめる時間
+  const E = S * eff;
   let d1;
   if (k0 < 0) d1 = shave(day, kw, E, floor);
   else {
     // 余りが来る前と後に分ける。前：入れる場所が空くまでは必ず使う。後：余りでためた分も使える
     const pre = day.slice(0, k0), post = day.slice(k0);
-    const all = shave(day, kw, E + sur * BESS_EFF, floor);
-    const must = Math.max(0, S + sur - C) * BESS_EFF;
+    const all = shave(day, kw, E + sur * eff, floor);
+    const must = Math.max(0, S + sur - C) * eff;
     const useA = Math.min(E, Math.max(must, all.slice(0, k0).reduce((a, b) => a + b, 0)));
     const dA = shave(pre, kw, useA, floor);
     const left = E - dA.reduce((a, b) => a + b, 0);
-    d1 = [...dA, ...shave(post, kw, Math.min(C * BESS_EFF, left + sur * BESS_EFF), floor)];
+    d1 = [...dA, ...shave(post, kw, Math.min(C * eff, left + sur * eff), floor)];
   }
   // その次の日は、夜と昼の余りで満ちているとみる（使うときだけ計算する）
   let d2 = null;
-  const next = () => (d2 ||= shave(Array.from({ length: 24 }, (_, k) => resid(24 + k)), kw, C * BESS_EFF, floor));
+  const next = () => (d2 ||= shave(Array.from({ length: 24 }, (_, k) => resid2(k)), kw, C * eff, floor));
   return { D: d1, next, sur, kw, C, S, floor };
 }
 // k 時間後に出す見込みの kW（48 時間より先は、2 日目と同じ）
@@ -76,7 +141,14 @@ export function bessRun(net, t) {
     B.planned = B.use;
     return need - B.use;
   };
-  const useOf = (x) => (able > 1e-9 ? (B.use * x.able) / able : 0);
+  let useOf = (x) => (able > 1e-9 ? (B.use * x.able) / able : 0);
+  if (net.bp?.first) { // 1.76.0 種類が混ざるときは、見通しで決めた種類ごとの分け方で出す
+    const ga = new Map();
+    for (const x of list) ga.set(keyOf(x.p), (ga.get(keyOf(x.p)) || 0) + x.able);
+    let W = 0;
+    for (const x of list) { const a = ga.get(keyOf(x.p)); W += x.w = a > 1e-9 ? (Math.min(net.bp.first.get(keyOf(x.p)) || 0, a) * x.able) / a : 0; }
+    useOf = (x) => (B.use <= W ? (W > 1e-9 ? (B.use * x.w) / W : 0) : x.w + ((B.use - W) * (x.able - x.w)) / Math.max(able - W, 1e-9));
+  }
   // 調速機と同じ働き（残りが 1 時間分以上ある蓄電池だけ）。freqOutcome に渡す形
   B.govUnits = () => list.filter((x) => x.gov).map((x) => ({ x, kw: x.kw, droop: BESS_DROOP, head: Math.max(0, x.able - useOf(x) + (B.chg.get(x.p.id) || 0)) }));
   B.left = () => list.reduce((a, x) => a + Math.max(0, x.able - useOf(x) - (B.up.get(x.p.id) || 0) + (B.chg.get(x.p.id) || 0)), 0);
@@ -95,12 +167,16 @@ export function bessRun(net, t) {
   return B;
 }
 
-// 供給力に数える kW：満ちた蓄電池で 1 日の山 R を削れる分（4 時間分しかないので、定格がそのまま数えられるとは限らない）
+// 供給力に数える kW：満ちた蓄電池で 1 日の山 R を削れる分（続く時間が短いので、定格がそのまま数えられるとは限らない）
 export function bessFirm(list, R) {
   const kw = list.reduce((a, p) => a + p.kw, 0);
   if (!(kw > 0) || !R.length) return 0;
-  const d = shave(R, kw, kw * BESS_HOURS);
-  return Math.max(0, Math.max(...R) - Math.max(...R.map((r, i) => r - d[i])));
+  let L = R;
+  for (const g of groupsOf(list).sort((a, b) => b.h - a.h)) {
+    const d = shave(L, g.l.reduce((a, p) => a + p.kw, 0), g.l.reduce((a, p) => a + p.kw * bessHours(p), 0));
+    L = L.map((r, i) => r - d[i]);
+  }
+  return Math.max(0, Math.max(...R) - Math.max(...L));
 }
 
 // ---- 蓄電池がなかったときの起動の回数（1 年のリザルト用）。火力の運転・停止だけを、蓄電池なしの見込みで並べて動かす ----
@@ -129,7 +205,8 @@ export function bessHour(G, r, t, last) {
       inn -= v;
       last.batIn[id] = -v;
     } else if (v > 0) {
-      p.store = Math.max(0, (p.store || 0) - v / BESS_EFF);
+      p.store = Math.max(0, (p.store || 0) - v / bessEff(p));
+      if (p.bt) p.cyc = (p.cyc || 0) + v / (p.kw * p.bh); // 1.76.0 出した量を「何回ぶん」で数える
       p.bday.o += v;
       out += v;
     }
@@ -150,5 +227,6 @@ export function bessSum(G, t = G.t) {
   if (!list.length) return null;
   const kw = list.reduce((a, p) => a + p.kw, 0), use = list.reduce((a, p) => a + bessUsable(p), 0);
   const out = list.reduce((a, p) => a + (G.last?.plants?.[p.id] || 0), 0), inn = list.reduce((a, p) => a + (G.last?.batIn?.[p.id] || 0), 0);
-  return { n: list.length, kw, use, max: kw * BESS_HOURS, k: kw > 0 ? use / (kw * BESS_HOURS) : 0, out, inn };
+  const max = list.reduce((a, p) => a + p.kw * bessHours(p), 0);
+  return { n: list.length, kw, use, max, k: max > 0 ? use / max : 0, out, inn };
 }

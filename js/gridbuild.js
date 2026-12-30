@@ -36,7 +36,7 @@ import { finishTechRecord, rdDoingList, researchSlotsFree, slotFullWhy, techChec
 import { defaultOpenTurbine, turbOpenState } from './gridmod.js';
 import { kvMixCheck } from './gridloop.js';
 import { VF } from './gridincv.js';
-import { bessFirm, isInv } from './gridbess.js';
+import { BESS_KINDS, bessCostK, bessFirm, isInv } from './gridbess.js';
 import { isVre } from './gridvre.js';
 
 // ---- 建設（学習通貨。支出の記録は呼び出し側）----
@@ -209,7 +209,7 @@ function straitCheck(G, lc, a, b, K) {
   if (tc) return { ...tc, sea: true, cable: true };
   return { ok: true, cableKm: ck };
 }
-export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null }) {
+export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx = null, gt = null, ax = null, gm = null, gT = null, bt = null, bh = null }) {
   const D = PLANTS[type];
   const size = D.sizes.find((s) => s[0] === kw);
   if (!size) return { ok: false, why: '大きさが選べない' };
@@ -247,6 +247,9 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
     const F = geoFlow(site, geo.gm, geo.gT), used = geoUsed(G.plants, site);
     if (used + kw / F.kw > 1 + 1e-9) return { ok: false, why: `この地点の蒸気で出せるのは、この方式と温度で ${fmtKw(F.kw)} まで${used > 0 ? `（いま ${Math.round(used * 100)}% を使っている）` : ''}` };
   }
+  // 1.76.0 電池の種類と時間（渡されなければ種類なし＝前と同じ蓄電池）
+  const bat = type === 'bess' && bt ? { bt, bh: Number(bh) || BESS_KINDS[bt]?.def } : null;
+  if (bat && !BESS_KINDS[bt]?.hours.includes(bat.bh)) return { ok: false, why: BESS_KINDS[bt] ? `${BESS_KINDS[bt].name}は ${BESS_KINDS[bt].hours.join('・')} 時間分だけ` : '知らない電池' };
   const node = nodeOf(G, site);
   if (isHydroType(type) && turb != null && turb !== '') {
     if (!turbineAllowed(type, turb)) return { ok: false, why: 'この種類で使えない水車' };
@@ -274,16 +277,17 @@ export function quotePlant(G, lc, { type, kw, site, hz = null, turb = null, rx =
   if (R) cost *= R.cost;
   if (cc) cost *= CC_CLASSES[cc.gt].cost;
   if (geo) cost *= geoCostK(site, geo.gm, geo.gT); // 井戸の分は、同じ出力に要る井戸の数で変わる
+  if (bat) cost *= bessCostK(bat);
   if (!D.ac && G.buffs.dcDiscount) cost *= 0.8;
   const base = Math.round(cost);
   const pr = buildPrice(base, plantEra(type, kw), lc, D.perf);
-  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
+  return { ok: true, ...pr, base, hours: buildHours(D.build, lc, D.perf, G), proto, ...(resolvedTurb ? { turb: resolvedTurb } : {}), ...(R ? { rx } : {}), ...(cc || {}), ...(geo || {}), ...(bat || {}), ...(D.ac && !vre ? { freq: netF || hz, newHz: !netF && !split } : {}) };
 }
 export function buildPlant(G, lc, spec) {
   const q = quotePlant(G, lc, spec);
   if (!q.ok) return q;
   if (!PLANTS[spec.type].ac) G.buffs.dcDiscount = false;
-  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
+  const p = { id: `P${G.nextId++}`, type: spec.type, kw: spec.kw, site: spec.site, cost: q.base, proto: q.proto, builtAt: G.t, readyAt: G.t + q.hours, on: false, onAt: null, downUntil: 0, idle: false, store: 0, hold: 0, done: false, ...(q.turb ? { turb: q.turb } : {}), ...(q.rx ? { rx: q.rx } : {}), ...(q.gt ? { gt: q.gt, ax: q.ax } : {}), ...(q.gm ? { gm: q.gm, gT: q.gT, stm: 1 } : {}), ...(q.bt ? { bt: q.bt, bh: q.bh, cyc: 0 } : {}), ...(spec.type === 'nuclear' ? { inspectSeason: 0 } : {}), ...(spec.type === 'pond' || spec.type === 'dam' ? { spill: 0, store0: 0 } : {}) };
   if (q.freq) p.hz = q.freq; // 交流の発電機の周波数（網が分かれたり、つながったりしても変えない）
   if (PLANTS[spec.type].ac && spec.type !== 'nuclear' && spec.type !== 'geo' && !isInv(spec.type) && lc?.gate?.freq && spec.gov) {
     p.gov = { mode: spec.gov.mode === 'limit' ? 'limit' : 'free', droop: GOV_DROOPS.includes(Number(spec.gov.droop)) ? Number(spec.gov.droop) : 0.05 };

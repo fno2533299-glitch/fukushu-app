@@ -25,7 +25,7 @@ import { hotKw, hotRate } from './gridhot.js';
 import { growNight, nightKw, nightYen } from './gridnight.js';
 import { trackConvCap } from './gridtrain.js';
 import { labName, tryAdvanceEra } from './gridtech.js';
-import { finishPlantMods, finishTurbSwaps, geoHour } from './gridmod.js';
+import { bessWorkHour, finishPlantMods, finishTurbSwaps, geoHour } from './gridmod.js';
 import { freqBad, netCutHours, VF, voltIncidents } from './gridincv.js';
 import { kvMixCheck, shiftText, spsHour, trackTrips } from './gridloop.js';
 import { acFlow, acVarBalance } from './gridac.js';
@@ -226,6 +226,7 @@ export function step(G, lc) {
   finishPlantMods(G, lc, t); // 1.36.0 火力の改造の完成
   finishTurbSwaps(G, lc, t); // 1.48.0 水車の取り替え工事の完成
   geoHour(G, lc, t); // 1.72.0 地熱：井戸の蒸気の減りと、補充井の完成
+  bessWorkHour(G, t); // 1.76.0 蓄電池：NAS の保温と、電池の取り替え・タンクの完成
 
   hzCheck(G, lc, t); // 1.8.0 電気が入る交流の線が、周波数の違う網どうしを結ぶ形なら、脱調して切れる
   const failsBefore = G.acc.fails || 0, repairBefore = G.acc.repair || 0;

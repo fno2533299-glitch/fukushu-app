@@ -961,7 +961,7 @@ export function renderBuildCardInto(sb) {
     // 1.72.0 地熱：自分で選ぶまでは、シングルフラッシュと史実に近い温度
     const isGeo = U.B.type === 'geo';
     if (isGeo && U.B.gm === 'double' && Gm.techCheck(g, lc, { flash: 'double' }, false)) U.B.gm = 'single';
-    const ccSpec = isGeo ? Gm.geoSpec(U.B.site, U.B.gm, U.B.gT) : isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : {};
+    const ccSpec = isGeo ? Gm.geoSpec(U.B.site, U.B.gm, U.B.gT) : isCC ? { gt: U.B.gt, ax: Gm.ccMulti({ kw: U.B.size, gt: U.B.gt, ax: U.B.ax }) ? 'multi' : 'single' } : U.B.type === 'bess' ? Gm.bessSpec(U.B.bt, U.B.bh) : {}; // 1.76.0 電池の種類と時間
     q = Gm.quotePlant(g, lc, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: U.B.hz, turb: U.B.turb, rx: U.B.rx, ...ccSpec });
     const asP = { type: U.B.type, proto: q.proto, ...(isNuc ? { rx: U.B.rx } : {}), ...(isCC ? { kw: U.B.size, ...ccSpec } : {}) };
     const pct1 = (x) => (x * 100).toFixed(1).replace(/\.0$/, '');
@@ -983,7 +983,7 @@ export function renderBuildCardInto(sb) {
             : '燃料なし。1日分の水をためて、時間をずらして使う（池＝出力の6時間分）';
     const fk = D.fuel || 'coal';
     const haul = D.coal ? (Gm.FUELS[fk]?.haul ? haulText(g, U.B.site) : `${Gm.FUELS[fk]?.name || ''}：運び代 ×1.0${D.at === 'coast' ? '（海沿い・タンカーで直接）' : ''}`) : '';
-    title = `${A.esc(Gm.nodeOf(g, U.B.site).name)}に<br>${D.name}`;
+    title = `${A.esc(Gm.nodeOf(g, U.B.site).name)}に<br>${isBat ? Gm.BESS_KINDS[ccSpec.bt].name : D.name}`;
     let turbCtrl = '';
     if (isHydro) {
       const sp = Gm.hydroSpec(g, { type: U.B.type, kw: U.B.size, site: U.B.site, hz: q.freq || U.B.hz || g.hz || 50, turb: U.B.turb });
@@ -1019,7 +1019,7 @@ export function renderBuildCardInto(sb) {
     }
     if (isCC) turbCtrl = ccBuildHtml(g, lc, asP);
     if (isGeo) turbCtrl = geoBuildHtml(g, lc, U.B.site, U.B.size, ccSpec);
-    if (isBat) turbCtrl = bessBuildHtml(g, U.B.size);
+    if (isBat) turbCtrl = bessBuildHtml(g, U.B.size, ccSpec);
     else if (isV) turbCtrl = vreBuildHtml(g, U.B.type, U.B.site, U.B.size);
     ctrl = `<div class="gseg gsizes">${sizes.map((z) => `<button class="btn small ${z[0] === U.B.size ? 'on' : ''}" data-bsize="${z[0]}">${kw(z[0])}</button>`).join('')}</div>${turbCtrl}`;
     if (q.hz === true) {
@@ -1243,6 +1243,8 @@ export function renderBuildCardInto(sb) {
   on('[data-brx]', 'click', (e) => ((U.B.rx = e.currentTarget.dataset.brx), (U.B.rxPick = true), syncSheet(true)));
   on('[data-bgt]', 'click', (e) => ((U.B.gt = e.currentTarget.dataset.bgt), (U.B.gtPick = true), syncSheet(true))); // 1.69.0
   on('[data-bgm]', 'click', (e) => ((U.B.gm = e.currentTarget.dataset.bgm), syncSheet(true))); // 1.72.0
+  on('[data-bbt]', 'click', (e) => ((U.B.bt = e.currentTarget.dataset.bbt), (U.B.bh = null), syncSheet(true))); // 1.76.0
+  on('[data-bbh]', 'click', (e) => ((U.B.bh = Number(e.currentTarget.dataset.bbh)), syncSheet(true)));
   on('[data-bgeot]', 'click', (e) => ((U.B.gT = Number(e.currentTarget.dataset.bgeot)), syncSheet(true)));
   on('[data-bax]', 'click', (e) => ((U.B.ax = e.currentTarget.dataset.bax), syncSheet(true)));
   on('[data-bturb]', 'click', (e) => ((U.B.turb = e.currentTarget.dataset.bturb), syncSheet(true)));

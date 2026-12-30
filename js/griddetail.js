@@ -22,7 +22,7 @@ import { openPlantFromGrid, T } from './gridquiz.js';
 import * as Cu from './gridctrlui.js';
 import * as Eu from './grideconui.js';
 import { info } from './help.js';
-import { bessDetailHtml } from './gridbessui.js';
+import { bessDetailHtml, bessWorkHtml } from './gridbessui.js';
 import { syncInertia } from './gridinertiaui.js';
 import { nightTownLine } from './gridnightui.js';
 import { ugFailText, ugLine } from './gridugui.js';
@@ -303,7 +303,7 @@ export function nodePanel(g, lc, id) {
     const fuelLine = Eu.plantDetailEconHtml(g, lc, p);
     const wasteLine = ps && ps.waste > 0.5 ? `<p class="small gneg">${D.ac ? '最低出力の余り（周波数を上げた分）' : '最低出力で捨てた分'} ${kwh(ps.waste)}/日</p>` : '';
     if (Gm.isInv(p.type)) { // 1.54.0 調速機・電圧・改造はない
-      return `<div class="gnodeplant"><p class="spread grow"><span>${D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${p.type === 'bess' ? bessDetailHtml(g, p) : vreDetailHtml(g, p, ps)}</div>`;
+      return `<div class="gnodeplant"><p class="spread grow"><span>${Gm.bessKind(p)?.name || D.short} ${kw(p.kw)}${p.proto ? '（試作）' : ''} ・ ${plantState(g, p)}${plantWhy(g, p) ? `<small class="gpw">${A.esc(plantWhy(g, p))}</small>` : ''}</span><span class="gpbtns"><button class="btn small" data-rm="plant:${p.id}">撤去</button></span></p>${p.type === 'bess' ? bessDetailHtml(g, p) : vreDetailHtml(g, p, ps)}</div>`;
     }
     const inspLine = p.type === 'nuclear'
       ? `<p class="small">定期検査の時期（年1回・${Gm.nucInspDays(p)}日停止${Mn.realText(Gm.nucInspDays(p) * 24)}）：<span class="gseg">${Gm.SEASONS.map((sn, si) => `<button class="btn small ${(p.inspectSeason ?? 0) === si ? 'on' : ''}" data-insp="${p.id}:${si}" ${Gm.nucInspecting(p, t) ? 'disabled' : ''}>${sn}</button>`).join('')}</span></p>`
@@ -572,6 +572,7 @@ export function nodePanel(g, lc, id) {
       onAll('[data-gohvdc]', 'click', (e) => (setPanel(null), openSel('hvdc', e.currentTarget.dataset.gohvdc, true)));
       Cu.bindCtrlLinks(onAll); // 1.15.0 指令所・マイクロ波の詳細へ
       onAll('[data-hzconv]', 'click', () => hzConvDialog(id));
+      onAll('[data-bwork]', 'click', (e) => bessWorkDialog(...e.currentTarget.dataset.bwork.split(':'))); // 1.76.0
       onAll('[data-dualhz]', 'click', (e) => dualHzDialog(e.currentTarget.dataset.dualhz));
       onAll('[data-swdual]', 'click', async (e) => {
         const [pid, hz] = e.currentTarget.dataset.swdual.split(':');
@@ -790,6 +791,19 @@ function splitLinesHtml(g, id) {
   return `<h3>50 Hz 側・60 Hz 側の振り分け</h3><p class="small">この地点は 50 Hz 側と 60 Hz 側に分かれています。それぞれの線をどちらの網につなぐか選べます。</p>${rows}${townRow}`;
 }
 // ---- 1.13.0 両サイクル発電所の追加工事ダイアログ ----
+// 1.76.0 蓄電池の工事（電池の取り替え・タンクの追加）
+function bessWorkDialog(plantId, k) {
+  const g = G(), lc = learningNow(), q = Gm.quoteBessWork(g, lc, plantId, k);
+  if (!q.ok) return A.toast(q.why);
+  sheet(
+    `${bessWorkHtml(q)}${costRowHtml(q, g, lc)}
+    <p class="small">残高 ${coinText(balance())}${q.yen > 0 ? ` ・ 収益 ${yenShort(g.yen)}` : ''}</p>${yenPayHtml(q, g, lc, '工事を始める')}`,
+    ({ onAll }) => {
+      onAll('[data-unitgo]', 'click', (e) => goUnit(e.currentTarget.dataset.unitgo));
+      onAll('[data-bgo]', 'click', (e) => pay(q, `${Gm.BESS_WORK_NAME[k]}（${Gm.nodeOf(g, q.plant.site).name}）`, () => Gm.startBessWork(G(), learningNow(), plantId, k), null, 'bessWork', e.currentTarget.dataset.bgo));
+    },
+  );
+}
 function dualHzDialog(plantId) {
   const g = G(), lc = learningNow();
   const p = g.plants.find((x) => x.id === plantId);
