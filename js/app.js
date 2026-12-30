@@ -838,7 +838,7 @@ function settingsScreen(keep = false) {
   };
   show(
     `<header class="top"><button class="back" data-back>‹ ${has ? 'ホーム' : '戻る'}</button><h1>設定</h1></header>
-    <nav class="setnav" aria-label="設定の見出し">${groups.map((g) => `<button type="button" data-setjump="${g.id}">${esc(g.name)}</button>`).join('')}</nav>
+    <nav class="setnav" aria-label="設定の見出し">${groups.map((g) => `<button type="button" data-setjump="${g.id}">${esc(g.nav || g.name)}</button>`).join('')}</nav>
     <div data-setroot>${groups.map((g) => `<section class="card setcard" id="set-${g.id}"><h2>${esc(g.name)}</h2>${itemsHtml(g.items, S.settings)}</section>`).join('')}</div>`,
     () => {
       on('[data-back]', 'click', home);

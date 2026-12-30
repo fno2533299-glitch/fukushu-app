@@ -8,7 +8,7 @@ import { SOUND_ITEMS } from './sound.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const val = (x, st) => (typeof x === 'function' ? x(st) : x);
 
-export const SCHEMES = { auto: '端末に合わせる', light: '明るい', dark: '暗い' };
+export const SCHEMES = { auto: '自動', light: '明るい', dark: '暗い' };
 export const TEXT_SIZES = { normal: '標準', large: '大きめ', xlarge: '特大' };
 export const THEMES = { simple: 'シンプル', fx: '演出あり' };
 
@@ -32,7 +32,7 @@ export function settingGroups(env, on = {}) {
         ...(env.has ? [{ id: 'target', kind: 'link', label: '出題対象', note: env.target, go: 'target' }] : []),
         count('dailyQuota', '毎日の問題数', QUOTA_MIN, QUOTA_MAX, '達成すると、宝箱が届く'),
         count('quickSize', 'さっと出題', 1, 20, 'ホームの1問目と、マップの単元から解くとき'),
-        count('questionsPerSet', '1セット', 1, 50, env.plan),
+        { ...count('questionsPerSet', '1セット', 1, 50, env.plan), below: true },
         count('sessionMinutes', '時間の目安', 1, 60, 'この時間がたつと、お知らせが出る', '分'),
         {
           id: 'intervals',
@@ -54,7 +54,7 @@ export function settingGroups(env, on = {}) {
       id: 'look',
       name: '見た目',
       items: [
-        { id: 'scheme', kind: 'seg', label: '画面の明るさ', opts: SCHEMES, get: (st) => (SCHEMES[st.scheme] ? st.scheme : 'auto'), set: (st, v) => (st.scheme = v), after: on.look },
+        { id: 'scheme', kind: 'seg', label: '画面の明るさ', note: '自動：端末の設定に合わせる', opts: SCHEMES, get: (st) => (SCHEMES[st.scheme] ? st.scheme : 'auto'), set: (st, v) => (st.scheme = v), after: on.look },
         { id: 'textSize', kind: 'seg', label: '文字の大きさ', note: '動く系統の画面は、いつも標準', opts: TEXT_SIZES, get: (st) => (TEXT_SIZES[st.textSize] ? st.textSize : 'normal'), set: (st, v) => (st.textSize = v), after: on.look },
         {
           id: 'theme',
@@ -72,6 +72,7 @@ export function settingGroups(env, on = {}) {
     {
       id: 'grid',
       name: '動く系統',
+      nav: '系統',
       items: [
         ...GRID_ITEMS,
         ...(env.has ? [{ id: 'tutorial', kind: 'link', label: 'チュートリアル', note: '練習の東京で、動かし方をひととおり（5分ほど）', go: 'tutorial' }] : []),
@@ -107,13 +108,14 @@ export function clampNum(item, raw, cur) {
 function rowInner(it, st) {
   if (it.show && !it.show(st)) return '';
   const id = esc(it.id), v = it.get?.(st), note = val(it.note, st), nid = `set-n-${id}`;
-  const name = `<span class="setname"><b>${esc(it.label)}</b>${note ? `<small id="${nid}">${esc(note)}</small>` : ''}</span>`;
+  const small = note ? `<small id="${nid}">${esc(note)}</small>` : '';
+  const name = `<span class="setname"><b>${esc(it.label)}</b>${it.below ? '' : small}</span>`; // below：説明が長いときは、行の下に幅いっぱいで
   const lab = `aria-label="${esc(it.label)}"${note ? ` aria-describedby="${nid}"` : ''}`;
   if (it.kind === 'switch') return `<label class="setline">${name}<input type="checkbox" role="switch" class="setsw" data-set="${id}" ${v ? 'checked' : ''}></label>`;
   if (it.kind === 'link') return `<button type="button" class="setline setgo" data-setgo="${esc(it.go)}">${name}<i aria-hidden="true">›</i></button>`;
   if (it.kind === 'num')
-    return `<div class="setline">${name}<span class="setnum"><button type="button" data-setstep="${id}" data-d="-1" aria-label="${esc(it.label)}を減らす" ${v <= it.min ? 'disabled' : ''}>−</button><input type="number" inputmode="numeric" min="${it.min}" max="${it.max}" data-set="${id}" value="${esc(v)}" ${lab}><em>${esc(it.unit || '')}</em><button type="button" data-setstep="${id}" data-d="1" aria-label="${esc(it.label)}を増やす" ${v >= it.max ? 'disabled' : ''}>＋</button></span></div>`;
-  if (it.kind === 'text') return `<div class="setline">${name}<input type="text" class="settext" inputmode="numeric" data-set="${id}" value="${esc(v)}" ${lab}></div>`;
+    return `<div class="setline">${name}<span class="setnum"><button type="button" data-setstep="${id}" data-d="-1" aria-label="${esc(it.label)}を減らす" ${v <= it.min ? 'disabled' : ''}>−</button><input type="number" inputmode="numeric" min="${it.min}" max="${it.max}" data-set="${id}" value="${esc(v)}" ${lab}><em>${esc(it.unit || '')}</em><button type="button" data-setstep="${id}" data-d="1" aria-label="${esc(it.label)}を増やす" ${v >= it.max ? 'disabled' : ''}>＋</button></span></div>${it.below ? `<p class="setbelow">${small}</p>` : ''}`;
+  if (it.kind === 'text') return `<div class="setline">${name}<input type="text" class="settext" autocomplete="off" data-set="${id}" value="${esc(v)}" ${lab}></div>`;
   if (it.kind === 'range')
     return `<div class="setline setcol">${name}<span class="setrange"><input type="range" min="${it.min}" max="${it.max}" step="${it.step || 1}" data-set="${id}" value="${esc(v)}" ${lab}><output>${esc(v)}${esc(it.unit || '')}</output></span></div>`;
   const opts = Object.entries(val(it.opts, st) || {});
