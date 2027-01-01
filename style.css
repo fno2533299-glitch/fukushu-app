@@ -3121,6 +3121,7 @@ button.choice.picked .mark { background: var(--primary); color: var(--primary-te
 .mockitems b.ok { color: var(--ok); } .mockitems b.ng { color: var(--ng); } .mockitems b.idk { color: var(--idk); }
 
 /* 1.87.0 系統盤（給電指令所から開く） */
+@media (max-height: 500px) { .gb-m svg { display: none !important; } .gb-zoom { flex-direction: row !important; } }
 .gboard { --gbsea: #c3d3d6; --gbland: #e3e3d4; --gbdesk: #4d534f; --gboff: #1b1d1c; --gbarrow: #ffffff; }
 @media (prefers-color-scheme: dark) { .gboard { --gbsea: #22292b; --gbland: #3c413d; --gbdesk: #161817; --gboff: #a9ada6; --gbarrow: #10151c; } }
 .gb-top { flex: none; display: grid; grid-template-columns: 1fr 1fr 1.1fr; gap: 6px; padding: 6px 8px 0; background: var(--gbdesk); }
@@ -3178,9 +3179,9 @@ button.choice.picked .mark { background: var(--primary); color: var(--primary-te
 @keyframes gbflash { to { opacity: .1; } }
 @media (prefers-reduced-motion: reduce) { .gb-flash { animation: none; } }
 .v-ok { --c: var(--gvok); } .v-lo1 { --c: var(--gvlo1); } .v-lo2 { --c: var(--gvlo2); } .v-hi1 { --c: var(--gvhi1); } .v-hi2 { --c: var(--gvhi2); } .v-off { --c: var(--gboff); } .v-nov, .v-site { --c: var(--muted); }
-.v-u2 { --c: var(--gu2); } .v-u3 { --c: var(--gu3); } .v-u4 { --c: var(--gu4); }
+.v-ng { --c: var(--ng); } .v-u2 { --c: var(--gu2); } .v-u3 { --c: var(--gu3); } .v-u4 { --c: var(--gu4); }
 .gb-n, .gb-to, .gb-tag { cursor: pointer; }
-.gb-bus { fill: var(--c); stroke: var(--gbland); } .gb-bus.v-off { stroke: var(--muted); }
+.gb-bus { fill: var(--c); stroke: var(--gbland); } .gb-bus.v-off { stroke: var(--muted); } .gb-bus.v-nov, .gb-bus.v-site { fill: var(--gbland); stroke: var(--text); stroke-width: 1.5; }
 .gb-seln { fill: none; stroke: var(--primary); stroke-width: 3; }
 .gb-gen { fill: var(--card); stroke: var(--text); stroke-width: 1.5; } .gb-sin { fill: none; stroke: var(--text); stroke-width: 1.5; }
 .gb-in text { font-family: inherit; fill: var(--text); }

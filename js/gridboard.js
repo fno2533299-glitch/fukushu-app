@@ -130,12 +130,13 @@ export function boardOf(g) {
 }
 
 // ---- いまの値 ----
-// 線：st は build（工事中）・down（止まっている）・dead（両端に電圧がない）・on。p は kW、to は流れる先の地点
+// 線：st は build（工事中）・work（工事で止めた）・down（止まっている）・dead（両端に電圧がない）・on。p は kW、to は流れる先の地点
 export function boardLines(g) {
   const t = g.t, o = [];
   for (const l of g.lines) {
     const K = Gm.LINES[l.kind], f = g.last?.lines?.[l.id];
-    const st = l.readyAt > t ? 'build' : l.hzTrip || Gm.lineCircuits(l, t) <= 0 ? 'down' : f && f.p > 1e-3 ? 'on' : 'dead';
+    const off = l.hzTrip || Gm.lineCircuits(l, t) <= 0, work = off && !l.hzTrip && !(l.downUntil > t) && l.upAt > t && !Gm.downCircuits(l, t).length; // work：昇圧・張り替えの工事で止めた線
+    const st = l.readyAt > t ? 'build' : work ? 'work' : off ? 'down' : f && f.p > 1e-3 ? 'on' : 'dead';
     o.push({ id: l.id, kind: 'line', a: l.a, b: l.b, dc: !!K.dc, st, hzTrip: !!l.hzTrip, p: st === 'on' ? f.p : 0, util: st === 'on' ? f.util : 0, to: f?.to || l.b, left: Math.max(0, l.readyAt - t) });
   }
   for (const h of g.hvdcs || []) {
@@ -144,13 +145,14 @@ export function boardLines(g) {
   }
   return o;
 }
-// 町：v は電圧（pu。直流や計算していない町は null）、need・got は kW、out は停電、relay は事故波及防止リレーで切った、dead は母線に電圧がない
+// 町：v は電圧（pu。直流や計算していない町は null）、need・got は kW、out は停電、short は一部しか届いていない、bad は電圧が保てない（high／low）、relay は事故波及防止リレーで切った、dead は母線に電圧がない
 export function boardTown(g, id) {
   const T = g.last?.towns?.[id], ac = g.acLast && g.acLast.t === g.last?.t ? g.acLast.towns : null, V = ac?.[id];
   const relay = (g.sps || []).some((x) => x.town === id && x.until > g.t);
   const need = T?.d || 0, got = need * (T?.r || 0), black = (g.black?.[id] || 0) > g.t;
-  const cut = T ? need > 0 && got < need * 0.01 : relay, dead = black || !!(V?.collapse && !V.grace) || !!(ac && !V && T && cut); // 計算した網に入っていない停電の町は、母線にも電圧がない
-  return { v: V && !V.collapse ? V.v ?? null : null, V, need, got, relay, dead, out: dead || cut };
+  const cut = T ? need > 0 && got < need * 0.01 : relay, dead = black || !!(V?.collapse && V.why !== 'high' && cut) || !!(ac && !V && T && cut); // 計算した網に入っていない停電の町は、母線にも電圧がない
+  const bad = !dead && V?.collapse ? (V.why === 'high' ? 'high' : 'low') : null; // 電圧が保てていない（電気はまだ届いている）
+  return { v: V && !V.collapse ? V.v ?? null : null, V, need, got, relay, dead, bad, out: dead || cut, short: !dead && !cut && need > 1e-6 && got < need * 0.99 };
 }
 // 地方の差引：地方をまたぐ線と直流送電の合計（kW。＋は送る側）
 const PREFS = [['北海道', '北海道'], ['東北', '青森岩手宮城秋田山形福島'], ['関東', '茨城栃木群馬埼玉千葉東京神奈川'], ['中部', '新潟富山石川福井山梨長野岐阜静岡愛知'], ['近畿', '三重滋賀京都大阪兵庫奈良和歌山'], ['中国', '鳥取島根岡山広島山口'], ['四国', '徳島香川愛媛高知'], ['九州', '福岡佐賀長崎熊本大分宮崎鹿児島沖縄']];

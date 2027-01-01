@@ -6,12 +6,16 @@ import { BOARD, BOARD_AT, BOARD_LAND, BOARD_LAND_IN, BOARD_TOKYO } from './board
 import { utilTier, voltCls } from './gridmenu.js';
 import { info } from './help.js';
 
-const T = 13, TK = BOARD_TOKYO, FAR = 0.6, thick = (k) => clamp(0.85 / k, 1, 3.2); // タイルの大きさ（等倍のとき）・これより縮めたら文字を出さない
+const T = 13, TK = BOARD_TOKYO, FAR = 0.8, NEAR = 0.85, thick = (k) => clamp(0.85 / k, 1, 3.2); // タイルの大きさ（等倍のとき）・これより縮めたら文字を出さない
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pct = (u) => `${Math.round(u * 100)}%`;
 const shortName = (g, id) => (Gm.nodeOf(g, id)?.name || id).replace(/（.*/, '');
 const lineTitle = (g, l) => `${shortName(g, l.a)} ― ${shortName(g, l.b)}`;
+// 直流送電は計画どおりの 100% が普通なので、100% を超えるまでは混んだ線に数えない（地図と同じ）
+const tierOf = (l) => { const t = utilTier(l.util); return l.hv && t < 3 ? 0 : t; };
+// 母線の色：電圧なし off・計算していない nov
+const busCls = (s) => (s.dead ? 'off' : s.bad ? (s.bad === 'high' ? 'hi2' : 'lo2') : s.v != null ? voltCls(s.v) : 'nov');
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // 陸のタイル（行ごとの 空き,陸,空き,…）→ path
@@ -30,11 +34,15 @@ export function boardAlerts(g, L, towns) {
   for (const l of L) if (l.st === 'down') al.push({ c: 'off', n: `${lineTitle(g, l)} が停止${l.hzTrip ? '（周波数が違う）' : ''}`, v: '切', k: `l:${l.id}` });
   const off = towns.filter((x) => x.out);
   if (off.length) al.push({ c: 'off', n: `${shortName(g, off[0].id)}${more(off.length, '町')}が停電`, v: `${off.length} 町`, k: `n:${off[0].id}` });
-  for (const l of L.filter((x) => x.util > 0.8).sort((a, b) => b.util - a.util)) al.push({ c: `u${utilTier(l.util)}`, n: lineTitle(g, l), v: pct(l.util), k: `l:${l.id}` });
+  const sh = towns.filter((x) => x.short).sort((a, b) => a.got / a.need - b.got / b.need);
+  if (sh.length) al.push({ c: 'ng', n: `${shortName(g, sh[0].id)}${more(sh.length, '町')}に一部しか届いていない`, v: pct(sh[0].got / sh[0].need), k: `n:${sh[0].id}` });
+  for (const [b, c, n] of [['low', 'lo2', '低くなりすぎ'], ['high', 'hi2', '高くなりすぎ']]) { const x = towns.filter((y) => y.bad === b); if (x.length) al.push({ c, n: `${shortName(g, x[0].id)}${more(x.length, '町')}の電圧が${n}て、保てない`, v: `${x.length} 町`, k: `n:${x[0].id}` }); }
+  for (const l of L.filter((x) => tierOf(x) > 1).sort((a, b) => b.util - a.util)) al.push({ c: `u${utilTier(l.util)}`, n: lineTitle(g, l), v: pct(l.util), k: `l:${l.id}` });
   const live = towns.filter((x) => x.v != null && !x.dead && !x.V?.noDem);
   const low = live.filter((x) => x.v < 0.95).sort((a, b) => a.v - b.v), hi = live.filter((x) => x.v > 1.05).sort((a, b) => b.v - a.v);
   if (low.length) al.push({ c: voltCls(low[0].v), n: `${shortName(g, low[0].id)}${more(low.length, '町')}の電圧が低い`, v: `${low[0].v.toFixed(2)} pu`, k: `n:${low[0].id}` });
   if (hi.length) al.push({ c: voltCls(hi[0].v), n: `${shortName(g, hi[0].id)}${more(hi.length, '町')}の電圧が高い`, v: `${hi[0].v.toFixed(2)} pu`, k: `n:${hi[0].id}` });
+  for (const l of L) if (l.st === 'work') al.push({ c: 'nov', n: `${lineTitle(g, l)} を工事で止めている`, v: '工事', k: `l:${l.id}` });
   return al;
 }
 // ---- 盤の SVG と、流れ（canvas 用） ----
@@ -50,17 +58,17 @@ export function boardSvg(g, { sel = null, flash = null } = {}) {
   const busy = [...used.values()].map((n) => [n.x * T, n.y * T - T, 5 * T, (n.town ? 4 : 3) * T]);
   const order = L.slice().sort((a, b) => a.util - b.util);
   for (const l of order) for (const [pi, { q: raw, a, b }] of (B.path.get(l.id) || []).entries()) {
-    const q = raw.map(([x, y]) => [c(x), c(y)]), d = `M${q.map((z) => z.join(' ')).join('L')}`, t = utilTier(l.util), on = l.st === 'on';
+    const q = raw.map(([x, y]) => [c(x), c(y)]), d = `M${q.map((z) => z.join(' ')).join('L')}`, t = tierOf(l), on = l.st === 'on';
     const w = on ? 4 + 7 * Math.sqrt(Math.min(1, l.p / 150000)) : l.st === 'dead' ? 4 : 3, key = `l:${l.id}`;
-    const cls = on ? (l.dc && t < 1 ? (l.hv ? 'hv' : 'dc') : `u${t}`) : l.st;
+    const cls = on ? (l.dc && t < 1 ? (l.hv ? 'hv' : 'dc') : `u${t}`) : l.st === 'work' ? 'build' : l.st;
     o.push(`<g class="gb-l ${cls}${flash?.has(l.id) ? ' gb-flash' : ''}">${sel === key ? `<path d="${d}" class="gb-selw" style="--w:${(w + 12).toFixed(1)}"/>` : ''}<path d="${d}" class="gb-case" style="--w:${(w + 3).toFixed(1)}"/><path d="${d}" class="gb-w" style="--w:${w.toFixed(1)}"/>`);
     for (const [e, f, n] of [[1, 0, a], [q.length - 2, q.length - 1, b]]) if (!n.blk && !n.to && l.st !== 'build') { const x = (q[e][0] + q[f][0]) / 2, y = (q[e][1] + q[f][1]) / 2; o.push(`<rect x="${x - 4}" y="${y - 4}" width="8" height="8" class="gb-cb"/>`); }
     o.push(`<path d="${d}" class="gb-hit" data-gbk="${esc(key)}"/></g>`);
     let hide = null;
-    if ((on && t) || l.st === 'down' || l.st === 'build') {
+    if ((on && t) || l.st === 'down' || l.st === 'build' || l.st === 'work') {
       let m = null;
       for (let k = 1; k < q.length - 1; k++) { const [x, y] = q[k]; let e = Math.abs(k - (q.length - 1) / 2) * 0.3; for (const [u, v, w2, h2] of busy) { const ox = Math.min(x + 18, u + w2) - Math.max(x - 18, u), oy = Math.min(y + 10, v + h2) - Math.max(y - 10, v); if (ox > 0 && oy > 0) e += 5 + (ox * oy) / 20; } if (!m || e < m[0]) m = [e, x, y, k]; }
-      if (m) { hide = m[3] * T; busy.push([m[1] - 17, m[2] - 9, 34, 18]); tags.push(`<g class="gb-tag ${cls}" data-gbk="${esc(key)}"><rect x="${m[1] - 17}" y="${m[2] - 9}" width="34" height="18" rx="2"/><text x="${m[1]}" y="${m[2] + 4.5}">${on ? pct(l.util) : l.st === 'build' ? '工事' : '停止'}</text></g>`); }
+      if (m) { hide = m[3] * T; busy.push([m[1] - 17, m[2] - 9, 34, 18]); tags.push(`<g class="gb-tag ${cls}" data-gbk="${esc(key)}"><rect x="${m[1] - 17}" y="${m[2] - 9}" width="34" height="18" rx="2"/><text x="${m[1]}" y="${m[2] + 4.5}">${on ? pct(l.util) : l.st === 'down' ? '停止' : '工事'}</text></g>`); }
     }
     if (on) {
       // 流れる先の側の端：拡大図をまたぐ線は、札（外側）か町かで決まる
@@ -72,13 +80,13 @@ export function boardSvg(g, { sel = null, flash = null } = {}) {
   if (B.block) { const q = { x: (B.block.x + 2.5) * T, y: (B.block.y + 1) * T, n: 4, r: 99 }; names.push(q); up.push(`<text x="${q.x}" y="${q.y}" class="gb-far c" data-gbk="tokyo">東京周辺</text>`); }
   for (const [id, n] of used) {
     const x = n.x * T, y = n.y * T, nm = shortName(g, id), key = `n:${id}`, bw = n.w * T - 2, s = n.town ? towns.find((v) => v.id === id) : null;
-    const cls = s ? (s.dead ? 'off' : s.v != null ? voltCls(s.v) : 'nov') : 'site', gen = pgen.has(id), fc = (g.fcs || []).some((f) => f.site === id && f.readyAt <= g.t);
+    const cls = s ? busCls(s) : 'site', gen = pgen.has(id), fc = (g.fcs || []).some((f) => f.site === id && f.readyAt <= g.t);
     const gy = n.town ? y - 7 : y + 6.5, gx = x + 7;
     up.push(`<g class="gb-n" data-gbk="${esc(key)}"><rect x="${x}" y="${y - 2}" width="${5 * T}" height="${(n.town ? 3 : 2) * T}" fill="transparent"/><rect x="${x + 1}" y="${y + 1.5}" width="${bw}" height="10" class="gb-bus v-${cls}"/>${sel === key ? `<rect x="${x - 1}" y="${y - 1}" width="${bw + 4}" height="15" class="gb-seln"/>` : ''}${gen ? `<circle cx="${gx}" cy="${gy}" r="7.5" class="gb-gen"/><path d="M${gx - 4} ${gy}q2 -4 4 0t4 0" class="gb-sin"/>` : fc ? `<rect x="${gx - 7}" y="${gy - 7}" width="18" height="14" rx="2" class="gb-gen"/><text x="${gx + 2}" y="${gy + 4}" class="gb-fc">FC</text>` : ''}`);
     const nx = n.town ? x + T + 1 : x + 1, fit = nm.length > 4 ? ` textLength="${4 * T}" lengthAdjust="spacingAndGlyphs"` : '';
     up.push(`<text x="${nx}" y="${y + T + 11.5}" class="gb-name${n.town ? '' : ' s'}"${fit}>${esc(nm)}</text>`);
-    if (s) up.push(`<text x="${nx}" y="${y + 2 * T + 10.5}" class="gb-pu${s.out ? ' out' : ''}">${s.out ? '停電' : s.v != null ? s.v.toFixed(2) : ''}</text>`);
-    if (n.town) { names.push({ x: gen ? x + 17 : x + 2 * T, y: y - 4, n: nm.length, gen, r: (Gm.nodeOf(g, id)?.size || 0) + (s.out ? 9 : 0) }); up.push(`<text x="${gen ? x + 17 : x + 2 * T}" y="${y - 4}" class="gb-far${gen ? ' g' : ''}${s.out ? ' out' : ''}">${esc(nm)}</text>`); }
+    if (s) up.push(`<text x="${nx}" y="${y + 2 * T + 10.5}" class="gb-pu${s.out || s.short || s.bad ? ' out' : ''}">${s.out ? '停電' : s.short ? `届 ${pct(s.got / s.need)}` : s.bad ? '保てない' : s.v != null ? s.v.toFixed(2) : ''}</text>`);
+    if (n.town) { names.push({ x: gen ? x + 17 : x + 2 * T, y: y - 4, n: nm.length, gen, r: (Gm.nodeOf(g, id)?.size || 0) + (s.out || s.short || s.bad ? 9 : 0) }); up.push(`<text x="${gen ? x + 17 : x + 2 * T}" y="${y - 4}" class="gb-far${gen ? ' g' : ''}${s.out || s.short || s.bad ? ' out' : ''}">${esc(nm)}</text>`); }
     up.push('</g>');
   }
   for (const t of B.tags) up.push(`<g class="gb-to" data-gbk="n:${esc(t.to)}"><rect x="${t.x * T + 1}" y="${t.y * T - 4}" width="${5 * T - 2}" height="21" rx="3"/><text x="${t.x * T + 2.5 * T}" y="${t.y * T + 11}"${shortName(g, t.to).length > 3 ? ` textLength="${4.6 * T}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(shortName(g, t.to))}へ</text></g>`);
@@ -120,9 +128,10 @@ export function gaugeHtml(v, lo, hi, zones, label, val) {
   return `<div class="gb-m"><svg viewBox="0 0 100 52" aria-hidden="true">${zones.map(([p, q, c]) => `<path d="M${P(p, 40)}A40 40 0 0 1 ${P(q, 40)}" fill="none" stroke="var(${c})" stroke-width="7"/>`).join('')}${v == null ? '' : `<path d="M50 48L${P(v, 36)}" class="gb-nd"/>`}<circle cx="50" cy="48" r="4" class="gb-hub"/></svg><b>${val}</b><small>${label}</small></div>`;
 }
 export function metersHtml(L, towns) {
-  const u = Math.max(0, ...L.map((l) => l.util)), vs = towns.filter((x) => x.v != null && !x.dead && !x.V?.noDem).map((x) => x.v), v = vs.length ? Math.min(...vs) : null;
+  const u = Math.max(0, ...L.filter((l) => !l.hv || l.util > 1).map((l) => l.util)), vs = towns.filter((x) => x.v != null && !x.dead && !x.V?.noDem).map((x) => x.v), bad = towns.find((x) => x.bad)?.bad;
+  const v = bad ? (bad === 'high' ? 1.2 : 0.8) : vs.length ? vs.reduce((a, x) => (Math.abs(x - 1) > Math.abs(a - 1) ? x : a)) : null;
   const need = towns.reduce((a, x) => a + x.need, 0), got = towns.reduce((a, x) => a + x.got, 0);
-  return `${gaugeHtml(u, 0, 1.3, Z.u, '最も混む線', pct(u))}${gaugeHtml(v, 0.8, 1.2, Z.v, '最低の電圧', v == null ? '—' : `${v.toFixed(2)} pu`)}<div class="gb-m n"><small>ほしい電力</small><b>${Gm.fmtKw(need)}</b><small>届いた電力</small><b>${Gm.fmtKw(got)}</b></div>`;
+  return `${gaugeHtml(u, 0, 1.3, Z.u, '最も混む線', pct(u))}${gaugeHtml(v, 0.8, 1.2, Z.v, '最も外れた電圧', bad ? '保てない' : v == null ? '—' : `${v.toFixed(2)} pu`)}<div class="gb-m n"><small>ほしい電力</small><b>${Gm.fmtKw(need)}</b><small>届いた電力</small><b>${Gm.fmtKw(got)}</b></div>`;
 }
 export function regionsHtml(R) {
   if (R.length < 2) return '<p class="small">まだ 1 つの地方の中だけなので、差引はありません。</p>';
@@ -135,15 +144,17 @@ export function pickHtml(g, key, st) {
     const l = st.L.find((x) => x.id === id);
     if (!l) return null;
     const nm = l.kind === 'hvdc' ? '直流送電' : Gm.lineShort(g.lines.find((x) => x.id === id));
-    const s = l.st === 'on' ? `${esc(shortName(g, l.to === l.a ? l.b : l.a))} から ${esc(shortName(g, l.to))} へ <b>${Gm.fmtKw(l.p)}</b>、使用率 <b>${pct(l.util)}</b>。` : l.st === 'build' ? '工事中。' : l.st === 'down' ? (l.hzTrip ? '周波数の違う網をつないだので、切れている。' : '止まっている。両端の遮断器が切れている。') : '電気は流れていない。';
-    return { t: `${esc(lineTitle(g, l))}<small>${esc(nm)}</small>`, h: `<p>${s}</p>`, go: [l.kind, id] };
+    const s = l.st === 'on' ? `${esc(shortName(g, l.to === l.a ? l.b : l.a))} から ${esc(shortName(g, l.to))} へ <b>${Gm.fmtKw(l.p)}</b>、使用率 <b>${pct(l.util)}</b>。` : l.st === 'build' ? '工事中。' : l.st === 'work' ? '' : l.st === 'down' ? (l.hzTrip ? '周波数の違う網をつないだので、切れている。' : '止まっている。両端の遮断器が切れている。') : '電気は流れていない。';
+    const ln = l.kind === 'line' ? g.lines.find((x) => x.id === id) : null, cs = ln && !l.hzTrip && st.lineStatus ? st.lineStatus(ln, g.t) : '送電中', more = cs === '送電中' ? '' : `${esc(cs)}。`; // 2 回線のうち 1 回線の停止・工事の残り時間など
+    return { t: `${esc(lineTitle(g, l))}<small>${esc(nm)}</small>`, h: `<p>${l.st === 'build' && more ? '' : s}${more}</p>`, go: [l.kind, id] };
   }
   const s = st.towns.find((x) => x.id === id), nm = esc(Gm.nodeOf(g, id)?.name || id);
   const gens = (g.plants || []).filter((p) => p.site === id && p.readyAt <= g.t), out = gens.reduce((a, p) => a + (g.last?.plants?.[p.id] || 0), 0);
   const gt = gens.length ? `発電所の出力 <b>${Gm.fmtKw(out)}</b>。` : '';
   if (!s) return { t: nm, h: `<p>${gt || '送電線がつながっている地点。'}</p>`, go: ['node', id] };
-  const why = s.dead ? '停電。母線に電圧がない。' : s.relay ? `${s.out ? '停電。' : ''}事故波及防止リレーが、ほかの線を守るために需要を切った。` : s.out ? '停電。母線に電圧はあるが、町に届いていない。' : '';
-  return { t: nm, h: `<p>${why}${s.v != null ? `母線の電圧 <b>${s.v.toFixed(3)} pu</b>。` : ''}${s.need > 0 ? `ほしい電力 <b>${Gm.fmtKw(s.need)}</b>、届いた電力 <b>${Gm.fmtKw(s.got)}</b>。` : ''}${gt}</p>`, go: ['node', id] };
+  const w0 = !s.relay && (s.out || s.short) && g.last?.why?.[id] ? Gm.whyText(g, g.last.why[id]) : '', tail = w0 ? `${esc(w0)}。` : ''; // 届かない理由（町の詳細と同じ文）
+  const why = s.dead ? '停電。母線に電圧がない。' : s.relay ? `${s.out ? '停電。' : ''}事故波及防止リレーが、ほかの線を守るために需要を切った。` : s.out ? '停電。母線に電圧はあるが、町に届いていない。' : s.bad ? `電圧が${s.bad === 'high' ? '高くなりすぎ' : '低くなりすぎ'}て、保てていない。` : s.short ? '一部しか届いていない。' : '';
+  return { t: nm, h: `<p>${why}${tail}${s.v != null ? `母線の電圧 <b>${s.v.toFixed(3)} pu</b>。` : ''}${s.need > 0 ? `ほしい電力 <b>${Gm.fmtKw(s.need)}</b>、届いた電力 <b>${Gm.fmtKw(s.got)}</b>。` : ''}${gt}</p>`, go: ['node', id] };
 }
 
 // ============================ 画面 ============================
@@ -158,7 +169,7 @@ export function closeBoard() {
   a.ro.disconnect();
   a.ov.remove();
 }
-export function openBoard({ getGrid, onGo = null } = {}) {
+export function openBoard({ getGrid, onGo = null, lineStatus = null } = {}) {
   closeBoard();
   const S = { sel: null, k: 1, t: -1, key: '', all: false, regs: false, down: null, flash: null };
   const ov = document.createElement('div');
@@ -174,7 +185,7 @@ export function openBoard({ getGrid, onGo = null } = {}) {
     <div class="gb-chips" data-gb="chips"></div><div class="gb-sheet" data-gb="sheet" aria-live="polite" hidden></div></div>`;
   document.body.append(ov);
   const $ = (n) => ov.querySelector(`[data-gb="${n}"]`), sc = $('sc'), box = $('in'), cv = $('cv'), cx = cv.getContext('2d');
-  let st = null, C = { x: 0, y: 0, w: 0, h: 0 };
+  let touch = 0, st = null, C = { x: 0, y: 0, w: 0, h: 0 };
   const M = 90, dpr = () => Math.min(2, devicePixelRatio || 1);
   const kmin = () => Math.min(0.5, sc.clientWidth / st.W, sc.clientHeight / st.H);
   // 矢印の canvas は、見えている所のまわりだけ。はみ出しそうになったら置き直す（中身といっしょに動くので、ずれない）
@@ -217,7 +228,7 @@ export function openBoard({ getGrid, onGo = null } = {}) {
     const x0 = Math.min(...ns.map((n) => n.x)) - 2, y0 = Math.min(...ns.map((n) => n.y)) - 3, x1 = Math.max(...ns.map((n) => n.x)) + 7, y1 = Math.max(...ns.map((n) => n.y)) + 5;
     view(((x0 + x1) / 2) * T, ((y0 + y1) / 2) * T, clamp(Math.min(sc.clientWidth / ((x1 - x0) * T), sc.clientHeight / ((y1 - y0) * T)), k0, kmax));
   }
-  const fitTokyo = () => view((TK.x + TK.w / 2) * T, (TK.y + TK.h / 2) * T, clamp(Math.min(sc.clientWidth / (TK.w * T), sc.clientHeight / (TK.h * T)), FAR, 1));
+  const fitTokyo = () => view((TK.x + TK.w / 2) * T, (TK.y + TK.h / 2) * T, NEAR);
   const outIds = () => [...st.B.node.keys()].filter((id) => !Bd.inTokyo(id));
   function fitAll() {
     if (!outIds().length) return fitTokyo();
@@ -239,15 +250,16 @@ export function openBoard({ getGrid, onGo = null } = {}) {
   }
   function render() {
     const g = getGrid();
-    st = boardSvg(g, { sel: S.sel, flash: S.flash });
+    st = { ...boardSvg(g, { sel: S.sel, flash: S.flash }), lineStatus };
     $('svg').setAttribute('viewBox', `0 0 ${st.W} ${st.H}`);
     $('svg').innerHTML = st.svg;
     $('sub').textContent = `${shortName(g, g.ctrl?.site)}の給電指令所 ・ ${Math.floor(((g.t % 24) + 24) % 24)}時`;
     $('top').innerHTML = metersHtml(st.L, st.towns);
-    const al = boardAlerts(g, st.L, st.towns), show = S.all ? al : al.slice(0, 1);
+    const top = ov.querySelector('.gb-als')?.scrollTop || 0, al = boardAlerts(g, st.L, st.towns), show = S.all ? al : al.slice(0, 1);
     $('al').innerHTML = al.length
       ? `<div class="gb-als${S.all ? ' all' : ''}">${show.map((x) => `<button type="button" data-gbgo="${esc(x.k)}"><i class="v-${x.c}"></i><span>${esc(x.n)}</span><b>${x.v}</b></button>`).join('')}</div>${al.length > 1 ? `<button type="button" class="gb-more" data-gball aria-expanded="${S.all}">${S.all ? 'たたむ' : `ほか ${al.length - 1} 件`}</button>` : ''}`
       : '<p class="gb-ok"><i class="v-ok"></i>警報なし</p>';
+    if (S.all && top) ov.querySelector('.gb-als').scrollTop = top;
     const R = Bd.boardRegions(g, st.L), inT = [...st.B.node.keys()].some((id) => Bd.inTokyo(id));
     $('chips').innerHTML = `<button type="button" data-gbreg aria-pressed="${S.regs}">地方の差引</button>${R.length > 1 ? R.map(([k]) => `<button type="button" data-gbfit="${k}">${k}</button>`).join('') : ''}${inT ? '<button type="button" data-gbfit="tokyo">東京周辺</button>' : ''}`;
     const sh = $('sheet'), p = S.sel ? pickHtml(g, S.sel, st) : null;
@@ -259,7 +271,7 @@ export function openBoard({ getGrid, onGo = null } = {}) {
   }
   // 系統の時間が進むか、建てたときだけ描き直す。新しく止まった線は点滅させる
   function tick() {
-    if (!active || active.ov !== ov || !ov.isConnected) return;
+    if (!active || active.ov !== ov || !ov.isConnected || touch) return; // 指が触れている間に描き直すと、指を離したことが伝わらない
     const g = getGrid();
     if (!g) return closeBoard();
     const down = new Set(Bd.boardLines(g).filter((l) => l.st === 'down').map((l) => l.id)), key = `${g.t}|${Bd.boardKey(g)}|${[...down].join()}`;
@@ -279,12 +291,13 @@ export function openBoard({ getGrid, onGo = null } = {}) {
     if (q('[data-gball]')) return (S.all = !S.all), render();
     if ((b = q('[data-gbgo]'))) return (S.all = false), go(b.dataset.gbgo);
     if (q('[data-gbreg]')) return (S.regs = !S.regs), (S.sel = null), render();
-    if ((b = q('[data-gbfit]'))) { const r = b.dataset.gbfit; return r === 'tokyo' ? fitTokyo() : fit(outIds().filter((id) => Bd.regionOfNode(getGrid(), id) === r), 1, FAR); }
+    if ((b = q('[data-gbfit]'))) { const r = b.dataset.gbfit; return r === 'tokyo' ? fitTokyo() : fit(outIds().filter((id) => Bd.regionOfNode(getGrid(), id) === r), 1, NEAR); }
     if ((b = q('[data-gbz]'))) { const z = b.dataset.gbz; if (z === 'all') return fitAll(); return view(...center(), S.k * (z === 'in' ? 1.5 : 1 / 1.5)); }
     if ((b = q('[data-gbk]'))) { const k = b.dataset.gbk; if (k === 'tokyo') return fitTokyo(); return S.sel === k ? ((S.sel = null), render()) : go(k, !!b.closest('.gb-to'), e.clientY); }
   });
   // 2 本の指で拡大・縮小（動かしている間は絵を伸び縮みさせ、離したときに描き直す）
   let pin = null;
+  for (const e of ['touchstart', 'touchend', 'touchcancel']) sc.addEventListener(e, (x) => { touch = x.touches.length; }, { passive: true });
   const two = (e) => { const [a, b] = e.touches, r = sc.getBoundingClientRect(); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
   sc.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { const p = two(e); pin = { ...p, r: 1, bx: (sc.scrollLeft + p.x) / S.k, by: (sc.scrollTop + p.y) / S.k, ex: p.x, ey: p.y }; } }, { passive: true });
   sc.addEventListener('touchmove', (e) => {
@@ -314,6 +327,7 @@ export function openBoard({ getGrid, onGo = null } = {}) {
   tick();
   fitAll();
   ro.observe(sc);
+  ov.querySelector('[data-gbclose]').focus({ preventScroll: true });
   let last = 0;
   const loop = (now) => {
     if (!active || active.ov !== ov) return;

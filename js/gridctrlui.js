@@ -6,7 +6,7 @@ import { U } from './gridstate.js';
 import { A, G, kw, learningNow, save, syncSheet, yen, yenShort } from './gridui.js';
 import { act } from './gridfx.js';
 import { drawMap, hoursText, linePath } from './gridmap.js';
-import { drawDetail, enterBuild, openSel, optDialog, unitButtons, whyHtml } from './gridsel.js';
+import { drawDetail, enterBuild, lineCircuitStatus, openSel, optDialog, unitButtons, whyHtml } from './gridsel.js';
 import { removeDialog } from './griddetail.js';
 
 const building0 = (g) => !g.ctrl || g.ctrl.readyAt > g.t;
@@ -107,7 +107,7 @@ export function ctrlPanel(g, lc) {
       ${sec('マイクロ波の回線', `${links.length} 本`, linkRows)}
       ${sec('指令所を撤去', '', `<p class="small">建物の費用の 30% が収益に戻る（段の改造費は戻らない）。</p><button class="btn small" data-rmctrl>撤去する</button>`)}`,
     bind: ({ onAll }) => {
-      onAll('[data-goboard]', 'click', async () => (await import('./gridboardui.js')).openBoard({ getGrid: G, onGo: (kind, id) => openSel(kind, id, true) }));
+      onAll('[data-goboard]', 'click', async () => (await import('./gridboardui.js')).openBoard({ getGrid: G, lineStatus: lineCircuitStatus, onGo: (kind, id) => openSel(kind, id, true) }));
       onAll('[data-ctrlstage]', 'click', async () => {
         const r = Gm.startCtrlStage(G(), learningNow());
         if (!r.ok) return A.toast(r.why);
