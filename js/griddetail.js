@@ -1121,7 +1121,7 @@ export function linePanel(g, lc, id) {
     dChip('電圧', K.dc ? '直流 200 V' : `${kvLine} kV`),
     dChip('長さ', `${l.km.toFixed(1)} km`),
     f && !l.hzTrip && liveC > 0
-      ? dChip('使用率', pct(f.util), f.util > 1 ? 'ng' : f.util > 0.9 ? 'warn' : '')
+      ? dChip('使用率', pct(f.util), `ut${Mn.utilTier(f.util)}`)
       : dChip('状態', stTxt, l.hzTrip || liveC <= 0 ? 'ng' : ''),
   ];
   if (f && !l.hzTrip && liveC > 0) chips.push(dChip('損失', kw(f.loss)));
@@ -1140,7 +1140,7 @@ export function linePanel(g, lc, id) {
     canWire ? '<button class="btn" data-rewire>電線を張り替える<small>鉄塔はそのまま</small></button>' : '',
     canOpt ? '<button class="btn" data-addopts>対策を足す<small>後から（費用は割増）</small></button>' : '',
   ].filter(Boolean);
-  const statBody = `<p class="small">状態：${stTxt} ・ 送れる量 <b>${kw(capNowTotal)}</b>${liveC < l.n ? `（通常 ${kw(capNormalTotal)}）` : ''}${f && !l.hzTrip && liveC > 0 ? ` ・ 流れ ${kw(f.p)} ・ 使用率 <b class="${f.util > 1 ? 'gneg' : f.util > 0.9 ? 'gcaut' : ''}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>
+  const statBody = `<p class="small">状態：${stTxt} ・ 送れる量 <b>${kw(capNowTotal)}</b>${liveC < l.n ? `（通常 ${kw(capNormalTotal)}）` : ''}${f && !l.hzTrip && liveC > 0 ? ` ・ 流れ ${kw(f.p)} ・ 使用率 <b class="gut ut${Mn.utilTier(f.util)}">${pct(f.util)}</b>${f.util > 0.9 && f.util <= 1 ? '（90% 超で注意）' : ''} ・ 損失 ${kw(f.loss)}${dir}` : ''}</p>
     ${wireLine(l)}
     ${ugLine(g, lc, l, hzNet, t)}
     ${cableDetail}
@@ -1289,7 +1289,7 @@ function townVoltHtml(g, lc, id) {
     }
   }
   const off = g.acRules && vClass(tv.v) !== '';
-  return `<p class="small gtownv">電圧：<b class="${vClass(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${puHelp()}${graceWrap(g, penLine)}${off ? fixHint() : ''}`;
+  return `<p class="small gtownv">電圧：<b class="gvt ${Mn.voltCls(tv.v)}">${tv.v.toFixed(3)} pu</b>（${kvText(tv.kv)} kV の線で ${kvText(tv.v * tv.kv)} kV）</p>${puHelp()}${graceWrap(g, penLine)}${off ? fixHint() : ''}`;
 }
 // 1.41.1 無効電力・充電容量：0.1 Mvar 未満は kvar で
 const varTxt = (q) => {
@@ -1297,7 +1297,6 @@ const varTxt = (q) => {
   return a < 100 ? `${sg}${a < 10 ? a.toFixed(1) : Math.round(a)} kvar` : `${sg}${(a / 1000).toFixed(a < 10000 ? 2 : 1)} Mvar`;
 };
 // 1.41.2 線の矢印の図（横長 1 枚）：両端の丸（色は町の電圧と同じ・中に pu）、太い矢印 P（向きと MW）、細い矢印 Q（両端に 1 本ずつ）、線の下に充電容量
-const vFill = (v) => (vClass(v) === 'gneg' ? 'ng' : vClass(v) === 'gcaut' ? 'caut' : 'ok');
 export function acArrowSvg({ nmA, nmB, va, vb, x }) {
   const W = 320, xa = 42, xb = W - 42, y = 46;
   const aSend = x.pa >= 0;
@@ -1314,7 +1313,7 @@ export function acArrowSvg({ nmA, nmB, va, vb, x }) {
     const xs = xc - dir * 20, xe = xc + dir * 20;
     return `<line x1="${xs}" y1="${yy}" x2="${xe - dir * 5}" y2="${yy}" class="qa"/>${head(xe, dir, yy, 5, 'qh')}<text x="${xc}" y="${yy + 12}" text-anchor="middle" class="qt">${varTxt(Math.abs(q))}</text>`;
   };
-  const end = (xc, v, nm) => `<circle cx="${xc}" cy="${y}" r="24" class="vend ${vFill(v)}"/><text x="${xc}" y="${y + 4}" text-anchor="middle" class="vt">${v.toFixed(3)}</text><text x="${xc}" y="${y - 30}" text-anchor="middle" class="nm">${nm}</text>`;
+  const end = (xc, v, nm) => `<circle cx="${xc}" cy="${y}" r="24" class="vend ${Mn.voltCls(v)}"/><text x="${xc}" y="${y + 4}" text-anchor="middle" class="vt">${v.toFixed(3)}</text><text x="${xc}" y="${y - 30}" text-anchor="middle" class="nm">${nm}</text>`;
   return `<svg class="gacarrow" viewBox="0 0 ${W} 112" role="img" aria-label="線の有効電力と無効電力の向き">
     <line x1="${xa + 24}" y1="${y}" x2="${xb - 24}" y2="${y}" class="ln"/>
     <line x1="${x1}" y1="${y}" x2="${x2 - dirP * 8}" y2="${y}" class="pa"/>${head(x2, dirP, y, 9, 'ph')}
@@ -1468,7 +1467,7 @@ function acLineSecHtml(g, lc, l, f, hz, n) {
   const eps = ((vs - vr) / vr) * 100;
   const dAc = Math.abs(((av.ta - av.tb) * 180) / Math.PI);
   const dDc = Gm.lineDeltaDeg(l, Math.abs(f.p || 0), hz, g.t);
-  const vTxt = (nm, v) => `${nm} <b class="${vClass(v)}">${v.toFixed(3)} pu</b>（${kvText(v * av.kv)} kV）`;
+  const vTxt = (nm, v) => `${nm} <b class="gvt ${Mn.voltCls(v)}">${v.toFixed(3)} pu</b>（${kvText(v * av.kv)} kV）`;
   // 1.41.2 受電端円線図（π 形の線。回線の数・リアクトルの分も入れる。Vs は今の値で固定）
   const pi = Gm.acLinePu(l, hz, n, g.t);
   const toRecv = (y) => (aSend ? { p: y.pb / Gm.AC_SB, q: y.qb / Gm.AC_SB } : { p: -y.pa / Gm.AC_SB, q: -y.qa / Gm.AC_SB });

@@ -380,12 +380,12 @@ export function nowSheet() {
   const dim = rows.filter((r) => r.w.k === 'dim');
   const over = g.lines.filter((x) => (l.lines[x.id]?.util || 0) > 1).sort((a, b) => l.lines[b.id].util - l.lines[a.id].util);
   const trips = g.lines.filter((x) => x.hzTrip); // 1.8.0
-  // 1.41.2 電圧が外れている町（黄・赤。需給のパネルの数と同じ数え方：需要 0 の町は 1.10 超だけ赤）
+  // 1.41.2 電圧が外れている町（需給のパネルの数と同じ数え方：需要 0 の町は 1.10 超だけ赤）
   const vOff = !g.acRules || g.acLast?.t !== l.t ? [] : Object.entries(g.acLast.towns || {})
     .map(([n, tv]) => {
       const red = tv.collapse ? !tv.noDem || tv.why === 'high' : tv.v != null && (tv.v > 1.1 || (!tv.noDem && tv.v < 0.9));
       const warn = !red && !tv.noDem && tv.v != null && (tv.v < 0.95 || tv.v > 1.05);
-      return { n, v: tv.v, red, warn, col: !!tv.collapse };
+      return { n, v: tv.v, red, warn, col: !!tv.collapse, high: tv.why === 'high' };
     })
     .filter((x) => x.red || x.warn)
     .sort((a, b) => b.red - a.red || Math.abs(1 - (b.v ?? 0)) - Math.abs(1 - (a.v ?? 0)));
@@ -426,7 +426,7 @@ export function nowSheet() {
     <p class="small">${timeLabel(g)} の1時間。行を押すと、その場所へ地図が寄ります。</p>
     ${bad.length ? `<h3>届いていない町（${bad.length}）</h3>${bad.slice(0, MAX).map(badRow).join('')}${bad.length > MAX ? `<p class="small">ほか ${bad.length - MAX}か所</p>` : ''}` : '<p>いまは、需要のある町すべてに届いています。</p>'}
     ${dim.length ? `<h3>電圧の低下（${dim.length}）</h3>${dim.slice(0, MAX).map((r) => row(`node:${r.n}`, name(r.n), '届いている', A.esc(Gm.whyText(g, r.w)))).join('')}${unitsOf({ k: 'dim' })}` : ''}
-    ${vOff.length ? `<h3>電圧が外れている町（${vOff.length}）</h3><p class="small gvfix">${A.esc(AC_FIX_HINT)}</p>${vOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), x.v != null && !x.col ? `いま ${x.v.toFixed(2)} pu${dnStr(x.n)}` : `保てない${dnStr(x.n)}`, x.col || x.v == null ? '赤（電圧が保てない）' : x.red ? (x.v > 1.1 ? '赤（1.10 超）' : x.v < 0.9 ? '赤（0.90 未満）' : '赤（電圧が保てない）') : '黄（0.95〜1.05 の外）')).join('')}${vOff.length > MAX ? `<p class="small">ほか ${vOff.length - MAX}か所</p>` : ''}${unitsOf({ k: 'volt' })}` : ''}
+    ${vOff.length ? `<h3>電圧が外れている町（${vOff.length}）</h3><p class="small gvfix">${A.esc(AC_FIX_HINT)}</p>${vOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), x.v != null && !x.col ? `いま ${x.v.toFixed(2)} pu${dnStr(x.n)}` : `保てない${dnStr(x.n)}`, x.col || x.v == null ? `${x.high ? '紺' : '赤'}（電圧が保てない）` : Mn.VOLT_NAMES[Mn.voltCls(x.v)])).join('')}${vOff.length > MAX ? `<p class="small">ほか ${vOff.length - MAX}か所</p>` : ''}${unitsOf({ k: 'volt' })}` : ''}
     ${vDayNightOff.length ? `<h3>昼か夜に外れる町（${vDayNightOff.length}）</h3>${vDayNightOff.slice(0, MAX).map((x) => row(`node:${x.n}`, name(x.n), `${x.cur != null ? `いま ${x.cur.toFixed(2)} pu` : 'いま 範囲内'}${dnStr(x.n)}`, `${[x.dOff ? '昼に外れる' : '', x.nOff ? '夜に外れる' : ''].filter(Boolean).join('・')}（0.95〜1.05 pu の外）`)).join('')}${vDayNightOff.length > MAX ? `<p class="small">ほか ${vDayNightOff.length - MAX}か所</p>` : ''}` : ''}
     ${trips.length ? `<h3>周波数違いで切れている線（${trips.length}）</h3>${trips.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), '切れている', `${x.hzPair ? `${A.esc(x.hzPair[0])} ${x.hzPair[1]} Hz と ${A.esc(x.hzPair[2])} ${x.hzPair[3]} Hz。` : ''}つないだ瞬間に脱調して、保護装置で切れた`)).join('')}${unitsOf({ k: 'lineHz' })}` : ''}
     ${over.length ? `<h3>使用率が 100% を超えている線（${over.length}）</h3>${over.slice(0, MAX).map((x) => row(`line:${x.id}`, A.esc(Gm.lineName(g, x)), `使用率 ${pct(l.lines[x.id].util)}`, '120% を2時間超えると保護装置で切れる。回線を増やすか、別の道を作る')).join('')}${unitsOf({ k: 'lineOver' })}` : ''}

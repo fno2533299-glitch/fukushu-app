@@ -218,7 +218,7 @@ const viewH = () => (VIEW.w * VIEW.H) / VIEW.W;
 export const at = (n) => ({ x: (n.x - VIEW.x) * scaleK(), y: (n.y - VIEW.y) * scaleK() });
 // 線の太さ（電圧で）。1.10.0：275 kV は 154 kV の次の太さ
 const lineWidth = (K) => (K.dc ? 2 : K.kv >= 500 ? 5.6 : K.kv >= 275 ? 4.6 : K.kv >= 66 ? 3.6 : K.kv >= 11 ? 2.8 : 2);
-const utilColor = (u) => ['var(--gline)', 'var(--gwarn)', 'var(--idk)', 'var(--ng)'][Mn.utilTier(u)]; // 1.6.4：90% 超で注意（オレンジ）
+const utilColor = (u) => `var(--gu${Mn.utilTier(u)})`; // 1.86.0：50・80・100・120% で色が変わる
 // 地図の範囲と拡大の限度（幅 4 km〜列島全体。古い島は 90〜島全体）
 function mapBounds(g) {
   if (Gm.isJapan(g)) {
@@ -396,7 +396,7 @@ export function mapHtml(g) {
   ensureView(g);
   const jp = Gm.isJapan(g);
   return `<div class="gmapwrap" data-mapwrap>${jp ? CANVAS_HTML : baseSvg(g)}<div class="gnight" data-night style="opacity:${nightLevel(g)}" aria-hidden="true"></div><svg class="gmap gtop" data-top viewBox="${mapVB()}" role="img" aria-label="${jp ? '日本列島の地図' : '島の地図'}">${topInner(g)}</svg></div>
-    <div class="gzoombtns" data-zoombtns><button class="btn small" data-zoom="all">全体</button><button class="btn small" data-zoom="start">始めた町</button></div>${jp && terrainOn() ? terrainKeyHtml() : ''}${jp ? ATTR_HTML : ''}`;
+    <div class="gzoombtns" data-zoombtns><button class="btn small" data-zoom="all">全体</button><button class="btn small" data-zoom="start">始めた町</button></div>${jp && terrainOn() ? terrainKeyHtml(g) : ''}${jp ? ATTR_HTML : ''}`;
 }
 // ---- 1.6.3 拡大したときの景色（画面の幅 60 km 以下）：林・岩と雪・市街地（家の小さな印と淡い広がり）。田畑は下の層の模様 ----
 // 画面に見えている範囲だけを描き、印は 200 まで（mapgeo.js）。指を離したあとの描き直しで作る（同じ画面・同じ町の大きさなら前のものを使う）
@@ -426,11 +426,11 @@ function sceneData(g) {
 }
 // 1.6.2 地形の凡例：地図の左下の小さなボタン。押すと色見本が開く（開いたかどうかは画面を開いている間だけ覚える）
 let keyOpen = false;
-function terrainKeyHtml() {
+function terrainKeyHtml(g) {
   const sw = (cls, name) => `<span><i class="${cls}"></i>${name}</span>`;
   const coalKey = '<span><svg class="gtercoal" viewBox="-10 -7 20 14" aria-hidden="true"><path d="M-8.5,6 L-4,-2 L0,-5.5 L4,-1.5 L8.5,6Z" class="gcoalbody"/></svg>炭田</span>';
   const fcKeySvg = '<span><svg class="gterfc" viewBox="-10 -8 20 16" aria-hidden="true"><rect x="-8" y="-6.5" width="16" height="13" rx="2.5" class="gfcbody"/><path d="M-4.5-1.5h9M2.5-3.5l2 2-2 2M4.5 2H-4.5M-2.5 0l-2 2 2 2" class="gfcar"/></svg>変換所（FC）</span>';
-  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}${fcKeySvg}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜90%')}${sw('ku1', '90% 超で注意')}${sw('ku2', '100% 超')}${sw('ku3', '120% 超')}${sw('kht', '切れている（周波数違い）')}<small>線の太さ（電圧）・海</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}${sw('kcable', '海底ケーブル')}${sw('khvdc', '直流送電')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}${sw('kcomm', '保安通信（電力線搬送・マイクロ波。指令所・回線の詳細と、回線を建てる間だけ）')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
+  return `<div class="gterkey${keyOpen ? ' open' : ''}" data-terkey><button class="btn small" data-terkeybtn aria-expanded="${keyOpen}">凡例</button>${keyOpen ? `<div class="gterbox">${sw('k0', '平野')}${sw('k1', '丘陵 100 m〜')}${sw('k2', '山地 500 m〜')}${sw('k3', '高い山 1,500 m〜')}${sw('kl', '湖')}${sw('kr', '川')}${sw('kp', '県境')}${coalKey}${fcKeySvg}<small>拡大すると</small>${sw('kf', '田畑')}${sw('kt', '林')}${sw('ku', '市街地')}<small>線の使用率</small>${sw('ku0', '〜50%')}${sw('ku1', '50〜80%')}${sw('ku2', '80〜100%')}${sw('ku3', '100% 超')}${sw('ku4', '120% 超')}${sw('kht', '切れている（周波数違い）')}${g.acRules ? `<small>町の電圧（pu）</small>${Object.entries({ lo2: '0.90 未満', lo1: '0.90〜0.95', ok: '0.95〜1.05', hi1: '1.05〜1.10', hi2: '1.10 超' }).map(([k, name]) => sw(`kv ${k}`, name)).join('')}` : ''}<small>線の太さ（電圧）・海</small>${sw('kw1', '配電 3.3 kV・直流')}${sw('kw2', '11〜22 kV')}${sw('kw3', '66〜154 kV')}${sw('kw4', '275 kV')}${sw('kw5', '500 kV')}${sw('kcable', '海底ケーブル')}${sw('khvdc', '直流送電')}<small>網の周波数</small>${sw('kh50', '50 Hz')}${sw('kh60', '60 Hz')}${sw('kcomm', '保安通信（電力線搬送・マイクロ波。指令所・回線の詳細と、回線を建てる間だけ）')}<small>線の対策の印</small>${Object.keys(OPT_HAZ).map((o) => `<span>${optKey(o)}</span>`).join('')}</div>` : ''}</div>`;
 }
 // 表示の細かさ（1.6.0）：縮めたときは「大」の町の名前だけ。中・小の町・水力の地点は拡大すると出す。東京の区は町の中まで拡大したときだけ
 // （それより縮めたときは、いちばん目立つ区に「東京」とだけ出す）。建設モードで光る地点・選んだ地点はいつも出す
@@ -474,7 +474,7 @@ function topInner(g) {
     const fl = hzT ? null : g.last?.lines[l.id];
     const u = fl?.util || 0;
     const flowing = !building && !down && !!fl && fl.p > 1e-3;
-    // 1.7.4：直流の線も、使用率が 90% を超えたら使用率の色
+    // 1.7.4：直流の線も、使用率が 50% を超えたら使用率の色（1.86.0）
     const col = building ? 'var(--muted)' : down ? 'var(--ng)' : K.dc && Mn.utilTier(u) === 0 ? 'var(--gdc)' : utilColor(u);
     const wdt = lineWidth(K);
     const cableDbl = l.cableKm > 0 && !building && !hzT && !down;
@@ -483,7 +483,7 @@ function topInner(g) {
     const upWork = !building && l.upAt > t;
     // 1.7.4：拡大して線の名前が出るときは、いま送っている量も
     const shortL = Gm.lineShort(l);
-    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : upWork && l.upWire ? `${shortL} 張り替え あと${hoursText(l.upAt - t)}` : upWork ? `${shortL} 昇圧工事 あと${hoursText(l.upAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
+    const label = building ? `${shortL} 工事 あと${hoursText(l.readyAt - t)}` : upWork && l.upWire ? `${shortL} 張り替え あと${hoursText(l.upAt - t)}` : upWork ? `${shortL} 昇圧工事 あと${hoursText(l.upAt - t)}` : hzT ? `${shortL} 切れている（周波数違い）` : `${shortL}${l.n > 1 ? `×${l.n}` : ''}${flowing ? ` ${kw(fl.p)}${u > 0.5 ? ` ${Math.round(u * 100)}%` : ''}` : ''}${cAdd ? ` +${cAdd.length}回線工事 あと${hoursText(cAddLeft)}` : ''}${l.up500At > t ? ` 500kV昇圧 あと${hoursText(l.up500At - t)}` : ''}`;
     const mk = markOf(l.id);
     // 1.8.1：名前を出すか・どこに置くかは、地点の名前を決めたあと（placeLineLabels）。ここでは候補に入れるだけ
     if (L2.len > 70 || selLine === l.id || cAdd || upWork) lineLabs.push({ l, K, L2, a, b, label, building, cAdd: !!cAdd, upWork, hzT, flowing, mk, sel: selLine === l.id });
@@ -510,7 +510,7 @@ function topInner(g) {
     const fl = !building && !down ? g.last?.hvdcs?.[h.id] : null;
     const u = fl?.util || 0;
     const flowing = !!fl && fl.totalKw > 0.5;
-    const col = building ? 'var(--muted)' : down ? 'var(--ng)' : Mn.utilTier(u) >= 2 ? utilColor(u) : 'var(--ghvdc)';
+    const col = building ? 'var(--muted)' : down ? 'var(--ng)' : Mn.utilTier(u) >= 3 ? utilColor(u) : 'var(--ghvdc)';
     const wdt = 4.4;
     const mk = markOf(h.id);
     const lineFx = mk === 'doneline' ? `<path d="${L2.d}" class="gdoneline" pathLength="100" fill="none" stroke-width="${wdt + 5}" stroke-linecap="round"/>` : mk === 'glow' ? `<path d="${L2.d}" class="gglow" fill="none" stroke-width="${wdt + 6}" stroke-linecap="round"/>` : '';
@@ -788,15 +788,14 @@ function missRing(g, id, x, y, r) {
   const dash = k >= 1 ? '' : ` stroke-dasharray="${(C * k).toFixed(1)} ${C.toFixed(1)}"`;
   return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" class="gmiss${r < 10 ? ' sm' : ''}" transform="rotate(-90 ${x.toFixed(1)} ${y.toFixed(1)})"${dash}/>`;
 }
-// 1.43.0 電圧外れの町の色（g.acRules のみ。赤：0.90 未満／1.10 超／崩壊、黄：0.95〜1.05 の外。需要 0 の町は 1.10 超・高電圧崩壊だけ赤）
+// 1.86.0 町の電圧の色の輪（g.acRules のみ。色の段は gridmenu.js の voltTier。範囲の中は細い緑。需要 0 の町は、範囲の中と高すぎる側だけ）
 function volRing(g, id, x, y, r) {
   if (!g.acRules || g.acLast?.t !== g.last?.t) return '';
   const tv = g.acLast?.towns?.[id];
   if (!tv) return '';
-  const red = tv.collapse ? !tv.noDem || tv.why === 'high' : tv.v != null && (tv.v > 1.1 || (!tv.noDem && tv.v < 0.9));
-  const warn = !red && !tv.noDem && tv.v != null && (tv.v < 0.95 || tv.v > 1.05);
-  if (!red && !warn) return '';
-  return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" class="gvring ${red ? 'red' : 'warn'}${r < 10 ? ' sm' : ''}"/>`;
+  const c = Mn.townVoltCls(tv);
+  if (!c) return '';
+  return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" class="gvring ${c}${r < 10 ? ' sm' : ''}"/>`;
 }
 // 地点1つの絵。full：絵で描く／点で描く。c：建設モードの候補（'can'・'sel'）。lines：名前（1〜2行）。open：開いている地点か
 function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null, hzNo = false }) {
@@ -867,7 +866,7 @@ function nodeSvg(g, n, x, y, { full, c, selId, lines, open, pos = 'b', hz = null
       ${name}${hzTag}
       ${inc ? `<circle cx="${f(x + 12)}" cy="${f(y + 8)}" r="6" fill="var(--ng)"/><text x="${f(x + 12)}" y="${f(y + 11)}" class="gbang">!</text>` : ''}</g>`;
 }
-// 1.7.4 流れの向きの矢印（線の中ほど。縮小しても出す）。色は使用率（〜90% は文字の色、90% 超はオレンジ、100% 超・120% 超は赤の濃さ）。
+// 1.7.4 流れの向きの矢印（線の中ほど。縮小しても出す）。色は使用率（50% までは文字の色、そこから上は線と同じ色）。
 // 黄色い点線（送電の演出）と見分けがつくよう、塗りの三角に地図の色の縁
 function flowArrow(P, a, b, toB, w, u) {
   if (P.len < 22) return '';
@@ -1222,7 +1221,7 @@ export function bindMap() {
     k.addEventListener('pointerup', (e) => e.stopPropagation());
     k.querySelector('[data-terkeybtn]').onclick = () => {
       keyOpen = !keyOpen;
-      k.outerHTML = terrainKeyHtml();
+      k.outerHTML = terrainKeyHtml(G());
       bindKey();
     };
   };

@@ -573,6 +573,8 @@ button.tile:active { border-color: var(--primary); }
   --goil: #c46b28; --glng: #1f9d8b; --gnuc: #7c52b8; --ggeo: #b8476b; --gbio: #8a6a3a; --gpv: #d79a00; --groof: #ecd07a; --gwind: #5d9c4a; --gbat: #86a800; --gnet: #c2378a;
   --glit: #ffe9a3; --gdark: #4a4e57; --gidle: #f1efe9; --gidleplant: #b9bcc2;
   --gsnow: #e7eef6; --gmount: #cfc9bb; --griver: #9cc7e8;
+  --gu0: var(--gline); --gu1: #16803c; --gu2: #e26a00; --gu3: #c4162a; --gu4: #a3127c;
+  --gvok: #16803c; --gvlo1: #ee9320; --gvlo2: #c4162a; --gvhi1: #1f9fd6; --gvhi2: #2b3aa8;
   --gwarn: #e48a1c; --gh50: #14a39a; --gh60: #b452c8; --gglowc: #ffcf4a; --gglowd: #f08a2a; --gnight: rgba(10, 18, 46, .26); --gfnight: rgba(30, 44, 110, .14); --gfmoon: #5b6aa8; --gfsun: #e0a21a;
 }
 @media (prefers-color-scheme: dark) {
@@ -581,6 +583,8 @@ button.tile:active { border-color: var(--primary); }
     --goil: #e38e4d; --glng: #45c7b4; --gnuc: #b58ef0; --ggeo: #ec86a6; --gbio: #c9a56b; --gpv: #f0bd3a; --groof: #b89a4a; --gwind: #8ac873; --gbat: #c2dc3f; --gnet: #f07fc0;
     --glit: #c9a43c; --gdark: #15171b; --gidle: #33373e; --gidleplant: #5c616a;
     --gsnow: #39414d; --gmount: #4b4a45; --griver: #3f6c8f;
+    --gu1: #3bb566; --gu2: #ff8a2b; --gu3: #ff4a5c; --gu4: #ff6fd0;
+    --gvok: #3bb566; --gvlo1: #ffb454; --gvlo2: #ff4a5c; --gvhi1: #59c6f5; --gvhi2: #7f8dff;
     --gwarn: #f2a24a; --gh50: #3cc8bd; --gh60: #d27ae4; --gglowc: #ffd866; --gglowd: #f6a04e; --gnight: rgba(0, 4, 18, .32); --gfnight: rgba(120, 140, 230, .16); --gfmoon: #aab6ec; --gfsun: #f2c14e;
   }
 }
@@ -600,9 +604,16 @@ button.tile:active { border-color: var(--primary); }
 .gmap { display: block; width: 100%; height: auto; background: var(--sea); touch-action: manipulation; }
 .gmap .gnode, .gmap .gline { cursor: pointer; }
 .gmap .gvring { fill: none; stroke-width: 2.6; pointer-events: none; }
-.gmap .gvring.warn { stroke: var(--gwarn); }
-.gmap .gvring.red { stroke: var(--ng); }
+.gmap .gvring.lo2 { stroke: var(--gvlo2); stroke-width: 3.4; }
+.gmap .gvring.lo1 { stroke: var(--gvlo1); }
+.gmap .gvring.ok { stroke: var(--gvok); stroke-width: 1.3; opacity: .75; }
+.gmap .gvring.hi1 { stroke: var(--gvhi1); }
+.gmap .gvring.hi2 { stroke: var(--gvhi2); stroke-width: 3.4; }
 .gmap .gvring.sm { stroke-width: 2; }
+.gmap .gvring.sm.ok { stroke-width: 1; }
+/* 1.86.0 使用率・電圧の色（数字・札・一覧の棒） */
+.gut.ut1, .gschip.ut1 b { color: var(--gu1); } .gut.ut2, .gschip.ut2 b { color: var(--gu2); } .gut.ut3, .gschip.ut3 b { color: var(--gu3); } .gut.ut4, .gschip.ut4 b { color: var(--gu4); }
+.gvt.lo2 { color: var(--gvlo2); } .gvt.lo1 { color: var(--gvlo1); } .gvt.ok { color: var(--gvok); } .gvt.hi1 { color: var(--gvhi1); } .gvt.hi2 { color: var(--gvhi2); }
 .gmap text { font-family: inherit; }
 .gmap .gname { font-size: 9px; font-weight: 600; text-anchor: middle; fill: var(--text); paint-order: stroke; stroke: var(--land); stroke-width: 3.5px; stroke-linejoin: round; }
 .gmap .glabel { font-size: 7px; text-anchor: middle; fill: var(--muted); paint-order: stroke; stroke: var(--land); stroke-width: 3px; }
@@ -1195,9 +1206,12 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gmap .ghztag rect { fill: var(--card); stroke: var(--ng); stroke-width: .9; opacity: .95; }
 .gmap .ghztag text { font-size: 8.5px; fill: var(--ng); text-anchor: middle; font-weight: 600; }
 .gterbox i.ku0 { height: 0; border: 0; border-top: 3px solid var(--gline); border-radius: 0; }
-.gterbox i.ku1 { height: 0; border: 0; border-top: 3px solid var(--gwarn); border-radius: 0; }
-.gterbox i.ku2 { height: 0; border: 0; border-top: 3px solid var(--idk); border-radius: 0; }
-.gterbox i.ku3 { height: 0; border: 0; border-top: 3px solid var(--ng); border-radius: 0; }
+.gterbox i.ku1 { height: 0; border: 0; border-top: 3px solid var(--gu1); border-radius: 0; }
+.gterbox i.ku2 { height: 0; border: 0; border-top: 3px solid var(--gu2); border-radius: 0; }
+.gterbox i.ku3 { height: 0; border: 0; border-top: 3px solid var(--gu3); border-radius: 0; }
+.gterbox i.ku4 { height: 0; border: 0; border-top: 4.5px solid var(--gu4); border-radius: 0; }
+.gterbox i.kv { width: 11px; height: 11px; box-sizing: border-box; border: 2.6px solid var(--gvok); border-radius: 50%; background: none; }
+.gterbox i.kv.ok { border-width: 1.4px; } .gterbox i.kv.lo1 { border-color: var(--gvlo1); } .gterbox i.kv.lo2 { border-color: var(--gvlo2); } .gterbox i.kv.hi1 { border-color: var(--gvhi1); } .gterbox i.kv.hi2 { border-color: var(--gvhi2); }
 .gterbox i.kh50 { height: 0; border: 0; border-top: 5px solid var(--gh50); border-radius: 0; opacity: .5; }
 .gterbox i.kh60 { height: 0; border: 0; border-top: 5px solid var(--gh60); border-radius: 0; opacity: .5; }
 .gterkey { max-width: calc(100% - 16px); max-height: calc(100% - 16px); } /* 1.65.2：地図の中に収める */
@@ -1243,7 +1257,7 @@ details.gdsec.gsperf summary { font-size: 0.86rem; color: var(--muted); padding:
 .gacarrow .qa { stroke: #b0672c; stroke-width: 1.6; }
 .gacarrow .qh { fill: #b0672c; }
 .gacarrow .vend { stroke: var(--text); stroke-width: 1; }
-.gacarrow .vend.ok { fill: var(--ok-bg); } .gacarrow .vend.caut { fill: var(--idk-bg); } .gacarrow .vend.ng { fill: var(--ng-bg); stroke: var(--ng); stroke-width: 2; }
+.gacarrow .vend { fill: var(--card); stroke-width: 2; } .gacarrow .vend.ok { stroke: var(--gvok); } .gacarrow .vend.lo1 { stroke: var(--gvlo1); } .gacarrow .vend.lo2 { stroke: var(--gvlo2); stroke-width: 3; } .gacarrow .vend.hi1 { stroke: var(--gvhi1); } .gacarrow .vend.hi2 { stroke: var(--gvhi2); stroke-width: 3; }
 .gcircle { display: block; width: 100%; max-width: 360px; height: auto; margin: 4px 0; }
 .gcircle.mini { max-width: 150px; }
 .gcircle text { font-size: 8.5px; fill: var(--muted, #888); }
@@ -2177,6 +2191,7 @@ details.gdsec summary .cnt { font-size: 0.78rem; font-weight: 700; border-radius
 .eqbar i { display: block; height: 100%; background: var(--ok); }
 .eqbar i.full { background: #e48a1c; }
 .eqbar i.ng { background: var(--ng); }
+.eqbar i.ut0 { background: var(--gu0); } .eqbar i.ut1 { background: var(--gu1); } .eqbar i.ut2 { background: var(--gu2); } .eqbar i.ut3 { background: var(--gu3); } .eqbar i.ut4 { background: var(--gu4); }
 .eqrow .go { color: var(--muted); flex: none; }
 @media (prefers-reduced-motion: reduce) { .gapp.gflash { animation: none; outline: 2px solid var(--primary); } }
 

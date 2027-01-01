@@ -733,8 +733,18 @@ export function whyUnits(w, tables) {
   };
   return [...new Set([...of(w?.k), ...(w?.also ? of(w.also.k) : [])])];
 }
-// 1.6.4 線の使用率の色：90% 超で注意（オレンジ）・100% 超で過負荷・120% 超で危険
-export const utilTier = (u) => (u > 1.2 ? 3 : u > 1 ? 2 : u > 0.9 ? 1 : 0);
+// 1.86.0 使用率の色の段：50% まで青・80% まで緑・100% までオレンジ・120% まで赤・120% 超は赤紫（2回線なら 50% を超えると、1回線切れたときに残りが定格を超える）
+export const utilTier = (u) => (u > 1.2 ? 4 : u > 1 ? 3 : u > 0.8 ? 2 : u > 0.5 ? 1 : 0);
+// 1.86.0 電圧（pu）の色の段：−2 は 0.90 未満（赤）・−1 は 0.95 未満（オレンジ）・0 は 0.95〜1.05（緑）・1 は 1.10 まで（水色）・2 は 1.10 超（紺）
+export const voltTier = (v) => (!(v >= 0.9) ? -2 : v < 0.95 ? -1 : v <= 1.05 ? 0 : v <= 1.1 ? 1 : 2);
+export const voltCls = (v) => ['lo2', 'lo1', 'ok', 'hi1', 'hi2'][voltTier(v) + 2];
+export const VOLT_NAMES = { lo2: '赤（0.90 未満）', lo1: 'オレンジ（0.90〜0.95）', ok: '緑（0.95〜1.05）', hi1: '水色（1.05〜1.10）', hi2: '紺（1.10 超）' };
+// 町の電圧の色（保てないときも）。需要 0 の町は、罰のある高すぎる側だけ（ほかの外れは色を付けない）
+export function townVoltCls(tv) {
+  if (!tv) return '';
+  const c = tv.collapse ? (tv.why === 'high' ? 'hi2' : 'lo2') : tv.v == null ? '' : voltCls(tv.v);
+  return tv.noDem && c !== 'ok' && c !== 'hi2' ? '' : c;
+}
 
 // ---- チュートリアル（案内の文字だけ。押す場所だけを明るくする） ----
 // 練習の島は本番とは別の系統（kv「gridTutorial」）。コインは練習用、学習は「直流の配電だけ1問正解」の扱い（灰色の種類を見せるため）
