@@ -1,11 +1,11 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.86.0';
-const CACHE = 'fukushu-1.86.0';
+const VERSION = '1.87.0';
+const CACHE = 'fukushu-1.87.0';
 const FILES = {
-  './': '4f3daf3f9b4b5546',
-  './index.html': '4f3daf3f9b4b5546',
-  './style.css': '2524f805d73b51cf',
+  './': 'd57e2fc7de92f7a7',
+  './index.html': 'd57e2fc7de92f7a7',
+  './style.css': '424c3525cd3525e5',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '7cf289e870e44f73',
   './js/app.js': '4e788c9cd4c3ce27',
@@ -49,7 +49,10 @@ const FILES = {
   './js/gridsupply.js': '2acee7d75d8c3189',
   './js/gridfreqfx.js': '323f516cfdf8a427',
   './js/gridquiz.js': 'db4fc44b07a9353b',
-  './js/gridctrlui.js': '82b7fcbf13913e83',
+  './js/gridctrlui.js': '2d7b416dea37fa1f',
+  './js/boardgeo.js': 'f24e7b21b6c24b6a',
+  './js/gridboard.js': '342de6106a78358c',
+  './js/gridboardui.js': 'ff4c3c3e5bfd87cb',
   './js/grideconui.js': '45e3ba3a4d2e3786',
   './js/griduc.js': '9b19f1e4d521dffe',
   './js/gridmach.js': 'ea401b92701fdc95',
@@ -101,7 +104,7 @@ const FILES = {
   './js/gridvre.js': 'cb680aaf4a4c3368',
   './js/gridvv.js': 'ee719ae6be29cdd3',
   './js/gridvreui.js': 'e193ec7c2347557a',
-  './js/help.js': 'df5f1acd07345dd8',
+  './js/help.js': 'b5b9437ab92f1e0a',
   './js/figq.js': 'c544dc6465adbe9e',
   './js/figlive.js': '17a018114fd68083',
   './js/figflow.js': 'd7d5d5df746af8f6',
@@ -131,7 +134,7 @@ const FILES = {
   './js/gridsea.js': '378759ce4bbd649d',
   './js/gridrec.js': '72318623af6058f7',
   './js/bgm.js': 'c90335915a2d8ce0',
-  './js/changelog.js': 'f327fb0a438d3fb2',
+  './js/changelog.js': '6553ec4951d54c9d',
   './img/howto/app1.webp': 'c7a5601bea5795a3',
   './img/howto/app2.webp': '531950ea0359f64e',
   './img/howto/build1.webp': 'e309f95437e30652',
