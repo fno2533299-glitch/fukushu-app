@@ -1,11 +1,11 @@
 // オフライン用：アプリ本体をすべて端末に保存し、以後は保存したものから表示する
 // 版・FILES の印は ツール/make_release.py が書く（index.html の APP_VERSION を上げてから動かす。手で書き換えない）
-const VERSION = '1.85.0';
-const CACHE = 'fukushu-1.85.0';
+const VERSION = '1.86.0';
+const CACHE = 'fukushu-1.86.0';
 const FILES = {
-  './': 'c70056618e55ccb0',
-  './index.html': 'c70056618e55ccb0',
-  './style.css': 'caea961366f02948',
+  './': '4f3daf3f9b4b5546',
+  './index.html': '4f3daf3f9b4b5546',
+  './style.css': '2524f805d73b51cf',
   './manifest.webmanifest': 'de765a2b0ad7fdcb',
   './js/about.js': '7cf289e870e44f73',
   './js/app.js': '4e788c9cd4c3ce27',
@@ -38,11 +38,11 @@ const FILES = {
   './js/gridui.js': '7dd0c19ace37715f',
   './js/settings.js': 'acd010557db04630',
   './js/gridstate.js': 'c0616c41f9ffe1e1',
-  './js/gridfx.js': 'f7c9134875f36d9d',
-  './js/gridmap.js': '30d5dbb3d94ffca7',
+  './js/gridfx.js': '65ed9d920ff2d2f7',
+  './js/gridmap.js': '53fdf7fb37331b38',
   './js/gridsel.js': '7fa872b279983e5b',
-  './js/griddetail.js': '89329d1d6d8c9956',
-  './js/gridpanels.js': '0f4aabda03ee5aeb',
+  './js/griddetail.js': '0dfdcc1b6681e942',
+  './js/gridpanels.js': 'd8b0e99d583d0c0e',
   './js/gridmanage.js': '17d91b3eeeec5f49',
   './js/gridresult.js': 'c72ff5b0042f1f00',
   './js/gridrun.js': '0651480a19bc80fc',
@@ -61,7 +61,7 @@ const FILES = {
   './vendor/three/three.min.js': '9274bbcec8d96168',
   './js/griddev.js': 'bb214160108ccce1',
   './js/demoq.js': 'a223769059c5c991',
-  './js/gridmenu.js': 'a59fb7431aaf525d',
+  './js/gridmenu.js': '61aac10c99d088af',
   './js/gridimg.js': '5cb704425b02c901',
   './js/gridbio.js': '085a25e792fb790f',
   './js/gridbioui.js': '01964a3288277533',
@@ -101,7 +101,7 @@ const FILES = {
   './js/gridvre.js': 'cb680aaf4a4c3368',
   './js/gridvv.js': 'ee719ae6be29cdd3',
   './js/gridvreui.js': 'e193ec7c2347557a',
-  './js/help.js': '004b09cf48517cf8',
+  './js/help.js': 'df5f1acd07345dd8',
   './js/figq.js': 'c544dc6465adbe9e',
   './js/figlive.js': '17a018114fd68083',
   './js/figflow.js': 'd7d5d5df746af8f6',
@@ -131,7 +131,7 @@ const FILES = {
   './js/gridsea.js': '378759ce4bbd649d',
   './js/gridrec.js': '72318623af6058f7',
   './js/bgm.js': 'c90335915a2d8ce0',
-  './js/changelog.js': '7315c7add7aa8347',
+  './js/changelog.js': 'f327fb0a438d3fb2',
   './img/howto/app1.webp': 'c7a5601bea5795a3',
   './img/howto/app2.webp': '531950ea0359f64e',
   './img/howto/build1.webp': 'e309f95437e30652',

@@ -121,15 +121,15 @@ function utilBadge(util, build, down) {
   if (build) return { cls: 'build', label: '工事中', bar: false, over: false };
   if (down) return { cls: 'down', label: '故障', bar: false, over: false };
   if (util > 1) return { cls: 'down', label: '過負荷', bar: true, over: true };
-  if (util >= 0.7) return { cls: 'warn', label: '混み気味', bar: true, over: false };
+  if (util > 0.8) return { cls: 'warn', label: '混み気味', bar: true, over: false };
   if (util > 0.005) return { cls: 'run', label: '送電中', bar: true, over: false };
   return { cls: 'wait', label: '流れなし', bar: true, over: false };
 }
 
 function eqRowHtml(attr, badge, titleHtml, subHtml, util = 0) {
-  const barCls = badge.over ? 'ng' : util >= 0.7 ? 'full' : '';
+  const barCls = `ut${Mn.utilTier(util)}`; // 1.86.0 地図の線と同じ色
   const barHtml = badge.bar === true
-    ? `<div class="eqbar"><i${barCls ? ` class="${barCls}"` : ''} style="width:${Math.min(100, Math.max(0, util * 100)).toFixed(1)}%"></i></div>`
+    ? `<div class="eqbar"><i class="${barCls}" style="width:${Math.min(100, Math.max(0, util * 100)).toFixed(1)}%"></i></div>`
     : typeof badge.bar === 'number'
       ? `<div class="eqbar"><i${badge.cls === 'full' ? ' class="full"' : ''} style="width:${badge.bar.toFixed(1)}%"></i></div>`
       : '';
