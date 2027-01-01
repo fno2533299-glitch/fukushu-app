@@ -100,12 +100,14 @@ export function ctrlPanel(g, lc) {
     title: `${nm(g, c.site)}の給電指令所`,
     html: `<div class="gchips-d">${chips.join('')}</div>
       <p class="small">指令所の効果が届くのは、<b>指令所と回線（電力線搬送・マイクロ波）でつながった</b>発電所・変電所・線だけ。電力線搬送は安いが、線が止まると回線も止まる。マイクロ波は高いが、線の事故では切れない。指令所には非常用の電源があり、町が停電しても止まらない。</p>
+      ${building ? '' : '<button class="btn primary gwide" data-goboard>系統盤を見る</button><p class="small">自分の系統を、日本列島の形に並べた盤で見る。線の流れと使用率、町の電圧、停電がひと目でわかる。</p>'}
       ${building ? '' : `<div class="gctrlrows">${rows}</div>${stageBtn}`}
       ${sec('つながった発電所', `${linked.length}／${ps.length}`, plantRows, true)}
       ${afcBody ? sec('AFC（自動周波数調整）', stage >= 3 ? '段 3' : '次の段', afcBody) : ''}
       ${sec('マイクロ波の回線', `${links.length} 本`, linkRows)}
       ${sec('指令所を撤去', '', `<p class="small">建物の費用の 30% が収益に戻る（段の改造費は戻らない）。</p><button class="btn small" data-rmctrl>撤去する</button>`)}`,
     bind: ({ onAll }) => {
+      onAll('[data-goboard]', 'click', async () => (await import('./gridboardui.js')).openBoard({ getGrid: G, onGo: (kind, id) => openSel(kind, id, true) }));
       onAll('[data-ctrlstage]', 'click', async () => {
         const r = Gm.startCtrlStage(G(), learningNow());
         if (!r.ok) return A.toast(r.why);
